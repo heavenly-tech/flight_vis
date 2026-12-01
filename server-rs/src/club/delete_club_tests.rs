@@ -18,8 +18,6 @@ async fn http_stack(db: ClubDb) -> (axum::Router, ClubDb) {
 async fn http_stack_with_superadmins(
     db: ClubDb,
     superadmin_emails: HashSet<String>,
-        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
-        web_push: None,
 ) -> (axum::Router, ClubDb) {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -48,6 +46,8 @@ async fn http_stack_with_superadmins(
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails,
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     (build_router(state), db)
 }

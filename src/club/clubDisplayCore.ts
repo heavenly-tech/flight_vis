@@ -472,12 +472,13 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     const newest = distressUi.focusNewest(distressFeeds);
     if (newest) {
       distressFocusAlertId = newest;
+      const focusId = distressFocusAlertId;
       const match = lastAircraft.find(
         (ac) =>
-          ac.flightId === newest ||
+          ac.flightId === focusId ||
           distressFeeds.some(
             (d) =>
-              d.alertId === newest &&
+              d.alertId === focusId &&
               d.aircraftRegistration &&
               d.aircraftRegistration === ac.tail,
           ),

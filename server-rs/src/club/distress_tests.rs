@@ -20,6 +20,7 @@ use axum::{
 use serde_json::json;
 use serial_test::serial;
 use std::sync::Arc;
+use tower::Service;
 
 async fn setup() -> (axum::Router, ClubDb, crate::club::mail::Mailer) {
     let data_dir = tempfile::tempdir().unwrap();
@@ -141,10 +142,7 @@ async fn kiosk_sees_club_distress_public_map_does_not() {
     )
     .await;
     assert_eq!(login.0, StatusCode::OK);
-    let cookie = format!(
-        "{}",
-        "fv_club_session=placeholder"
-    );
+    let _cookie = "fv_club_session=placeholder".to_string();
     let cookie = {
         let res = router
             .call(
@@ -166,14 +164,8 @@ async fn kiosk_sees_club_distress_public_map_does_not() {
             .unwrap()
     };
 
-    let (st_kiosk, kiosk_body) = call(
-        &mut router,
-        "GET",
-        "/api/display/map",
-        Some(&cookie),
-        "",
-    )
-    .await;
+    let (st_kiosk, kiosk_body) =
+        call(&mut router, "GET", "/api/display/map", Some(&cookie), "").await;
     assert_eq!(st_kiosk, StatusCode::OK);
     let alerts = kiosk_body
         .get("distressAlerts")
@@ -192,14 +184,7 @@ async fn kiosk_sees_club_distress_public_map_does_not() {
         .unwrap_or("");
     assert!(!disclaimer.contains("112"));
 
-    let (st_pub, pub_body) = call(
-        &mut router,
-        "GET",
-        "/api/club/map/public",
-        None,
-        "",
-    )
-    .await;
+    let (st_pub, pub_body) = call(&mut router, "GET", "/api/club/map/public", None, "").await;
     assert_eq!(st_pub, StatusCode::OK);
     assert!(pub_body.get("distressAlerts").is_none());
 }

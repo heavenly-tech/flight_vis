@@ -1,7 +1,8 @@
 use super::auth::new_id;
 use super::db::{now_ms, ClubDb, DbError};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
+#[allow(dead_code)]
 pub enum DistressStoreError {
     UuidConflict,
     NotFound,
@@ -21,6 +22,7 @@ pub const DISTRESS_UPDATE_MAX_TRACK: usize = 120;
 pub const DISTRESS_MESSAGE_MAX: usize = 280;
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct DistressAlertRow {
     pub id: String,
     pub account_id: String,
@@ -46,7 +48,9 @@ impl ClubDb {
                 .flatten()
                 .flatten();
         match raw.as_ref() {
-            Some(v) => parse_emergency_numbers_json(v).unwrap_or_else(|_| default_emergency_numbers()),
+            Some(v) => {
+                parse_emergency_numbers_json(v).unwrap_or_else(|_| default_emergency_numbers())
+            }
             None => default_emergency_numbers(),
         }
     }
@@ -129,14 +133,12 @@ impl ClubDb {
     }
 
     pub async fn distress_owner_for_uuid(&self, alert_uuid: &str) -> Option<String> {
-        sqlx::query_scalar(
-            "SELECT account_id FROM distress_alerts WHERE alert_uuid = $1 LIMIT 1",
-        )
-        .bind(alert_uuid)
-        .fetch_optional(&self.pool)
-        .await
-        .ok()
-        .flatten()
+        sqlx::query_scalar("SELECT account_id FROM distress_alerts WHERE alert_uuid = $1 LIMIT 1")
+            .bind(alert_uuid)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
     }
 
     pub async fn active_distress_for_club(&self, club_id: &str) -> Vec<DistressAlertRow> {
@@ -238,7 +240,7 @@ impl ClubDb {
             }
         }
         let id = new_id();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin().await.map_err(DistressStoreError::Db)?;
         sqlx::query(
             "INSERT INTO distress_alerts (
                 id, account_id, club_id, alert_uuid, status, flight_id,
@@ -297,7 +299,7 @@ impl ClubDb {
         if status == "cancelled" || status == "resolved" {
             return Ok((row.id, status));
         }
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin().await.map_err(DistressStoreError::Db)?;
         sqlx::query(
             "UPDATE distress_alerts SET
                 club_id = COALESCE($2, club_id),

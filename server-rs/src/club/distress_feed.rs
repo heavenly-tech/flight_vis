@@ -2,7 +2,7 @@
 
 use super::db_distress_pg::DistressAlertRow;
 use super::emergency_numbers::{
-    distress_backup_disclaimer_es, emergency_numbers_to_json, EmergencyNumber,
+    distress_backup_disclaimer_es, emergency_numbers_to_json,
 };
 use super::map::TailLivePosition;
 use super::ClubDb;
@@ -53,10 +53,7 @@ fn row_to_map_alert(
     }
 }
 
-pub fn attach_distress_to_aircraft(
-    aircraft: &mut [TailLivePosition],
-    alerts: &[DistressMapAlert],
-) {
+pub fn attach_distress_to_aircraft(aircraft: &mut [TailLivePosition], alerts: &[DistressMapAlert]) {
     for ac in aircraft.iter_mut() {
         if let Some(alert) = alerts.iter().find(|a| {
             a.status == "active"

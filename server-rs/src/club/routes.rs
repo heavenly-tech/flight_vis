@@ -101,7 +101,7 @@ fn require_approved(viewer: &Viewer) -> Result<(), (StatusCode, Json<serde_json:
     }
 }
 
-async fn require_club_admin_scope(
+pub(crate) async fn require_club_admin_scope(
     db: &ClubDb,
     viewer: &Viewer,
 ) -> Result<String, (StatusCode, Json<serde_json::Value>)> {

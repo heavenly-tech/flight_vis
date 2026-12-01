@@ -11,20 +11,20 @@ use super::emergency_numbers::{
     distress_backup_disclaimer_es, emergency_numbers_to_json, parse_emergency_numbers_json,
     EmergencyNumber,
 };
-use super::routes::{bearer_token, club_db, resolve_flight_owner_actor, viewer, Viewer};
+use super::routes::{bearer_token, club_db, resolve_flight_owner_actor, viewer};
 use super::ClubDb;
+use crate::club::visibility::Viewer;
 use crate::{AppState, ClientIp};
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{delete, get, post},
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::json;
-use std::sync::Arc;
 
 const DISTRESS_RATE_BURST: usize = 20;
 const DISTRESS_RATE_WINDOW_SECS: u64 = 1;
@@ -78,7 +78,7 @@ fn normalize_uuid(raw: &str) -> Option<String> {
     if t.len() != 36 {
         return None;
     }
-  let Ok(id) = uuid::Uuid::parse_str(&t) else {
+    let Ok(id) = uuid::Uuid::parse_str(&t) else {
         return None;
     };
     Some(id.hyphenated().to_string())
@@ -91,6 +91,7 @@ fn finite_coords(lat: f64, lon: f64) -> bool {
         && (-180.0..=180.0).contains(&lon)
 }
 
+#[allow(clippy::type_complexity)]
 fn parse_track(
     raw: &[[serde_json::Value; 4]],
     max_pts: usize,
@@ -112,6 +113,7 @@ fn parse_track(
     Ok(out)
 }
 
+#[allow(clippy::result_large_err)]
 async fn resolve_account_id(
     state: &AppState,
     db: &ClubDb,
@@ -229,56 +231,32 @@ async fn post_me_distress(
     let parsed: DistressBody = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid" })),
-            )
-                .into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
         }
     };
 
     let action = parsed.action.trim().to_ascii_lowercase();
     if !matches!(action.as_str(), "raise" | "update" | "cancel") {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "invalid" })),
-        )
-            .into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
     }
 
     let Some(alert_uuid) = normalize_uuid(&parsed.alert_uuid) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "invalid" })),
-        )
-            .into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
     };
 
     if !finite_coords(parsed.fix.lat, parsed.fix.lon) {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "invalid" })),
-        )
-            .into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
     }
 
     if let Some(msg) = parsed.message.as_deref() {
         if msg.chars().count() > DISTRESS_MESSAGE_MAX {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid" })),
-            )
-                .into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
         }
     }
 
     if let Some(b) = parsed.battery_pct {
         if !(0..=100).contains(&b) {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid" })),
-            )
-                .into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
         }
     }
 
@@ -289,11 +267,7 @@ async fn post_me_distress(
         } else if db.account_has_active_club_membership(&account_id, c).await {
             Some(c.to_string())
         } else {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "error": "forbidden" })),
-            )
-                .into_response();
+            return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
         }
     } else {
         None
@@ -311,25 +285,28 @@ async fn post_me_distress(
                 let _ = notify_distress_cancel(&state, db, &alert_id).await;
                 (
                     StatusCode::OK,
-                    Json(json!({
-                        "alertId": alert_id,
-                        "status": status,
-                        "created": false,
-                    }).as_object().unwrap().clone()
-                    .into_iter()
-                    .chain(emerg_extra.as_object().unwrap().clone())
-                    .fold(json!({}), |mut acc, (k, v)| {
-                        acc[k] = v;
-                        acc
-                    })),
+                    Json(
+                        json!({
+                            "alertId": alert_id,
+                            "status": status,
+                            "created": false,
+                        })
+                        .as_object()
+                        .unwrap()
+                        .clone()
+                        .into_iter()
+                        .chain(emerg_extra.as_object().unwrap().clone())
+                        .fold(json!({}), |mut acc, (k, v)| {
+                            acc[k] = v;
+                            acc
+                        }),
+                    ),
                 )
                     .into_response()
             }
-            Err(DistressStoreError::NotFound) => (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "not_found" })),
-            )
-                .into_response(),
+            Err(DistressStoreError::NotFound) => {
+                (StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))).into_response()
+            }
             Err(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "error": "invalid" })),
@@ -346,11 +323,7 @@ async fn post_me_distress(
     let track = match parse_track(&parsed.track, max_track) {
         Ok(t) => t,
         Err(()) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid" })),
-            )
-                .into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
         }
     };
 
@@ -433,11 +406,9 @@ async fn post_me_distress(
                 }
                 (StatusCode::OK, Json(resp)).into_response()
             }
-            Err(DistressStoreError::NotFound) => (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": "not_found" })),
-            )
-                .into_response(),
+            Err(DistressStoreError::NotFound) => {
+                (StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))).into_response()
+            }
             Err(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "error": "invalid" })),
@@ -466,20 +437,14 @@ async fn require_ops_pilot(
         ));
     };
     let Some(club_id) = db.pilot_club_id_opt(&id).await.ok().flatten() else {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "forbidden" })),
-        ));
+        return Err((StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))));
     };
     if db
         .require_club_checkin_approver(&id, &club_id)
         .await
         .is_err()
     {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "forbidden" })),
-        ));
+        return Err((StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))));
     }
     Ok((club_id, id))
 }
@@ -504,18 +469,10 @@ async fn post_distress_acknowledge(
         Err(e) => return (e.0, e.1).into_response(),
     };
     let Some(alert) = db.distress_alert_by_id(&alert_id).await else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "not_found" })),
-        )
-            .into_response();
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))).into_response();
     };
     if alert.club_id.as_deref() != Some(cid.as_str()) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "forbidden" })),
-        )
-            .into_response();
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
     }
     match db.distress_acknowledge(&alert_id, &pilot_id).await {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
@@ -554,34 +511,25 @@ async fn post_distress_resolve(
         Err(e) => return (e.0, e.1).into_response(),
     };
     let Some(alert) = db.distress_alert_by_id(&alert_id).await else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "not_found" })),
-        )
-            .into_response();
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))).into_response();
     };
     if alert.club_id.as_deref() != Some(cid.as_str()) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "forbidden" })),
-        )
-            .into_response();
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
     }
-    match db.distress_resolve(&alert_id, &pilot_id, note.as_deref()).await {
+    match db
+        .distress_resolve(&alert_id, &pilot_id, note.as_deref())
+        .await
+    {
         Ok(status) => {
             let _ = notify_distress_cancel(&state, db, &alert_id).await;
             Json(json!({ "ok": true, "status": status })).into_response()
         }
-        Err(DistressStoreError::Terminal) => (
-            StatusCode::CONFLICT,
-            Json(json!({ "error": "not_found" })),
-        )
-            .into_response(),
-        Err(DistressStoreError::NotFound) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "not_found" })),
-        )
-            .into_response(),
+        Err(DistressStoreError::Terminal) => {
+            (StatusCode::CONFLICT, Json(json!({ "error": "not_found" }))).into_response()
+        }
+        Err(DistressStoreError::NotFound) => {
+            (StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))).into_response()
+        }
         Err(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": "invalid" })),
@@ -593,7 +541,7 @@ async fn post_distress_resolve(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OpsContactsBody {
-  ops_contact_emails: Vec<String>,
+    ops_contact_emails: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -625,11 +573,7 @@ async fn patch_admin_ops_contacts(
     let parsed: OpsContactsBody = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid" })),
-            )
-                .into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
         }
     };
     let mut emails = Vec::new();
@@ -640,13 +584,13 @@ async fn patch_admin_ops_contacts(
         }
     }
     if emails.len() > 20 {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "invalid" })),
-        )
-            .into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
     }
-    if db.set_club_ops_contact_emails(&club_id, &emails).await.is_err() {
+    if db
+        .set_club_ops_contact_emails(&club_id, &emails)
+        .await
+        .is_err()
+    {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": "invalid" })),
@@ -679,21 +623,13 @@ async fn patch_admin_emergency_numbers(
     let parsed: EmergencyNumbersBody = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid" })),
-            )
-                .into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
         }
     };
     let numbers = match parse_emergency_numbers_json(&parsed.emergency_numbers) {
         Ok(n) => n,
         Err(()) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid" })),
-            )
-                .into_response();
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
         }
     };
     if db
@@ -715,7 +651,11 @@ async fn patch_admin_emergency_numbers(
     .into_response()
 }
 
-pub async fn notify_distress_raise(state: &AppState, db: &ClubDb, alert_id: &str) -> Result<(), ()> {
+pub async fn notify_distress_raise(
+    state: &AppState,
+    db: &ClubDb,
+    alert_id: &str,
+) -> Result<(), ()> {
     let Some(alert) = db.distress_alert_by_id(alert_id).await else {
         return Ok(());
     };
@@ -723,13 +663,21 @@ pub async fn notify_distress_raise(state: &AppState, db: &ClubDb, alert_id: &str
         eprintln!("warn: distress alert {alert_id} has no club; skipping ops notify");
         return Ok(());
     };
+    let tag = format!("distress-{alert_id}");
     let push_payload = json!({
         "type": "distress",
         "alertId": alert_id,
         "status": "active",
-        "tag": format!("distress-{alert_id}"),
+        "tag": tag,
     });
-    super::db_push_pg::fanout_club_push(db, state.web_push.as_ref(), club_id, &push_payload).await;
+    super::web_push::fanout_club_push(
+        db,
+        state.web_push.as_ref(),
+        club_id,
+        super::web_push::PushSendOptions::distress_raise(tag),
+        &push_payload,
+    )
+    .await;
     let contacts = db.club_ops_contact_emails(club_id).await;
     if contacts.is_empty() {
         eprintln!("warn: distress alert {alert_id} club {club_id} has no ops contacts");
@@ -758,13 +706,21 @@ pub async fn notify_distress_cancel(
     } else {
         "cancelled"
     };
+    let tag = format!("distress-{alert_id}");
     let push_payload = json!({
         "type": "distress",
         "alertId": alert_id,
         "status": kind,
-        "tag": format!("distress-{alert_id}"),
+        "tag": tag,
     });
-    super::db_push_pg::fanout_club_push(db, state.web_push.as_ref(), club_id, &push_payload).await;
+    super::web_push::fanout_club_push(
+        db,
+        state.web_push.as_ref(),
+        club_id,
+        super::web_push::PushSendOptions::distress_cancel(tag),
+        &push_payload,
+    )
+    .await;
     if contacts.is_empty() {
         return Ok(());
     }
@@ -787,7 +743,10 @@ async fn send_distress_ops_email(
         state.mailer.public_url.trim_end_matches('/')
     );
     let subject = match kind {
-        "raised" => format!("Alerta de auxilio — {}", alert.aircraft_registration.as_deref().unwrap_or("aeronave")),
+        "raised" => format!(
+            "Alerta de auxilio — {}",
+            alert.aircraft_registration.as_deref().unwrap_or("aeronave")
+        ),
         "resolved" => "Alerta de auxilio resuelta".to_string(),
         _ => "Alerta de auxilio cancelada".to_string(),
     };
@@ -815,6 +774,190 @@ async fn send_distress_ops_email(
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct PushSubscribeBody {
+    endpoint: String,
+    keys: PushSubscribeKeys,
+}
+
+#[derive(Deserialize)]
+struct PushSubscribeKeys {
+    p256dh: String,
+    auth: String,
+}
+
+async fn require_ops_account(
+    state: &AppState,
+    db: &ClubDb,
+    headers: &HeaderMap,
+) -> Result<(String, String), (StatusCode, Json<serde_json::Value>)> {
+    let (club_id, pilot_id) = require_ops_pilot(state, db, headers).await?;
+    let Some(ident) = db.pilot_identity(&pilot_id).await else {
+        return Err((StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))));
+    };
+    let Some(account_id) = ident.account_id else {
+        return Err((StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))));
+    };
+    Ok((club_id, account_id))
+}
+
+async fn get_admin_push_vapid_key(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(db) = club_db(&state) else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "forbidden" })),
+        )
+            .into_response();
+    };
+    if require_ops_pilot(&state, db, &headers).await.is_err() {
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
+    }
+    let Some(push) = state.web_push.as_ref() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "unavailable" })),
+        )
+            .into_response();
+    };
+    Json(json!({
+        "publicKey": push.public_key_b64(),
+    }))
+    .into_response()
+}
+
+async fn put_admin_push_subscribe(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> impl IntoResponse {
+    if let Err(status) = cookie_post_allowed(&headers) {
+        return (status, Json(json!({ "error": "csrf" }))).into_response();
+    }
+    if exact_json_content_type(&headers).is_err() {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Json(json!({ "error": "invalid" })),
+        )
+            .into_response();
+    }
+    let Some(db) = club_db(&state) else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "forbidden" })),
+        )
+            .into_response();
+    };
+    let (club_id, account_id) = match require_ops_account(&state, db, &headers).await {
+        Ok(v) => v,
+        Err(e) => return (e.0, e.1).into_response(),
+    };
+    let parsed: PushSubscribeBody = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
+        }
+    };
+    if !super::web_push::WebPushService::endpoint_allowed(&parsed.endpoint) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
+    }
+    match db
+        .insert_push_subscription(
+            &account_id,
+            &club_id,
+            &parsed.endpoint,
+            &parsed.keys.p256dh,
+            &parsed.keys.auth,
+        )
+        .await
+    {
+        Ok(id) => Json(json!({ "ok": true, "id": id })).into_response(),
+        Err(_) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "limit" }))).into_response(),
+    }
+}
+
+async fn delete_admin_push_subscribe(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> impl IntoResponse {
+    if let Err(status) = cookie_post_allowed(&headers) {
+        return (status, Json(json!({ "error": "csrf" }))).into_response();
+    }
+    let Some(db) = club_db(&state) else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "forbidden" })),
+        )
+            .into_response();
+    };
+    let (_, account_id) = match require_ops_account(&state, db, &headers).await {
+        Ok(v) => v,
+        Err(e) => return (e.0, e.1).into_response(),
+    };
+    #[derive(Deserialize)]
+    struct UnsubBody {
+        endpoint: String,
+    }
+    let parsed: UnsubBody = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response();
+        }
+    };
+    let _ = db
+        .delete_push_subscription(&account_id, &parsed.endpoint)
+        .await;
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn post_admin_push_test(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ip: ClientIp,
+) -> impl IntoResponse {
+    if let Err(status) = cookie_post_allowed(&headers) {
+        return (status, Json(json!({ "error": "csrf" }))).into_response();
+    }
+    let Some(db) = club_db(&state) else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "forbidden" })),
+        )
+            .into_response();
+    };
+    let (club_id, account_id) = match require_ops_account(&state, db, &headers).await {
+        Ok(v) => v,
+        Err(e) => return (e.0, e.1).into_response(),
+    };
+    let rate_key = format!("push-test:{account_id}");
+    let now_secs = crate::now_secs();
+    if let Err(retry) = state.distress_throttle.check_up_to_window(
+        &rate_key,
+        now_secs,
+        DISTRESS_RATE_BURST,
+        DISTRESS_RATE_WINDOW_SECS,
+    ) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({ "error": "rate_limit", "retryAfterMs": retry })),
+        )
+            .into_response();
+    }
+    let _ = ip;
+    let Some(push) = state.web_push.as_ref() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "unavailable" })),
+        )
+            .into_response();
+    };
+    let sent = super::db_push_pg::fanout_account_test_push(db, push, &account_id, &club_id).await;
+    Json(json!({ "ok": true, "sent": sent })).into_response()
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -837,4 +980,14 @@ pub fn routes() -> Router<AppState> {
             "/api/admin/club/emergency-numbers",
             axum::routing::patch(patch_admin_emergency_numbers),
         )
+        .route(
+            "/api/admin/push/vapid-public-key",
+            get(get_admin_push_vapid_key),
+        )
+        .route("/api/admin/push/subscribe", post(put_admin_push_subscribe))
+        .route(
+            "/api/admin/push/unsubscribe",
+            delete(delete_admin_push_subscribe),
+        )
+        .route("/api/admin/push/test", post(post_admin_push_test))
 }

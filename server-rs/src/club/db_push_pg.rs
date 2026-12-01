@@ -3,6 +3,7 @@ use super::db::{now_ms, ClubDb, DbError};
 use super::web_push::{PushSendError, WebPushService, MAX_PUSH_SUBSCRIPTIONS_PER_USER};
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct PushSubscriptionRow {
     pub id: String,
     pub endpoint: String,
@@ -32,7 +33,7 @@ impl ClubDb {
     ) -> Result<String, DbError> {
         let count = self.push_subscription_count(account_id, club_id).await;
         if count as usize >= MAX_PUSH_SUBSCRIPTIONS_PER_USER {
-            return Err(sqlx::Error::RowNotFound.into());
+            return Err(sqlx::Error::RowNotFound);
         }
         let id = new_id();
         let now = now_ms();
@@ -57,14 +58,16 @@ impl ClubDb {
         Ok(id)
     }
 
-    pub async fn delete_push_subscription(&self, account_id: &str, endpoint: &str) -> Result<(), DbError> {
-        sqlx::query(
-            "DELETE FROM web_push_subscriptions WHERE account_id = $1 AND endpoint = $2",
-        )
-        .bind(account_id)
-        .bind(endpoint)
-        .execute(&self.pool)
-        .await?;
+    pub async fn delete_push_subscription(
+        &self,
+        account_id: &str,
+        endpoint: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM web_push_subscriptions WHERE account_id = $1 AND endpoint = $2")
+            .bind(account_id)
+            .bind(endpoint)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -110,7 +113,10 @@ impl ClubDb {
             .collect()
     }
 
-    pub async fn delete_push_subscription_by_endpoint(&self, endpoint: &str) -> Result<(), DbError> {
+    pub async fn delete_push_subscription_by_endpoint(
+        &self,
+        endpoint: &str,
+    ) -> Result<(), DbError> {
         sqlx::query("DELETE FROM web_push_subscriptions WHERE endpoint = $1")
             .bind(endpoint)
             .execute(&self.pool)
@@ -119,26 +125,36 @@ impl ClubDb {
     }
 }
 
-pub async fn fanout_club_push(
+pub async fn fanout_account_test_push(
     db: &ClubDb,
-    push: Option<&WebPushService>,
+    push: &WebPushService,
+    account_id: &str,
     club_id: &str,
-    payload: &serde_json::Value,
-) {
-    let Some(svc) = push else {
-        return;
+) -> u32 {
+    let subs = db
+        .push_subscriptions_for_account_club(account_id, club_id)
+        .await;
+    let payload = serde_json::json!({
+        "type": "test",
+        "message": "flight_vis test push",
+    });
+    let options = super::web_push::PushSendOptions {
+        ttl: 60,
+        urgency: "normal",
+        topic: Some("flight-vis-test".into()),
     };
-    let subs = db.push_subscriptions_for_club_ops(club_id).await;
+    let mut sent = 0u32;
     for sub in subs {
-        match svc
-            .send_json(&sub.endpoint, &sub.p256dh, &sub.auth, payload)
+        match push
+            .send_json(&sub.endpoint, &sub.p256dh, &sub.auth, &payload, &options)
             .await
         {
-            Ok(()) => {}
+            Ok(()) => sent += 1,
             Err(PushSendError::Gone) => {
                 let _ = db.delete_push_subscription_by_endpoint(&sub.endpoint).await;
             }
-            Err(e) => eprintln!("warn: web push to club {club_id} failed: {e:?}"),
+            Err(e) => eprintln!("warn: test push failed: {e:?}"),
         }
     }
+    sent
 }

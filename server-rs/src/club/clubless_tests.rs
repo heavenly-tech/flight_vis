@@ -2498,6 +2498,8 @@ async fn m29_login_adjacent_throttles_evict_at_cap_while_public_live_trails_reje
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
 

@@ -3,18 +3,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-/// Chile default when the club has not configured overrides.
-pub const DEFAULT_EMERGENCY_NUMBERS: &[EmergencyNumber] = &[
-    EmergencyNumber {
-        number: "133",
-        label: "Carabineros",
-    },
-    EmergencyNumber {
-        number: "131",
-        label: "ambulancia",
-    },
-];
-
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct EmergencyNumber {
@@ -74,13 +62,16 @@ pub fn parse_emergency_numbers_json(raw: &serde_json::Value) -> Result<Vec<Emerg
 }
 
 pub fn default_emergency_numbers() -> Vec<EmergencyNumber> {
-    DEFAULT_EMERGENCY_NUMBERS
-        .iter()
-        .map(|e| EmergencyNumber {
-            number: e.number.to_string(),
-            label: e.label.to_string(),
-        })
-        .collect()
+    vec![
+        EmergencyNumber {
+            number: "133".into(),
+            label: "Carabineros".into(),
+        },
+        EmergencyNumber {
+            number: "131".into(),
+            label: "ambulancia".into(),
+        },
+    ]
 }
 
 pub fn emergency_numbers_to_json(nums: &[EmergencyNumber]) -> serde_json::Value {

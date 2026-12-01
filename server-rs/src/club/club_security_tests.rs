@@ -271,6 +271,8 @@ async fn superadmin_allowlist_requires_verified_approved() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     for cookie in [
@@ -362,6 +364,8 @@ async fn suspended_and_pending_clubs_forbidden_on_operational_routes() {
             webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: HashSet::new(),
+            distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+            web_push: None,
         };
         build_router(state)
     }
@@ -499,6 +503,8 @@ async fn prod_style_null_verified_pilot_club_login_http() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -574,6 +580,8 @@ async fn verified_allowlisted_superadmin_lists_clubs() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -644,6 +652,8 @@ async fn superadmin_cannot_suspend_default_club() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -724,6 +734,8 @@ async fn checkin_gates_on_target_club_not_home_when_home_operational() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -853,6 +865,8 @@ async fn prod_admin_admin_api_200_after_membership_backfill() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let login = router
@@ -1138,6 +1152,8 @@ async fn pending_admin_pilot_admin_api_403() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     for uri in ["/api/admin/pilots", "/api/display/map"] {
