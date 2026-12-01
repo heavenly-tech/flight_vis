@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { installForceKiosk2d } from "./kiosk-live-map-qr-helpers";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
@@ -136,6 +137,7 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       // Open club-screen.html in a second page of the same browser context.
       const screenPage = await context.newPage();
       await stubArcgisTiles(screenPage);
+      await installForceKiosk2d(screenPage);
       await screenPage.setViewportSize({ width: 1920, height: 1080 });
       await screenPage.goto("/club-screen.html", { waitUntil: "networkidle" });
 

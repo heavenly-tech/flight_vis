@@ -9,7 +9,7 @@ import { kioskGlobeDataView } from "./kioskGlobeLogic";
 import type { KioskGlobeAircraft, KioskGlobeSceneCallbacks, KioskGlobeSceneHandle } from "./kioskGlobeScene";
 import type { KioskViewResult } from "./kioskMapView";
 
-/** WebGL-free kiosk globe used when `VITE_E2E_SKIP_GLOBE=1` (Playwright dev-ui preview). */
+/** WebGL-free kiosk globe when `?kioskGlobeStub=1` or `window.__fvKioskGlobeStub` (tests only). */
 export function createKioskGlobeE2eStub(
   container: HTMLElement,
   _creditsEl: HTMLElement,

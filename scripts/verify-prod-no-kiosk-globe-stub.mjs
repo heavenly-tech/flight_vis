@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Ensures production frontend build does not bake VITE_E2E_SKIP_GLOBE=1 and does not
- * ship a separate kioskGlobeE2eStub chunk (stub is compile-time dead in prod).
+ * Ensures production build does not bake VITE_E2E_SKIP_GLOBE and does not use the
+ * removed compile-time kiosk stub flag. The lazy kioskGlobeE2eStub chunk may exist
+ * but is only loaded when tests set ?kioskGlobeStub=1 or window.__fvKioskGlobeStub.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -18,19 +19,15 @@ if (!fs.existsSync(distAssets)) {
   fail("dist/assets missing; run npm run build first");
 }
 
-const stubFiles = fs
-  .readdirSync(distAssets)
-  .filter((name) => name.includes("kioskGlobeE2eStub"));
-if (stubFiles.length > 0) {
-  fail(`unexpected stub chunks in dist: ${stubFiles.join(", ")}`);
-}
-
 for (const name of fs.readdirSync(distAssets)) {
   if (!name.endsWith(".js")) continue;
   const text = fs.readFileSync(path.join(distAssets, name), "utf8");
-  if (text.includes("createKioskGlobeE2eStub")) {
-    fail(`createKioskGlobeE2eStub referenced in dist/assets/${name}`);
+  if (text.includes('VITE_E2E_SKIP_GLOBE":"1"') || text.includes("VITE_E2E_SKIP_GLOBE=1")) {
+    fail(`VITE_E2E_SKIP_GLOBE=1 baked into dist/assets/${name}`);
+  }
+  if (text.includes("__FV_KIOSK_E2E_STUB__")) {
+    fail(`__FV_KIOSK_E2E_STUB__ still present in dist/assets/${name}`);
   }
 }
 
-console.log("ok: prod dist has no kioskGlobeE2eStub chunk");
+console.log("ok: prod dist has no compile-time kiosk globe stub flag");

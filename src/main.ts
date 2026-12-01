@@ -424,19 +424,6 @@ async function boot(): Promise<void> {
     setStatus(t("globe.preparingGlobe"));
   }
   const skipGlobe = import.meta.env.VITE_E2E_SKIP_GLOBE === "1";
-  if (skipGlobe && !cesiumContainer.querySelector("canvas")) {
-    const placeholder = document.createElement("canvas");
-    placeholder.width = 640;
-    placeholder.height = 360;
-    const ctx = placeholder.getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = "#a3b8c7";
-      ctx.fillRect(0, 0, placeholder.width, placeholder.height);
-      ctx.fillStyle = "#1e3a5f";
-      ctx.fillRect(8, 8, 48, 48);
-    }
-    cesiumContainer.appendChild(placeholder);
-  }
   const viewer: FlightViewer = skipGlobe
     ? createE2eFlightViewer()
     : await import("./viz/viewer").then((m) => m.createFlightViewer(cesiumContainer));
@@ -445,8 +432,8 @@ async function boot(): Promise<void> {
   }
   if (e2eGlobeHooksEnabled()) {
     window.__fvE2e = {
-      globePainted: skipGlobe,
-      getPerfCommands: () => Math.max(1, viewer.getPerfStats().commands),
+      globePainted: false,
+      getPerfCommands: () => viewer.getPerfStats().commands,
       getAircraftPosition: () => viewer.getAircraftPosition(),
     } satisfies FvE2eSurface;
   }

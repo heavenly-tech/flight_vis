@@ -18,7 +18,7 @@ export function createE2eFlightViewer(): FlightViewer {
     setPathMode: (_mode: PathMode, _timeMs: number) => {},
     flyOverview: () => {},
     getPerfStats: () => ({
-      commands: 1,
+      commands: 0,
       triangles: 0,
       quality: 1,
       farKm: 0,

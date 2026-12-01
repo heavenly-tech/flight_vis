@@ -1,17 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { loginDemoAdmin, stubKioskMapAndBase } from "./kiosk-live-map-qr-helpers";
+import { installForceKiosk2d, loginDemoAdmin, stubKioskMapAndBase } from "./kiosk-live-map-qr-helpers";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
   locale: "es-CL",
   extraHTTPHeaders: { "Accept-Language": "es" },
 });
+test.setTimeout(120_000);
 
 async function waitForKioskMap(page: import("@playwright/test").Page) {
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
-  await expect(kioskMap).toBeVisible({ timeout: 20_000 });
+  await expect(kioskMap).toBeVisible({ timeout: 30_000 });
   await expect
-    .poll(async () => kioskMap.getAttribute("data-map-renderer"), { timeout: 20_000 })
+    .poll(async () => kioskMap.getAttribute("data-map-renderer"), { timeout: 60_000 })
     .toMatch(/^(cesium|2d)$/);
   return kioskMap;
 }
@@ -67,17 +68,7 @@ test("forcing WebGL failure falls back to 2D tiles", async ({ page }) => {
   await loginDemoAdmin(page);
   await stubArcgisTiles(page);
   await stubKioskMapAndBase(page, []);
-  await page.addInitScript(() => {
-    (window as unknown as { __fvForceKiosk2d?: boolean }).__fvForceKiosk2d = true;
-    const proto = HTMLCanvasElement.prototype;
-    const orig = proto.getContext;
-    proto.getContext = function (type: string, ...rest: unknown[]) {
-      if (type === "webgl" || type === "webgl2" || type === "experimental-webgl") {
-        return null;
-      }
-      return orig.apply(this, [type, ...rest] as never);
-    };
-  });
+  await installForceKiosk2d(page);
   await page.goto("/club-screen.html", { waitUntil: "networkidle" });
   const kioskMap = await waitForKioskMap(page);
   await expect(kioskMap).toHaveAttribute("data-map-renderer", "2d");

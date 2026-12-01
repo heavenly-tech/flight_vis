@@ -41,6 +41,7 @@ import {
 import { t } from "../i18n/index";
 import { createDistressKioskUi, type DistressAlertFeed } from "./distressKiosk";
 import type { KioskGlobeSceneHandle } from "./kioskGlobeScene";
+import { kioskGlobeE2eStubEnabled } from "./kioskGlobeStubGate";
 import { probeWebGlAvailable } from "./kioskGlobeProbe";
 
 export type ClubDisplayOpts = {
@@ -692,7 +693,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     const forceKiosk2d =
       typeof window !== "undefined" &&
       (window as unknown as { __fvForceKiosk2d?: boolean }).__fvForceKiosk2d === true;
-    if (forceKiosk2d || (!__FV_KIOSK_E2E_STUB__ && !probeWebGlAvailable())) {
+    if (forceKiosk2d || !probeWebGlAvailable()) {
       failTo2d();
       return;
     }
@@ -723,7 +724,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
             if (recenterBtn) recenterBtn.hidden = !paused;
           },
         };
-        if (__FV_KIOSK_E2E_STUB__) {
+        if (kioskGlobeE2eStubEnabled()) {
           const mod = await import("./kioskGlobeE2eStub");
           globeHandle = mod.createKioskGlobeE2eStub(mapContainer!, creditsEl, globeCallbacks);
         } else {
@@ -870,9 +871,6 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
         focusedKey,
         view: autoView,
       });
-      if (__FV_KIOSK_E2E_STUB__) {
-        paintKiosk2dMapDom(aircraft, { withPanState: false });
-      }
       return;
     }
     if (mapBackend === "2d") {
@@ -880,16 +878,13 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     }
   }
 
-  function paintKiosk2dMapDom(
-    aircraft: AircraftPosition[],
-    opts: { withPanState: boolean },
-  ): void {
+  function render2dTileMap(aircraft: AircraftPosition[]): void {
     if (!mapContainer) return;
+    ensure2dPanController();
     const existingMarkers = mapContainer.querySelectorAll("[data-marker]");
     existingMarkers.forEach((m) => m.remove());
     const existingTrails = mapContainer.querySelectorAll("[data-trails-canvas], [data-trails-layer]");
     existingTrails.forEach((el) => el.remove());
-    mapContainer.querySelectorAll("[data-tiles]").forEach((el) => el.remove());
 
     const mapPx = getMapViewportPx();
     const padding = getMapPadding(mapPx);
@@ -927,13 +922,11 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       focus: focusedPos ? { lat: focusedPos.lat, lon: focusedPos.lon } : null,
       padding,
     });
-    if (opts.withPanState) {
-      stampAutoMapView(mapContainer, autoView);
-    }
+    stampAutoMapView(mapContainer, autoView);
 
-    const manual = opts.withPanState ? mapPanController?.getManualView() : null;
+    const manual = mapPanController?.getManualView();
     const view =
-      opts.withPanState && mapPanController?.isFollowPaused() && manual
+      mapPanController?.isFollowPaused() && manual
         ? {
             ...autoView,
             centerLat: manual.centerLat,
@@ -942,19 +935,17 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
           }
         : autoView;
 
-    if (opts.withPanState && mapPanController?.isFollowPaused() && manual) {
+    if (mapPanController?.isFollowPaused() && manual) {
       mapContainer.dataset.userCenterLat = String(manual.centerLat);
       mapContainer.dataset.userCenterLon = String(manual.centerLon);
       mapContainer.dataset.userZoom = String(manual.zoom);
-    } else if (opts.withPanState) {
+    } else {
       mapContainer.removeAttribute("data-user-center-lat");
       mapContainer.removeAttribute("data-user-center-lon");
       mapContainer.removeAttribute("data-user-zoom");
     }
 
-    if (opts.withPanState) {
-      mapContainer.setAttribute("data-view", view.viewType);
-    }
+    mapContainer.setAttribute("data-view", view.viewType);
     if (focusedPos) {
       mapContainer.setAttribute("data-focused-tail", focusedPos.tail);
     } else {
@@ -1029,12 +1020,6 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (base && base.icao && base.lat !== null && base.lon !== null) {
       renderBaseMarker({ lat: base.lat, lon: base.lon, icao: base.icao }, view, mapPx);
     }
-  }
-
-  function render2dTileMap(aircraft: AircraftPosition[]): void {
-    if (!mapContainer) return;
-    ensure2dPanController();
-    paintKiosk2dMapDom(aircraft, { withPanState: true });
   }
 
   function renderTiles(

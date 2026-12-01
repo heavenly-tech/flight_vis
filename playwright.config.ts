@@ -15,9 +15,21 @@ const apiEnv = {
   PORT: e2eApiPort,
 };
 
+const swiftShaderArgs = [
+  "--use-gl=angle",
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
+  "--ignore-gpu-blocklist",
+];
+
 export default defineConfig({
   testDir: "e2e",
-  timeout: 30_000,
+  timeout: 60_000,
+  use: {
+    launchOptions: {
+      args: swiftShaderArgs,
+    },
+  },
   projects: [
     {
       name: "dev-ui",
@@ -64,7 +76,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "npm run build:e2e && cargo +1.98.0 run --release --manifest-path server-rs/Cargo.toml",
+        "npm run build && cargo +1.98.0 run --release --manifest-path server-rs/Cargo.toml",
       url: `http://127.0.0.1:${e2eApiPort}/api/health`,
       env: apiEnv,
       timeout: 300_000,
@@ -83,12 +95,11 @@ export default defineConfig({
     },
     {
       command:
-        "npx --yes wait-on dist/index.html && VITE_E2E_SKIP_GLOBE=1 npm run preview -- --host 127.0.0.1 --port 5173",
+        "npx --yes wait-on dist/index.html && npm run preview -- --host 127.0.0.1 --port 5173",
       url: "http://127.0.0.1:5173",
       env: {
         ...process.env,
         PORT: e2eApiPort,
-        VITE_E2E_SKIP_GLOBE: "1",
       },
       timeout: 180_000,
       reuseExistingServer: !process.env.CI,

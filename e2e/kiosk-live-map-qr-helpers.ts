@@ -29,6 +29,21 @@ export async function stubKioskDisplayApis(page: import("@playwright/test").Page
   });
 }
 
+/** Forces the kiosk 2D tile map (legacy DOM) for specs that assert tiles/markers/trails. */
+export async function installForceKiosk2d(page: import("@playwright/test").Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __fvForceKiosk2d?: boolean }).__fvForceKiosk2d = true;
+    const proto = HTMLCanvasElement.prototype;
+    const orig = proto.getContext;
+    proto.getContext = function (type: string, ...rest: unknown[]) {
+      if (type === "webgl" || type === "webgl2" || type === "experimental-webgl") {
+        return null;
+      }
+      return orig.apply(this, [type, ...rest] as never);
+    };
+  });
+}
+
 export async function loginDemoAdmin(page: import("@playwright/test").Page) {
   const login = await page.request.post("/api/club/login", {
     data: { email: "admin@demo.test", password: "password12" },
