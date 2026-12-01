@@ -273,15 +273,27 @@ fn finish_raise_rejection(
     response
 }
 
-fn club_id_for_emergency(raw: &Option<String>) -> Option<String> {
-    raw.as_ref().and_then(|c| {
-        let t = c.trim();
-        if t.is_empty() {
-            None
-        } else {
-            Some(t.to_string())
-        }
-    })
+async fn emergency_extras_for_validated_club(
+    db: &ClubDb,
+    club_id: Option<&str>,
+) -> serde_json::Value {
+    let nums = match club_id {
+        Some(c) => db.club_emergency_numbers(c).await,
+        None => super::emergency_numbers::default_emergency_numbers(),
+    };
+    emergency_response(&nums)
+}
+
+async fn emergency_extras_for_stored_alert(
+    db: &ClubDb,
+    account_id: &str,
+    alert_uuid: &str,
+) -> serde_json::Value {
+    let club_id = db
+        .distress_by_uuid_for_account(account_id, alert_uuid)
+        .await
+        .and_then(|r| r.club_id);
+    emergency_extras_for_validated_club(db, club_id.as_deref()).await
 }
 
 async fn post_me_distress(
@@ -376,13 +388,8 @@ async fn post_me_distress(
         }
     }
 
-    let emergency_numbers = match club_id_for_emergency(&parsed.club_id).as_deref() {
-        Some(c) => db.club_emergency_numbers(c).await,
-        None => super::emergency_numbers::default_emergency_numbers(),
-    };
-    let emerg_extra = emergency_response(&emergency_numbers);
-
     if action == "cancel" {
+        let emerg_extra = emergency_extras_for_stored_alert(db, &account_id, &alert_uuid).await;
         return match db.distress_cancel(&account_id, &alert_uuid).await {
             Ok(change) => {
                 if change.transitioned && distress_notify_allowed(&state, &account_id, "cancel") {
@@ -499,11 +506,11 @@ async fn post_me_distress(
         None
     };
 
-    let emergency_numbers = match club_id.as_deref() {
-        Some(c) => db.club_emergency_numbers(c).await,
-        None => super::emergency_numbers::default_emergency_numbers(),
+    let emerg_extra = if action == "raise" {
+        emergency_extras_for_validated_club(db, club_id.as_deref()).await
+    } else {
+        emergency_extras_for_stored_alert(db, &account_id, &alert_uuid).await
     };
-    let emerg_extra = emergency_response(&emergency_numbers);
 
     if action == "raise" {
         if let Some(resp) =

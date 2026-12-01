@@ -3,6 +3,7 @@
 use crate::club::auth::{self, ACCOUNT_COOKIE};
 use crate::club::emergency_numbers::{
     default_emergency_numbers, distress_backup_disclaimer_es, parse_emergency_numbers_json,
+    EmergencyNumber,
 };
 use crate::club::mail::MailOutbox;
 use crate::{
@@ -537,4 +538,98 @@ async fn raise_no_club_rejections_apply_hourly_raise_cap() {
         resp.get("error").and_then(|v| v.as_str()),
         Some("rate_limited")
     );
+}
+
+#[tokio::test]
+#[serial]
+async fn cancel_ignores_foreign_club_id_for_emergency_numbers() {
+    let (mut router, db, _) = setup().await;
+    let club_a = db.default_club_id().await.unwrap();
+    let club_b = crate::club::auth::new_id();
+    let now = now_ms();
+    sqlx::query(
+        "INSERT INTO clubs (id, name, slug, created_at, status, email_verified_at,
+         checkin_window_hours, latitude, longitude, show_public_tracks)
+         VALUES ($1, 'Other', 'other-emerg', $2, 'live', $2, 12, -33.0, -70.0, FALSE)",
+    )
+    .bind(&club_b)
+    .bind(now)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    db.set_club_emergency_numbers(
+        &club_a,
+        &[EmergencyNumber {
+            number: "111-A".to_string(),
+            label: "ClubA".to_string(),
+        }],
+    )
+    .await
+    .unwrap();
+    db.set_club_emergency_numbers(
+        &club_b,
+        &[EmergencyNumber {
+            number: "999-B".to_string(),
+            label: "ClubB".to_string(),
+        }],
+    )
+    .await
+    .unwrap();
+    db.set_club_ops_contact_emails(&club_a, &["ops@emerg-a.test".to_string()])
+        .await
+        .unwrap();
+
+    let pilot = db
+        .register(&club_a, "Emerg", "pilot-emerg-leak@test", "", "password12")
+        .await
+        .unwrap();
+    db.mark_email_verified(&pilot, now).await.unwrap();
+    db.approve_pilot(&pilot).await.unwrap();
+    db.ensure_membership_row(&pilot, &club_a, "pilot", "approved")
+        .await
+        .unwrap();
+    link_pilot_to_verified_account(&db, &pilot, "pilot-emerg-leak@test").await;
+    let cookie = account_session_cookie(&mut router, "pilot-emerg-leak@test").await;
+
+    let uuid = uuid::Uuid::new_v4().hyphenated().to_string();
+    let raise = json!({
+        "action": "raise",
+        "alertUuid": uuid,
+        "clubId": club_a,
+        "fix": { "t": now, "lat": -33.45, "lon": -70.66 },
+        "track": [],
+    });
+    let (st_raise, _) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &raise.to_string(),
+    )
+    .await;
+    assert!(st_raise.is_success() || st_raise == StatusCode::CREATED);
+
+    let cancel = json!({
+        "action": "cancel",
+        "alertUuid": uuid,
+        "clubId": club_b,
+        "fix": { "t": now, "lat": -33.45, "lon": -70.66 },
+        "track": [],
+    });
+    let (st, resp) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &cancel.to_string(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let disclaimer = resp
+        .get("backupDisclaimer")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    assert!(disclaimer.contains("111-A") || disclaimer.contains("ClubA"));
+    assert!(!disclaimer.contains("999-B"));
+    assert!(!disclaimer.contains("ClubB"));
 }
