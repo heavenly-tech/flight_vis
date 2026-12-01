@@ -254,9 +254,7 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
 
 fn parse_iso_time_ms(raw: &str) -> Option<i64> {
     let fmt = time::format_description::well_known::Rfc3339;
-    OffsetDateTime::parse(raw, &fmt)
-        .ok()
-        .map(oodt_to_ms)
+    OffsetDateTime::parse(raw, &fmt).ok().map(oodt_to_ms)
 }
 
 fn oodt_to_ms(odt: OffsetDateTime) -> i64 {
