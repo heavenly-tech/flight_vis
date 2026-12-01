@@ -64,7 +64,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "VITE_E2E_SKIP_GLOBE=1 npm run build && cargo +1.98.0 run --release --manifest-path server-rs/Cargo.toml",
+        "npm run build:e2e && cargo +1.98.0 run --release --manifest-path server-rs/Cargo.toml",
       url: `http://127.0.0.1:${e2eApiPort}/api/health`,
       env: apiEnv,
       timeout: 300_000,
