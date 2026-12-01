@@ -32,6 +32,9 @@ struct AccountSignupBody {
     password: Option<String>,
     #[serde(default, rename = "clubSlug", alias = "club_slug")]
     club_slug: Option<String>,
+    /// Same field as `POST /api/account/auth/magic`: binds signup magic to the app when set.
+    #[serde(default)]
+    nonce: Option<String>,
 }
 
 async fn account_signup(
@@ -131,44 +134,55 @@ async fn account_signup(
             Some(row.id)
         }
     };
-    let signup_nonce = auth::new_session_id();
+    if let Some(ref n) = body.nonce {
+        if !auth::valid_magic_request_nonce(n) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "invalid nonce" })),
+            )
+                .into_response();
+        }
+    }
+    let signup_cookie_nonce = auth::new_session_id();
+    let app_request_nonce = body.nonce.as_deref().filter(|s| !s.is_empty());
     match db.ensure_account_for_email(email, None, now).await {
         Ok(_) => {
             if db.magic_send_allowed(email, &client_ip.0, now).await {
                 let _ = db.log_magic_send(email, &client_ip.0, now).await;
+                let browser_signup_nonce = app_request_nonce
+                    .is_none()
+                    .then_some(signup_cookie_nonce.as_str());
                 let token = db
                     .issue_account_magic_signup_with_club(
                         email,
                         body.password.as_deref(),
-                        Some(&signup_nonce),
+                        browser_signup_nonce,
+                        app_request_nonce,
                         requested_club_id.as_deref(),
                         now,
                     )
                     .await
                     .ok();
                 if let Some(token) = token {
-                    let url = format!(
-                        "{}/api/account/auth/magic?token={token}",
-                        state.mailer.public_url.trim_end_matches('/')
-                    );
+                    let public_url = state.mailer.public_url.trim_end_matches('/');
+                    let (web_url, app_url) =
+                        super::magic_web::account_magic_urls(public_url, &token);
+                    let app_only = app_request_nonce.is_some()
+                        || !super::magic_web::magic_web_browser_enabled();
                     let _ = state
                         .mailer
-                        .send_localized(
-                            email,
-                            "es",
-                            "magicLink",
-                            &[("minutes", "15"), ("url", &url)],
-                        )
+                        .send_magic_link_email(email, "es", "15", &web_url, &app_url, app_only)
                         .await;
                 }
             }
-            let nonce_cookie = auth::set_signup_nonce_cookie(&signup_nonce, is_secure(&headers));
-            (
-                StatusCode::CREATED,
-                [(header::SET_COOKIE, nonce_cookie)],
-                Json(json!({ "ok": true })),
-            )
-                .into_response()
+            let mut res = (StatusCode::CREATED, Json(json!({ "ok": true }))).into_response();
+            if app_request_nonce.is_none() {
+                let nonce_cookie =
+                    auth::set_signup_nonce_cookie(&signup_cookie_nonce, is_secure(&headers));
+                res.headers_mut()
+                    .append(header::SET_COOKIE, nonce_cookie.parse().unwrap());
+            }
+            res
         }
         Err(AccountSignupError::WeakPassword) => (
             StatusCode::BAD_REQUEST,
@@ -386,14 +400,10 @@ async fn send_account_magic_link(
             return;
         };
         let _ = db.log_magic_send(&email, &ip, now).await;
-        let url = format!("{public_url}/api/account/auth/magic?token={token}");
+        let (web_url, app_url) = super::magic_web::account_magic_urls(&public_url, &token);
+        let app_only = request_nonce.is_some() || !super::magic_web::magic_web_browser_enabled();
         let _ = mailer
-            .send_localized(
-                &email,
-                &loc,
-                "magicLink",
-                &[("minutes", "15"), ("url", &url)],
-            )
+            .send_magic_link_email(&email, &loc, "15", &web_url, &app_url, app_only)
             .await;
     });
 }
@@ -779,21 +789,35 @@ fn account_magic_html_escape(raw: &str) -> String {
 
 async fn get_account_magic(
     State(state): State<AppState>,
+    _headers: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     let Some(token) = q.get("token") else {
-        return (StatusCode::BAD_REQUEST, "missing token").into_response();
+        return super::magic_web::account_app_path_html_response(
+            &super::magic_web::MagicTokenView {
+                email: String::new(),
+                purpose: String::new(),
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            },
+        )
+        .unwrap_or_else(|| (StatusCode::BAD_REQUEST, "missing token").into_response());
     };
-    let purpose = if let Some(db) = club_db(&state) {
-        db.peek_magic_token_purpose(token.trim())
-            .await
-            .or_else(|| q.get("purpose").cloned())
-            .unwrap_or_else(|| "account_signup".to_string())
-    } else {
-        q.get("purpose")
-            .cloned()
-            .unwrap_or_else(|| "account_signup".to_string())
+    let Some(db) = club_db(&state) else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let now = now_ms();
+    let view = db.peek_account_magic_web(token.trim(), now).await;
+    if let Some(resp) = super::magic_web::account_app_path_html_response(&view) {
+        return resp;
+    }
+    let purpose = db
+        .peek_magic_token_purpose(token.trim())
+        .await
+        .or_else(|| q.get("purpose").cloned())
+        .unwrap_or_else(|| "account_signup".to_string());
     let token_e = account_magic_html_escape(token);
     let purpose_e = account_magic_html_escape(&purpose);
     (
@@ -806,15 +830,18 @@ async fn get_account_magic(
                 header::REFERRER_POLICY,
                 crate::html_csp::SENSITIVE_REFERRER_POLICY,
             ),
+            (header::CACHE_CONTROL, "no-store"),
         ],
         Html(format!(
-            r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Confirm</title></head>
-<body><h1>Continue sign-in</h1>
+            r#"<!DOCTYPE html><html lang="es-CL"><head><meta charset="utf-8"><title>Confirmar</title></head>
+<body><h1>Continuar</h1>
+<p>Vas a entrar como <strong>{}</strong></p>
 <form method="post" action="/api/account/auth/magic">
 <input type="hidden" name="token" value="{token_e}">
 <input type="hidden" name="purpose" value="{purpose_e}">
-<button type="submit">Continue</button>
-</form></body></html>"#
+<button type="submit">Continuar</button>
+</form></body></html>"#,
+            account_magic_html_escape(&view.email)
         )),
     )
         .into_response()
@@ -830,6 +857,7 @@ struct AccountMagicConsumeForm {
 async fn post_account_magic(
     State(state): State<AppState>,
     headers: HeaderMap,
+    client_ip: crate::ClientIp,
     body: Bytes,
 ) -> impl IntoResponse {
     if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
@@ -857,6 +885,15 @@ async fn post_account_magic(
     if token.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, "missing token").into_response();
     }
+    let now_sec = (now_ms() / 1000).max(0) as u64;
+    if let Err(retry) = super::magic_web::magic_redeem_throttled(
+        &state.account_magic_redeem_throttle,
+        &client_ip.0,
+        token.trim(),
+        now_sec,
+    ) {
+        return super::magic_web::magic_redeem_429_json(retry);
+    }
     let purpose = if let Some(db) = club_db(&state) {
         db.peek_magic_token_purpose(token.trim())
             .await
@@ -865,7 +902,19 @@ async fn post_account_magic(
     } else {
         purpose.unwrap_or_else(|| "account_signup".to_string())
     };
-    account_magic_consume(state, headers, token, &purpose).await
+    let token = token.trim().to_string();
+    let peek_purpose = purpose.clone();
+    let response =
+        account_magic_consume(state.clone(), headers, token.clone(), &peek_purpose).await;
+    if !matches!(response.status(), StatusCode::TOO_MANY_REQUESTS) {
+        super::magic_web::magic_redeem_record(
+            &state.account_magic_redeem_throttle,
+            &client_ip.0,
+            &token,
+            now_sec,
+        );
+    }
+    response
 }
 
 #[derive(Deserialize, Default)]
@@ -1375,6 +1424,9 @@ struct AccountMagicCompleteBody {
     model: Option<String>,
 }
 
+/// `POST /api/account/auth/magic/complete` API notes:
+/// - `400 {"error":"nonce_mismatch"}` — valid, unexpired app-bound token with a wrong `nonce` (token not consumed).
+/// - `400 {"error":"invalid"}` — unknown, used, or expired token, or missing nonce on an app-bound token.
 async fn account_magic_complete(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1392,6 +1444,7 @@ async fn account_magic_complete(
             .into_response();
     };
     let token = body.token.trim();
+    let now_sec = (now_ms() / 1000).max(0) as u64;
     if let Some(ref nonce) = body.nonce {
         if !auth::valid_magic_request_nonce(nonce) {
             return (
@@ -1408,6 +1461,14 @@ async fn account_magic_complete(
         )
             .into_response();
     }
+    if let Err(retry) = super::magic_web::magic_redeem_throttled(
+        &state.account_magic_redeem_throttle,
+        &client_ip.0,
+        token,
+        now_sec,
+    ) {
+        return super::magic_web::magic_redeem_429_json(retry);
+    }
     let purpose = db
         .peek_magic_token_purpose(token)
         .await
@@ -1415,6 +1476,14 @@ async fn account_magic_complete(
         .unwrap_or_else(|| "account_signup".to_string());
     let now = now_ms();
     let secure = is_secure(&headers);
+    let record_redeem = || {
+        super::magic_web::magic_redeem_record(
+            &state.account_magic_redeem_throttle,
+            &client_ip.0,
+            token,
+            now_sec,
+        );
+    };
     if matches!(
         purpose.as_str(),
         crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE
@@ -1422,6 +1491,7 @@ async fn account_magic_complete(
     ) {
         match db.accept_membership_invite(token, now).await {
             Ok(accept) => {
+                record_redeem();
                 let Ok(session_id) = db
                     .create_account_session_auth(
                         &accept.account_id,
@@ -1494,6 +1564,7 @@ async fn account_magic_complete(
             )
                 .into_response(),
             Err(_) => {
+                record_redeem();
                 (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response()
             }
         }
@@ -1504,6 +1575,7 @@ async fn account_magic_complete(
             .await
         {
             Ok(redeem) => {
+                record_redeem();
                 let account = &redeem.account;
                 let Ok(session_id) = db
                     .create_account_session_auth(
@@ -1556,17 +1628,29 @@ async fn account_magic_complete(
                 res
             }
             Err(crate::club::db::MagicConsumeError::Expired) => {
+                record_redeem();
                 (StatusCode::GONE, Json(json!({ "error": "expired" }))).into_response()
             }
-            Err(crate::club::db::MagicConsumeError::ClubUnavailable) => (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "error": "club unavailable" })),
+            Err(crate::club::db::MagicConsumeError::ClubUnavailable) => {
+                record_redeem();
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "error": "club unavailable" })),
+                )
+                    .into_response()
+            }
+            Err(crate::club::db::MagicConsumeError::NonceMismatch) => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "nonce_mismatch" })),
             )
                 .into_response(),
             Err(
                 crate::club::db::MagicConsumeError::Used
                 | crate::club::db::MagicConsumeError::Invalid,
-            ) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response(),
+            ) => {
+                record_redeem();
+                (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response()
+            }
         }
     }
 }
