@@ -560,7 +560,7 @@ async fn cancel_ignores_foreign_club_id_for_emergency_numbers() {
     db.set_club_emergency_numbers(
         &club_a,
         &[EmergencyNumber {
-            number: "111-A".to_string(),
+            number: "14001".to_string(),
             label: "ClubA".to_string(),
         }],
     )
@@ -569,7 +569,7 @@ async fn cancel_ignores_foreign_club_id_for_emergency_numbers() {
     db.set_club_emergency_numbers(
         &club_b,
         &[EmergencyNumber {
-            number: "999-B".to_string(),
+            number: "14099".to_string(),
             label: "ClubB".to_string(),
         }],
     )
@@ -629,7 +629,7 @@ async fn cancel_ignores_foreign_club_id_for_emergency_numbers() {
         .get("backupDisclaimer")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    assert!(disclaimer.contains("111-A") || disclaimer.contains("ClubA"));
-    assert!(!disclaimer.contains("999-B"));
+    assert!(disclaimer.contains("14001") || disclaimer.contains("ClubA"));
+    assert!(!disclaimer.contains("14099"));
     assert!(!disclaimer.contains("ClubB"));
 }
