@@ -2863,6 +2863,9 @@ impl ClubDb {
             .bind(t)
             .execute(&self.pool)
             .await?;
+            let _ = self
+                .set_club_ops_contact_emails(&club_id, &["ops@demo.test".to_string()])
+                .await;
             self.ensure_e2e_join_club(t).await?;
             // Ensure demo club has a base aerodrome
             let base = self.club_base_aerodrome(&club_id).await?;
@@ -2983,6 +2986,9 @@ impl ClubDb {
                 .set_club_base_aerodrome(&club_id, &icao, lat, lon)
                 .await;
         }
+        let _ = self
+            .set_club_ops_contact_emails(&club_id, &["ops@demo.test".to_string()])
+            .await;
         self.ensure_e2e_join_club(t).await?;
         Ok(())
     }

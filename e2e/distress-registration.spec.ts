@@ -1,11 +1,27 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
+
+async function loginDemoPilotAccount(
+  request: APIRequestContext,
+  baseURL: string,
+): Promise<string> {
+  const login = await request.post(`${baseURL}/api/account/login`, {
+    data: { email: "pilot@demo.test", password: "password12" },
+  });
+  expect(login.ok(), "pilot account login").toBeTruthy();
+
+  const meRes = await request.get(`${baseURL}/api/account/me`);
+  expect(meRes.ok(), "GET /api/account/me").toBeTruthy();
+  const me = (await meRes.json()) as {
+    memberships?: Array<{ clubId?: string; status?: string }>;
+  };
+  const active = (me.memberships ?? []).find((m) => m.status === "active");
+  expect(active?.clubId, "active demo pilot membership clubId").toBeTruthy();
+  return active!.clubId!;
+}
 
 test.describe("distress aircraft registration", () => {
   test("rejects HTML in registration on raise", async ({ request, baseURL }) => {
-    const login = await request.post(`${baseURL}/api/club/login`, {
-      data: { email: "pilot@demo.test", password: "password12" },
-    });
-    expect(login.ok()).toBeTruthy();
+    await loginDemoPilotAccount(request, baseURL!);
 
     const uuid = crypto.randomUUID();
     const res = await request.post(`${baseURL}/api/me/distress`, {
@@ -29,10 +45,7 @@ test.describe("distress aircraft registration", () => {
     request,
     baseURL,
   }) => {
-    const login = await request.post(`${baseURL}/api/club/login`, {
-      data: { email: "pilot@demo.test", password: "password12" },
-    });
-    expect(login.ok()).toBeTruthy();
+    const clubId = await loginDemoPilotAccount(request, baseURL!);
 
     const uuid = crypto.randomUUID();
     const raise = await request.post(`${baseURL}/api/me/distress`, {
@@ -40,6 +53,7 @@ test.describe("distress aircraft registration", () => {
       data: {
         action: "raise",
         alertUuid: uuid,
+        clubId,
         aircraft: { registration: "cc-lkm" },
         fix: { t: Date.now(), lat: -33.4, lon: -70.6, altM: 1200 },
         track: [],

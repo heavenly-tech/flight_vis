@@ -349,14 +349,6 @@ async fn post_me_distress(
         None
     };
 
-    if action == "raise" {
-        if let Some(resp) =
-            reject_new_raise_without_delivery(db, &state, &account_id, &alert_uuid, &club_id).await
-        {
-            return resp;
-        }
-    }
-
     let emergency_numbers = match club_id.as_deref() {
         Some(c) => db.club_emergency_numbers(c).await,
         None => super::emergency_numbers::default_emergency_numbers(),
@@ -457,6 +449,11 @@ async fn post_me_distress(
     };
 
     if action == "raise" {
+        if let Some(resp) =
+            reject_new_raise_without_delivery(db, &state, &account_id, &alert_uuid, &club_id).await
+        {
+            return resp;
+        }
         if let Err(retry) = state.distress_throttle.check_up_to_window(
             &format!("distress-raise:{account_id}"),
             now_secs,

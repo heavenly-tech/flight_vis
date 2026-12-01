@@ -1,5 +1,6 @@
 //! Distress alerts: isolation, emergency copy, kiosk feed, ops auth.
 
+use crate::club::auth::{self, ACCOUNT_COOKIE};
 use crate::club::emergency_numbers::{
     default_emergency_numbers, distress_backup_disclaimer_es, parse_emergency_numbers_json,
 };
@@ -245,13 +246,54 @@ async fn kiosk_cannot_acknowledge_distress() {
     assert!(st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND);
 }
 
-async fn pilot_session_cookie(router: &mut axum::Router, email: &str) -> String {
+fn cookie_pair_from_set_cookie(headers: &axum::http::HeaderMap, cookie_name: &str) -> String {
+    let prefix = format!("{cookie_name}=");
+    headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find(|c| c.starts_with(&prefix) && !c.contains("Max-Age=0"))
+        .and_then(|c| c.split(';').next())
+        .map(String::from)
+        .unwrap_or_else(|| panic!("missing {cookie_name} Set-Cookie"))
+}
+
+/// `/api/me/distress` resolves the caller by account id (session or linked pilot), not club cookie alone.
+async fn link_pilot_to_verified_account(db: &ClubDb, pilot_id: &str, email: &str) {
+    let now = now_ms();
+    let acct_id = db
+        .ensure_account_for_email(email, Some("password12"), now)
+        .await
+        .expect("account for pilot email");
+    let hash = auth::hash_password("password12").expect("hash");
+    sqlx::query(
+        "UPDATE accounts SET email_verified_at = $1,
+         password_hash = coalesce(nullif(trim(password_hash), ''), $2)
+         WHERE id = $3",
+    )
+    .bind(now)
+    .bind(&hash)
+    .bind(&acct_id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE pilots SET account_id = $1 WHERE id = $2")
+        .bind(&acct_id)
+        .bind(pilot_id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+}
+
+async fn account_session_cookie(router: &mut axum::Router, email: &str) -> String {
     let res = router
         .call(
             Request::builder()
                 .method("POST")
-                .uri("/api/club/login")
+                .uri("/api/account/login")
                 .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json")
+                .header("sec-fetch-site", "same-origin")
                 .body(Body::from(format!(
                     r#"{{"email":"{email}","password":"password12"}}"#
                 )))
@@ -259,11 +301,12 @@ async fn pilot_session_cookie(router: &mut axum::Router, email: &str) -> String 
         )
         .await
         .unwrap();
-    res.headers()
-        .get(header::SET_COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .map(String::from)
-        .expect("set-cookie")
+    assert_eq!(
+        res.status(),
+        StatusCode::OK,
+        "account login failed for {email}"
+    );
+    cookie_pair_from_set_cookie(res.headers(), ACCOUNT_COOKIE)
 }
 
 #[tokio::test]
@@ -282,8 +325,9 @@ async fn raise_rejects_without_club_ops_recipients() {
     db.ensure_membership_row(&pilot, &club_id, "pilot", "approved")
         .await
         .unwrap();
+    link_pilot_to_verified_account(&db, &pilot, "pilot-raise-ops@test").await;
 
-    let cookie = pilot_session_cookie(&mut router, "pilot-raise-ops@test").await;
+    let cookie = account_session_cookie(&mut router, "pilot-raise-ops@test").await;
     let uuid = uuid::Uuid::new_v4().hyphenated().to_string();
     let now = now_ms();
     let body = json!({
@@ -349,8 +393,9 @@ async fn raise_rejects_without_club_id_cancel_still_works() {
     db.ensure_membership_row(&pilot, &club_id, "pilot", "approved")
         .await
         .unwrap();
+    link_pilot_to_verified_account(&db, &pilot, "pilot-cancel-ops@test").await;
 
-    let cookie = pilot_session_cookie(&mut router, "pilot-cancel-ops@test").await;
+    let cookie = account_session_cookie(&mut router, "pilot-cancel-ops@test").await;
     let uuid = uuid::Uuid::new_v4().hyphenated().to_string();
     let now = now_ms();
 
