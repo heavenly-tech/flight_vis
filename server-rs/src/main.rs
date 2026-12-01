@@ -1322,8 +1322,13 @@ fn run_seed_account_cli() -> i32 {
     })
 }
 
+fn install_rustls_ring_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 #[tokio::main]
 async fn run_server() {
+    install_rustls_ring_provider();
     let config = config_from_env();
     if let Err(e) = club::magic_web::init_magic_web_startup() {
         eprintln!("error: {e}");

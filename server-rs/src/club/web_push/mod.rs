@@ -509,6 +509,61 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial]
+    fn vapid_from_env_builds_https_client_without_crypto_provider_panic() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let signing_key = SigningKey::random(&mut rand::thread_rng());
+        let priv_b64 = b64url_encode(&signing_key.to_bytes());
+        let pub_b64 = b64url_encode(
+            signing_key
+                .verifying_key()
+                .to_encoded_point(false)
+                .as_bytes(),
+        );
+        let file = tempfile::NamedTempFile::new().expect("temp vapid key");
+        std::fs::write(file.path(), priv_b64.as_bytes()).expect("write key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(file.path())
+                .expect("metadata")
+                .permissions();
+            perms.set_mode(0o600);
+            std::fs::set_permissions(file.path(), perms).expect("chmod");
+        }
+        let saved_pub = std::env::var("FLIGHT_VAPID_PUBLIC_KEY").ok();
+        let saved_priv = std::env::var("FLIGHT_VAPID_PRIVATE_KEY_FILE").ok();
+        let saved_sub = std::env::var("FLIGHT_VAPID_SUBJECT").ok();
+        std::env::set_var("FLIGHT_VAPID_PUBLIC_KEY", &pub_b64);
+        std::env::set_var(
+            "FLIGHT_VAPID_PRIVATE_KEY_FILE",
+            file.path().to_str().expect("utf8 path"),
+        );
+        std::env::set_var("FLIGHT_VAPID_SUBJECT", "mailto:webpush-test@heavenly.cl");
+        let service = WebPushService::from_env();
+        assert!(service.is_some(), "expected Web Push to initialize");
+        restore_vapid_env(saved_pub, saved_priv, saved_sub);
+    }
+
+    fn restore_vapid_env(
+        saved_pub: Option<String>,
+        saved_priv: Option<String>,
+        saved_sub: Option<String>,
+    ) {
+        restore_env_var("FLIGHT_VAPID_PUBLIC_KEY", saved_pub);
+        restore_env_var("FLIGHT_VAPID_PRIVATE_KEY_FILE", saved_priv);
+        restore_env_var("FLIGHT_VAPID_SUBJECT", saved_sub);
+    }
+
+    fn restore_env_var(name: &str, saved: Option<String>) {
+        if let Some(v) = saved {
+            std::env::set_var(name, v);
+        } else {
+            std::env::remove_var(name);
+        }
+    }
+
+    #[test]
     fn vapid_missing_means_disabled() {
         let saved_pub = std::env::var("FLIGHT_VAPID_PUBLIC_KEY").ok();
         std::env::remove_var("FLIGHT_VAPID_PUBLIC_KEY");
