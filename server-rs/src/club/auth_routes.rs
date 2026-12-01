@@ -43,6 +43,7 @@ pub async fn post_magic_link(
             let _ = db.log_magic_send(email, &ip, now).await;
             let public_url = state.mailer.public_url.trim_end_matches('/');
             let (web_url, app_url) = super::magic_web::club_magic_urls(public_url, &token);
+            let app_only = !super::magic_web::magic_web_browser_enabled();
             let loc = body
                 .locale
                 .as_deref()
@@ -51,7 +52,7 @@ pub async fn post_magic_link(
                 .unwrap_or_else(|| "es".to_string());
             state
                 .mailer
-                .send_magic_link_email(email, &loc, "15", &web_url, &app_url, false)
+                .send_magic_link_email(email, &loc, "15", &web_url, &app_url, app_only)
                 .await;
         }
     }
@@ -116,7 +117,7 @@ pub async fn get_magic_consume(
     {
         return Json(json!({ "ok": true, "verified": true, "clubVerified": true })).into_response();
     }
-    if db.try_consume_magic_verify(&q.token, now).await.is_ok() {
+    if let Ok(_pilot_id) = db.try_consume_magic_verify(&q.token, now).await {
         return Json(json!({ "ok": true, "verified": true })).into_response();
     }
     let club_id = db.default_club_id().await.unwrap_or_default();
@@ -218,8 +219,24 @@ async fn magic_consume_post(
         }
         return Json(json!({ "ok": true, "verified": true, "clubVerified": true })).into_response();
     }
-    if db.try_consume_magic_verify(&token, now).await.is_ok() {
+    if let Ok(pilot_id) = db.try_consume_magic_verify(&token, now).await {
         record();
+        if let Ok(session_id) = db.create_pilot_session(&pilot_id, now).await {
+            let cookie = set_session_cookie(&session_id, is_secure(&headers));
+            if wants_html(&headers) {
+                return (
+                    StatusCode::FOUND,
+                    [
+                        (header::SET_COOKIE, cookie),
+                        (header::LOCATION, "/".to_string()),
+                    ],
+                )
+                    .into_response();
+            }
+            if let Some(pilot) = db.pilot_from_session(&session_id, now).await {
+                return pilot_ok_response(&cookie, &pilot);
+            }
+        }
         return Json(json!({ "ok": true, "verified": true })).into_response();
     }
     let club_id = db.default_club_id().await.unwrap_or_default();

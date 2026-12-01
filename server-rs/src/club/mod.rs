@@ -28,7 +28,7 @@ mod dem;
 mod device_tokens_import;
 mod geo;
 mod kiosk_qr;
-mod magic_web;
+pub mod magic_web;
 pub mod mail;
 mod mail_suppress;
 mod map;

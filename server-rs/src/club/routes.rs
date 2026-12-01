@@ -302,12 +302,18 @@ async fn register(
                 .issue_magic_email_verify(&id, body.email.trim(), now)
                 .await
             {
-                let public_url = state.mailer.public_url.trim_end_matches('/');
-                let (web_url, app_url) =
-                    crate::club::magic_web::club_magic_urls(public_url, &token);
+                let url = format!(
+                    "{}/api/club/auth/magic?token={token}",
+                    state.mailer.public_url.trim_end_matches('/')
+                );
                 state
                     .mailer
-                    .send_magic_link_email(body.email.trim(), "es", "15", &web_url, &app_url, false)
+                    .send_localized(
+                        body.email.trim(),
+                        "es",
+                        "magicLink",
+                        &[("minutes", "15"), ("url", &url)],
+                    )
                     .await;
             }
             (

@@ -16,6 +16,7 @@ use std::sync::Arc;
 use tower::Service;
 
 async fn test_router(db: ClubDb, mailer: Mailer) -> axum::Router {
+    super::magic_web::ensure_test_magic_web_secret();
     let dir = tempfile::tempdir().unwrap();
     let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../locales");
     let _ = std::fs::create_dir_all(dir.path().join("dist"));
@@ -435,4 +436,168 @@ fn sensitive_query_redacts_magic_token() {
     );
     assert!(!redacted.contains("super-secret-value"));
     assert!(redacted.contains("token=[redacted]"));
+}
+
+fn extract_token_from_captured_mail(mailer: &Mailer, email: &str) -> String {
+    let body = latest_mail(mailer, email);
+    let marker = "token=";
+    let start = body.find(marker).expect("token= in mail") + marker.len();
+    body[start..]
+        .chars()
+        .take_while(|c| !c.is_whitespace() && *c != '"' && *c != '<' && *c != '&')
+        .collect()
+}
+
+#[tokio::test]
+#[serial]
+async fn account_signup_app_nonce_complete_session_and_mismatch_keeps_token() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "signup-app-nonce@test";
+    let app_nonce = "abcdefghijklmnop";
+    let mut router = test_router(db.clone(), mailer.clone()).await;
+    let signup = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/signup")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    serde_json::json!({ "email": email, "nonce": app_nonce }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(signup.status(), StatusCode::CREATED);
+    let mail_body = latest_mail(&mailer, email);
+    assert!(
+        !mail_body.contains("/auth/web/magic"),
+        "app-bound signup must not advertise browser link"
+    );
+    let token = extract_token_from_captured_mail(&mailer, email);
+    let bad = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/auth/magic/complete")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    serde_json::json!({ "token": token, "nonce": "wrongnonce123456" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let view = db
+        .peek_account_magic_web(&token, crate::club::db::now_ms())
+        .await;
+    assert!(!view.used, "wrong nonce must not consume signup token");
+
+    let good = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/auth/magic/complete")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    serde_json::json!({ "token": token, "nonce": app_nonce }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(good.status(), StatusCode::OK);
+    let has_account_cookie = good
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .any(|c| c.to_str().unwrap_or("").contains(auth::ACCOUNT_COOKIE));
+    let bytes = to_bytes(good.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["nonceMatched"], serde_json::json!(true));
+    assert!(has_account_cookie);
+}
+
+#[tokio::test]
+#[serial]
+async fn account_signup_without_nonce_still_works_via_browser_magic() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "signup-web-magic@test";
+    let mut router = test_router(db.clone(), mailer.clone()).await;
+    let signup = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/signup")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    serde_json::json!({ "email": email }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(signup.status(), StatusCode::CREATED);
+    let token = extract_token_from_captured_mail(&mailer, email);
+    let signup_cookie = signup
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .find_map(|c| c.to_str().ok())
+        .map(String::from)
+        .expect("signup nonce cookie");
+    let get = router
+        .call(
+            Request::builder()
+                .uri(format!("{ACCOUNT_WEB_MAGIC_PATH}?token={token}"))
+                .header(header::ACCEPT, "text/html")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get.status(), StatusCode::OK);
+    let presession_cookie = get
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .find_map(|c| c.to_str().ok())
+        .map(String::from)
+        .expect("presession");
+    let csrf = {
+        let html = to_bytes(get.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8_lossy(&html);
+        let needle = r#"name="csrf" value=""#;
+        let start = text.find(needle).expect("csrf input") + needle.len();
+        let end = text[start..].find('"').expect("csrf end");
+        text[start..start + end].to_string()
+    };
+    let post = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri(ACCOUNT_WEB_MAGIC_PATH)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(
+                    header::COOKIE,
+                    format!("{signup_cookie}; {presession_cookie}"),
+                )
+                .body(axum::body::Body::from(format!("token={token}&csrf={csrf}")))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(post.status(), StatusCode::FOUND);
+    assert!(post
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .any(|c| c.to_str().unwrap_or("").contains(auth::ACCOUNT_COOKIE)));
 }

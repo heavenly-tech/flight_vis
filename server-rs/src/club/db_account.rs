@@ -333,7 +333,7 @@ impl ClubDb {
         signup_nonce: Option<&str>,
         now: i64,
     ) -> Result<String, DbError> {
-        self.issue_account_magic_signup_with_club(email, password, signup_nonce, None, now)
+        self.issue_account_magic_signup_with_club(email, password, signup_nonce, None, None, now)
             .await
     }
 
@@ -342,6 +342,7 @@ impl ClubDb {
         email: &str,
         password: Option<&str>,
         signup_nonce: Option<&str>,
+        request_nonce: Option<&str>,
         club_id: Option<&str>,
         now: i64,
     ) -> Result<String, DbError> {
@@ -350,6 +351,7 @@ impl ClubDb {
             None => None,
         };
         let signup_nonce_hash = signup_nonce.filter(|s| !s.is_empty()).map(digest_token);
+        let request_nonce_hash = request_nonce.filter(|s| !s.is_empty()).map(digest_token);
         let club_id = club_id.map(str::trim).filter(|s| !s.is_empty());
         let email_lc = email.trim().to_ascii_lowercase();
         sqlx::query(
@@ -366,8 +368,8 @@ impl ClubDb {
         let expires = now + ACCOUNT_MAGIC_TTL_MS;
         let account_id: Option<String> = self.account_by_email(email).await.map(|a| a.id);
         sqlx::query(
-            "INSERT INTO magic_login_tokens (id, email, token_hash, created_at, expires_at, purpose, account_id, pending_password_hash, signup_nonce_hash, club_id)
-             VALUES ($1, $2, $3, $4, $5, 'account_signup', $6, $7, $8, $9)",
+            "INSERT INTO magic_login_tokens (id, email, token_hash, created_at, expires_at, purpose, account_id, pending_password_hash, signup_nonce_hash, club_id, request_nonce_hash)
+             VALUES ($1, $2, $3, $4, $5, 'account_signup', $6, $7, $8, $9, $10)",
         )
         .bind(&id)
         .bind(&email_lc)
@@ -378,6 +380,7 @@ impl ClubDb {
         .bind(pending_password_hash.as_deref())
         .bind(signup_nonce_hash.as_deref())
         .bind(club_id)
+        .bind(request_nonce_hash.as_deref())
         .execute(&self.pool)
         .await?;
         Ok(raw)
@@ -614,10 +617,11 @@ impl ClubDb {
                     .filter(|h| !h.is_empty())
                     .filter(|_| {
                         purpose == "account_signup"
-                            && Self::signup_nonce_matches(
-                                token_signup_nonce_hash.as_deref(),
-                                signup_nonce,
-                            )
+                            && (nonce_matched
+                                || Self::signup_nonce_matches(
+                                    token_signup_nonce_hash.as_deref(),
+                                    signup_nonce,
+                                ))
                     });
                 if let Some(hash) = apply_pending {
                     sqlx::query("UPDATE accounts SET password_hash = $1 WHERE id = $2")

@@ -18,9 +18,87 @@ use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::Sha256;
+use std::sync::OnceLock;
 
 pub const MAGIC_WEB_SESSION_COOKIE: &str = "__Host-fv_magic_web";
 const MAGIC_WEB_CSRF_SALT: &[u8] = b"flight-vis-magic-web-csrf-v1";
+pub const MIN_MAGIC_WEB_SECRET_LEN: usize = 32;
+
+struct MagicWebRuntime {
+    browser_enabled: bool,
+    hmac_key: Vec<u8>,
+}
+
+static MAGIC_WEB_RUNTIME: OnceLock<MagicWebRuntime> = OnceLock::new();
+
+fn production_mail_configured() -> bool {
+    std::env::var("SMTP_HOST").is_ok_and(|s| !s.trim().is_empty())
+}
+
+fn secret_valid(secret: &str) -> bool {
+    secret.trim().len() >= MIN_MAGIC_WEB_SECRET_LEN
+}
+
+/// Startup decision for tests and `init_magic_web_startup` (browser enabled when secret is valid).
+pub(crate) fn magic_web_startup_plan(secret: &str, production_mail: bool) -> Result<bool, String> {
+    let valid = secret_valid(secret);
+    if production_mail && !valid {
+        return Err(format!(
+            "FLIGHT_MAGIC_WEB_SECRET must be set to at least {MIN_MAGIC_WEB_SECRET_LEN} bytes when SMTP_HOST is configured"
+        ));
+    }
+    Ok(valid)
+}
+
+/// Call once from `main` before serving. Fails closed in production mail config.
+pub fn init_magic_web_startup() -> Result<(), String> {
+    let raw = std::env::var("FLIGHT_MAGIC_WEB_SECRET").unwrap_or_default();
+    let production = production_mail_configured();
+    let browser_enabled = magic_web_startup_plan(&raw, production)?;
+    let hmac_key = if browser_enabled {
+        use sha2::Digest;
+        let mut hasher = Sha256::new();
+        hasher.update(MAGIC_WEB_CSRF_SALT);
+        hasher.update(raw.trim().as_bytes());
+        hasher.finalize().to_vec()
+    } else {
+        eprintln!(
+            "error: FLIGHT_MAGIC_WEB_SECRET is unset, empty, or shorter than {MIN_MAGIC_WEB_SECRET_LEN} bytes; \
+             browser magic (/auth/web/*) disabled — emails use app magic links only"
+        );
+        Vec::new()
+    };
+    MAGIC_WEB_RUNTIME
+        .set(MagicWebRuntime {
+            browser_enabled,
+            hmac_key,
+        })
+        .map_err(|_| "magic web startup already initialized".to_string())
+}
+
+pub fn magic_web_browser_enabled() -> bool {
+    MAGIC_WEB_RUNTIME
+        .get()
+        .map(|r| r.browser_enabled)
+        .unwrap_or(false)
+}
+
+/// Integration tests that exercise `/auth/web/*` must call this before building the router.
+#[cfg(test)]
+pub fn ensure_test_magic_web_secret() {
+    if MAGIC_WEB_RUNTIME.get().is_some() {
+        return;
+    }
+    if secret_valid(&std::env::var("FLIGHT_MAGIC_WEB_SECRET").unwrap_or_default()) {
+        let _ = init_magic_web_startup();
+        return;
+    }
+    std::env::set_var(
+        "FLIGHT_MAGIC_WEB_SECRET",
+        "local-test-magic-web-secret-32ch!",
+    );
+    let _ = init_magic_web_startup();
+}
 
 pub(crate) const ACCOUNT_WEB_MAGIC_PATH: &str = "/auth/web/magic";
 pub(crate) const CLUB_WEB_MAGIC_PATH: &str = "/auth/web/club-magic";
@@ -55,16 +133,10 @@ pub(crate) struct MagicTokenView {
 }
 
 fn magic_web_hmac_key() -> Vec<u8> {
-    use sha2::Digest;
-    let secret = std::env::var("FLIGHT_MAGIC_WEB_SECRET")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| std::env::var("FLIGHT_VIS_PASSWORD").ok())
-        .unwrap_or_default();
-    let mut hasher = Sha256::new();
-    hasher.update(MAGIC_WEB_CSRF_SALT);
-    hasher.update(secret.as_bytes());
-    hasher.finalize().to_vec()
+    MAGIC_WEB_RUNTIME
+        .get()
+        .map(|r| r.hmac_key.clone())
+        .unwrap_or_default()
 }
 
 pub(crate) fn mint_magic_web_csrf(session: &str) -> String {
@@ -151,6 +223,16 @@ fn page_app_bound() -> String {
 <style>{PAGE_STYLE}</style></head>
 <body><h1>Este enlace es para la app</h1>
 <p>Este enlace es para la app en el dispositivo donde lo pediste. Ábrelo ahí, o pide un enlace nuevo desde flight.heavenly.cl.</p>
+{LOGIN_REQUEST_BUTTON}</body></html>"#
+    )
+}
+
+fn page_temporarily_unavailable() -> String {
+    format!(
+        r#"<!DOCTYPE html><html lang="es-CL"><head><meta charset="utf-8"><title>No disponible</title>
+<style>{PAGE_STYLE}</style></head>
+<body><h1>Temporalmente no disponible</h1>
+<p>El acceso por navegador no está disponible en este momento. Abre el enlace desde la app de flight.heavenly.cl o pide un enlace nuevo.</p>
 {LOGIN_REQUEST_BUTTON}</body></html>"#
     )
 }
@@ -257,6 +339,12 @@ async fn magic_web_get(
     token: String,
     kind: MagicWebKind,
 ) -> Response {
+    if !magic_web_browser_enabled() {
+        return attach_headers(
+            Html(page_temporarily_unavailable()).into_response(),
+            HTML_STRICT_CSP,
+        );
+    }
     let token = token.trim().to_string();
     if token.is_empty() {
         return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
@@ -366,6 +454,12 @@ async fn post_account_web_magic(
     client_ip: ClientIp,
     Form(form): Form<MagicWebForm>,
 ) -> impl IntoResponse {
+    if !magic_web_browser_enabled() {
+        return attach_headers(
+            Html(page_temporarily_unavailable()).into_response(),
+            HTML_STRICT_CSP,
+        );
+    }
     let token = form.token.trim();
     if token.is_empty() {
         return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
@@ -440,6 +534,12 @@ async fn post_club_web_magic(
     client_ip: ClientIp,
     Form(form): Form<MagicWebForm>,
 ) -> impl IntoResponse {
+    if !magic_web_browser_enabled() {
+        return attach_headers(
+            Html(page_temporarily_unavailable()).into_response(),
+            HTML_STRICT_CSP,
+        );
+    }
     let token = form.token.trim();
     if token.is_empty() || !magic_web_csrf_ok(&headers, form.csrf.trim()) {
         return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
@@ -460,10 +560,24 @@ async fn post_club_web_magic(
         magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
         return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
-    if db.try_consume_magic_club_verify(token, now).await.is_ok()
-        || db.try_consume_magic_verify(token, now).await.is_ok()
-    {
+    if db.try_consume_magic_club_verify(token, now).await.is_ok() {
         magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
+    }
+    if let Ok(pilot_id) = db.try_consume_magic_verify(token, now).await {
+        magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
+        if let Ok(session_id) = db.create_pilot_session(&pilot_id, now).await {
+            let secure = is_secure(&headers);
+            let cookie = set_session_cookie(&session_id, secure);
+            let clear_web = clear_magic_web_session_cookie(secure);
+            let mut res =
+                (StatusCode::FOUND, [(header::LOCATION, "/".to_string())]).into_response();
+            res.headers_mut()
+                .append(header::SET_COOKIE, cookie.parse().unwrap());
+            res.headers_mut()
+                .append(header::SET_COOKIE, clear_web.parse().unwrap());
+            return res;
+        }
         return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     let club_id = db.default_club_id().await.unwrap_or_default();
@@ -512,23 +626,39 @@ pub(crate) fn account_app_path_html_response(view: &MagicTokenView) -> Option<Re
 
 pub(crate) fn account_magic_urls(public_url: &str, token: &str) -> (String, String) {
     let base = public_url.trim_end_matches('/');
-    (
-        format!("{base}{ACCOUNT_WEB_MAGIC_PATH}?token={token}"),
-        format!("{base}/api/account/auth/magic?token={token}"),
-    )
+    let app = format!("{base}/api/account/auth/magic?token={token}");
+    if magic_web_browser_enabled() {
+        (format!("{base}{ACCOUNT_WEB_MAGIC_PATH}?token={token}"), app)
+    } else {
+        (app.clone(), app)
+    }
 }
 
 pub(crate) fn club_magic_urls(public_url: &str, token: &str) -> (String, String) {
     let base = public_url.trim_end_matches('/');
-    (
-        format!("{base}{CLUB_WEB_MAGIC_PATH}?token={token}"),
-        format!("{base}/api/club/auth/magic?token={token}"),
-    )
+    let app = format!("{base}/api/club/auth/magic?token={token}");
+    if magic_web_browser_enabled() {
+        (format!("{base}{CLUB_WEB_MAGIC_PATH}?token={token}"), app)
+    } else {
+        (app.clone(), app)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn magic_web_secret_startup_cases() {
+        assert!(!magic_web_startup_plan("", false).unwrap());
+        assert!(magic_web_startup_plan("x".repeat(31).as_str(), false).is_ok());
+        assert!(!magic_web_startup_plan("x".repeat(31).as_str(), false).unwrap());
+        let ok_secret = "a".repeat(MIN_MAGIC_WEB_SECRET_LEN);
+        assert!(magic_web_startup_plan(&ok_secret, false).unwrap());
+        assert!(magic_web_startup_plan("", true).is_err());
+        assert!(magic_web_startup_plan("short", true).is_err());
+        assert!(magic_web_startup_plan(&ok_secret, true).unwrap());
+    }
 
     #[test]
     fn browser_paths_avoid_app_link_prefixes() {

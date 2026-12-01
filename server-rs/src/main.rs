@@ -1311,6 +1311,10 @@ fn run_seed_account_cli() -> i32 {
 #[tokio::main]
 async fn run_server() {
     let config = config_from_env();
+    if let Err(e) = club::magic_web::init_magic_web_startup() {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
     match i18n::init_global(&i18n::Catalogs::resolve_dir(&config.dist_dir)) {
         Ok(_) => {}
         Err(error) => {

@@ -289,7 +289,7 @@ impl ClubDb {
         &self,
         raw_token: &str,
         now: i64,
-    ) -> Result<(), MagicConsumeError> {
+    ) -> Result<String, MagicConsumeError> {
         let token_hash = digest_token(raw_token.trim());
         let row = sqlx::query(
             "SELECT id, pilot_id, expires_at, used_at, purpose FROM magic_login_tokens WHERE token_hash = $1",
@@ -335,7 +335,7 @@ impl ClubDb {
             .execute(&self.pool)
             .await
             .map_err(|_| MagicConsumeError::Invalid)?;
-        Ok(())
+        Ok(pilot_id)
     }
 
     pub async fn peek_club_magic_web(
