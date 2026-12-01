@@ -477,3 +477,64 @@ async fn raise_rejects_without_club_id_cancel_still_works() {
         Some("cancelled")
     );
 }
+
+#[tokio::test]
+#[serial]
+async fn raise_no_club_rejections_apply_hourly_raise_cap() {
+    let (mut router, db, _) = setup().await;
+    let club_id = db.default_club_id().await.unwrap();
+    db.set_club_ops_contact_emails(&club_id, &["ops@cap.test".to_string()])
+        .await
+        .unwrap();
+
+    let pilot = db
+        .register(&club_id, "PilotCap", "pilot-cap@test", "", "password12")
+        .await
+        .unwrap();
+    db.mark_email_verified(&pilot, now_ms()).await.unwrap();
+    db.approve_pilot(&pilot).await.unwrap();
+    db.ensure_membership_row(&pilot, &club_id, "pilot", "approved")
+        .await
+        .unwrap();
+    link_pilot_to_verified_account(&db, &pilot, "pilot-cap@test").await;
+    let cookie = account_session_cookie(&mut router, "pilot-cap@test").await;
+    let now = now_ms();
+    let body_template = |uuid: &str| {
+        json!({
+            "action": "raise",
+            "alertUuid": uuid,
+            "fix": { "t": now, "lat": -33.45, "lon": -70.66 },
+            "track": [],
+        })
+    };
+    for i in 0..5 {
+        let uuid = uuid::Uuid::new_v4().hyphenated().to_string();
+        let (st, resp) = call(
+            &mut router,
+            "POST",
+            "/api/me/distress",
+            Some(&cookie),
+            &body_template(&uuid).to_string(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "attempt {i}: {resp:?}");
+        assert_eq!(
+            resp.get("error").and_then(|v| v.as_str()),
+            Some("raise_no_club")
+        );
+    }
+    let uuid = uuid::Uuid::new_v4().hyphenated().to_string();
+    let (st, resp) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &body_template(&uuid).to_string(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        resp.get("error").and_then(|v| v.as_str()),
+        Some("rate_limited")
+    );
+}

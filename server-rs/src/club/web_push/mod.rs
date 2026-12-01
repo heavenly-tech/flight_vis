@@ -167,14 +167,14 @@ impl WebPushService {
         if url.scheme() != "https" {
             return false;
         }
-        let Some(host) = url.host_str() else {
-            return false;
-        };
-        if host_is_ip_literal(host) {
+        if !url.username().is_empty() || url.password().is_some() {
             return false;
         }
-        let host = host.to_ascii_lowercase();
-        push_hostname_allowed(&host)
+        match url.port() {
+            None | Some(443) => {}
+            Some(_) => return false,
+        }
+        push_url_host_allowed(&url)
     }
 
     pub async fn send_json(
@@ -303,6 +303,39 @@ pub enum PushSendError {
     Transport(String),
 }
 
+fn push_url_host_allowed(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => {
+            let ip = IpAddr::V4(ip);
+            if is_private_or_non_public_ip(ip) {
+                return false;
+            }
+            false
+        }
+        Some(url::Host::Ipv6(ip)) => {
+            let ip = IpAddr::V6(ip);
+            if is_private_or_non_public_ip(ip) {
+                return false;
+            }
+            false
+        }
+        Some(url::Host::Domain(host)) => {
+            if host_is_ip_literal(host) {
+                if let Ok(ip) = host
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .parse::<IpAddr>()
+                {
+                    return !is_private_or_non_public_ip(ip);
+                }
+                return false;
+            }
+            push_hostname_allowed(&host.to_ascii_lowercase())
+        }
+        None => false,
+    }
+}
+
 fn host_is_ip_literal(host: &str) -> bool {
     if host.starts_with('[') && host.ends_with(']') {
         return host[1..host.len() - 1].parse::<IpAddr>().is_ok();
@@ -332,8 +365,6 @@ fn push_hostname_allowed(host: &str) -> bool {
     false
 }
 
-/// Defence in depth if an IP is ever parsed (not used for hostname allowlist).
-#[allow(dead_code)]
 pub(crate) fn is_private_or_non_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
@@ -356,7 +387,7 @@ pub(crate) fn is_private_or_non_public_ip(ip: IpAddr) -> bool {
             if o[0] == 169 && o[1] == 254 {
                 return true;
             }
-            if o[0] == 100 && (64..=128).contains(&o[1]) {
+            if o[0] == 100 && (64..=127).contains(&o[1]) {
                 return true;
             }
             false
@@ -430,6 +461,26 @@ mod tests {
         assert!(!WebPushService::endpoint_allowed(
             "https://127.0.0.1.nip.io/push"
         ));
+    }
+
+    #[test]
+    fn rejects_userinfo_and_non_443_ports() {
+        assert!(!WebPushService::endpoint_allowed(
+            "https://user:pass@updates.push.services.mozilla.com/wpush/v2/x"
+        ));
+        assert!(!WebPushService::endpoint_allowed(
+            "https://updates.push.services.mozilla.com:8443/wpush/v2/x"
+        ));
+    }
+
+    #[test]
+    fn cgnat_100_64_range_boundary() {
+        assert!(is_private_or_non_public_ip(IpAddr::V4(Ipv4Addr::new(
+            100, 127, 1, 1
+        ))));
+        assert!(!is_private_or_non_public_ip(IpAddr::V4(Ipv4Addr::new(
+            100, 128, 1, 1
+        ))));
     }
 
     #[test]

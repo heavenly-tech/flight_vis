@@ -1,10 +1,5 @@
 /* Service worker: distress Web Push for club ops. Same-origin only. */
-function safeRelativePath(raw) {
-  if (typeof raw !== "string") return "/";
-  const t = raw.trim();
-  if (!t.startsWith("/") || t.startsWith("//")) return "/";
-  return t;
-}
+importScripts("/sw-safe-path.js");
 
 self.addEventListener("push", (event) => {
   let data = { title: "Alerta de auxilio", body: "", tag: "distress", url: "/club-admin-map.html" };
@@ -36,17 +31,17 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const raw = event.notification.data && event.notification.data.url;
-  const url = safeRelativePath(raw || "/club-admin-map.html");
+  const href = sameOriginHref(raw || "/club-admin-map.html", self.location.origin);
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const client of list) {
         if ("focus" in client) {
-          client.navigate(url);
+          client.navigate(href);
           return client.focus();
         }
       }
       if (clients.openWindow) {
-        return clients.openWindow(url);
+        return clients.openWindow(href);
       }
       return undefined;
     }),

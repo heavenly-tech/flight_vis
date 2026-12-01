@@ -238,6 +238,52 @@ async fn reject_new_raise_without_delivery(
     None
 }
 
+fn distress_raise_hourly_limit(
+    state: &AppState,
+    account_id: &str,
+    now_secs: u64,
+) -> Option<Response> {
+    if let Err(retry) = state.distress_throttle.check_up_to_window(
+        &format!("distress-raise:{account_id}"),
+        now_secs,
+        DISTRESS_RAISE_ACCOUNT_BURST,
+        DISTRESS_RAISE_ACCOUNT_WINDOW_SECS,
+    ) {
+        return Some(
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(header::RETRY_AFTER, retry.to_string())],
+                Json(json!({ "error": "rate_limited" })),
+            )
+                .into_response(),
+        );
+    }
+    None
+}
+
+fn finish_raise_rejection(
+    state: &AppState,
+    account_id: &str,
+    now_secs: u64,
+    response: Response,
+) -> Response {
+    if let Some(rl) = distress_raise_hourly_limit(state, account_id, now_secs) {
+        return rl;
+    }
+    response
+}
+
+fn club_id_for_emergency(raw: &Option<String>) -> Option<String> {
+    raw.as_ref().and_then(|c| {
+        let t = c.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.to_string())
+        }
+    })
+}
+
 async fn post_me_distress(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -330,26 +376,7 @@ async fn post_me_distress(
         }
     }
 
-    let club_id = if let Some(ref cid) = parsed.club_id {
-        let c = cid.trim();
-        if c.is_empty() {
-            None
-        } else if db.account_has_active_club_membership(&account_id, c).await {
-            Some(c.to_string())
-        } else if action == "raise" {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "error": "raise_no_membership" })),
-            )
-                .into_response();
-        } else {
-            return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
-        }
-    } else {
-        None
-    };
-
-    let emergency_numbers = match club_id.as_deref() {
+    let emergency_numbers = match club_id_for_emergency(&parsed.club_id).as_deref() {
         Some(c) => db.club_emergency_numbers(c).await,
         None => super::emergency_numbers::default_emergency_numbers(),
     };
@@ -448,24 +475,44 @@ async fn post_me_distress(
         },
     };
 
+    let club_id = if let Some(ref cid) = parsed.club_id {
+        let c = cid.trim();
+        if c.is_empty() {
+            None
+        } else if db.account_has_active_club_membership(&account_id, c).await {
+            Some(c.to_string())
+        } else if action == "raise" {
+            return finish_raise_rejection(
+                &state,
+                &account_id,
+                now_secs,
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "error": "raise_no_membership" })),
+                )
+                    .into_response(),
+            );
+        } else {
+            return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
+        }
+    } else {
+        None
+    };
+
+    let emergency_numbers = match club_id.as_deref() {
+        Some(c) => db.club_emergency_numbers(c).await,
+        None => super::emergency_numbers::default_emergency_numbers(),
+    };
+    let emerg_extra = emergency_response(&emergency_numbers);
+
     if action == "raise" {
         if let Some(resp) =
             reject_new_raise_without_delivery(db, &state, &account_id, &alert_uuid, &club_id).await
         {
-            return resp;
+            return finish_raise_rejection(&state, &account_id, now_secs, resp);
         }
-        if let Err(retry) = state.distress_throttle.check_up_to_window(
-            &format!("distress-raise:{account_id}"),
-            now_secs,
-            DISTRESS_RAISE_ACCOUNT_BURST,
-            DISTRESS_RAISE_ACCOUNT_WINDOW_SECS,
-        ) {
-            return (
-                StatusCode::TOO_MANY_REQUESTS,
-                [(header::RETRY_AFTER, retry.to_string())],
-                Json(json!({ "error": "rate_limited" })),
-            )
-                .into_response();
+        if let Some(rl) = distress_raise_hourly_limit(&state, &account_id, now_secs) {
+            return rl;
         }
     }
 
