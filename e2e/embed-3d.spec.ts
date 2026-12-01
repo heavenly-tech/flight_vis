@@ -6,7 +6,8 @@ type BridgeEvent =
   | { type: "ready"; protocol: 1; version: string }
   | { type: "followChanged"; on: false; reason: "gesture" }
   | { type: "error"; code: string }
-  | { type: "perf"; quality: number };
+  | { type: "perf"; quality: number }
+  | { type: "pong"; protocol: 1; id?: string; ts?: number };
 
 const EMBED_PATH = "/embed/3d?ui=mobile&v=1";
 
@@ -300,6 +301,88 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
     expect(apiRequests).toEqual([]);
     expect(cookieRequests).toEqual([]);
     expect(unexpectedHosts).toEqual([]);
+  });
+
+  test("bridge ping receives pong and malformed ping emits no reply", async ({ page }) => {
+    await stubArcgisTiles(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as {
+        __events: unknown[];
+        __channelMessages: string[];
+        FvBridge: { postMessage: (msg: string) => void };
+      };
+      w.__events = [];
+      w.__channelMessages = [];
+      w.FvBridge = {
+        postMessage(msg: string) {
+          w.__channelMessages.push(msg);
+        },
+      };
+      window.addEventListener("fvbridge", (ev) => {
+        w.__events.push((ev as CustomEvent).detail);
+      });
+    });
+
+    await page.goto(hooksUrl(EMBED_PATH));
+    await page.waitForFunction(
+      () => {
+        const events = (window as unknown as { __events?: BridgeEvent[] }).__events ?? [];
+        return events.some((e) => e.type === "ready");
+      },
+      { timeout: 60_000 },
+    );
+
+    const countBefore = await page.evaluate(
+      () => (window as unknown as { __events: BridgeEvent[] }).__events.length,
+    );
+
+    const pingOk = await page.evaluate(() =>
+      window.fvBridge!.receive(
+        JSON.stringify({ type: "ping", protocol: 1, id: "liveness-1", ts: 42 }),
+      ),
+    );
+    expect(pingOk).toBe(true);
+
+    const afterPing = await page.evaluate(() => ({
+      events: (window as unknown as { __events: BridgeEvent[] }).__events.slice(countBefore),
+      channel: (window as unknown as { __channelMessages: string[] }).__channelMessages,
+    }));
+    expect(afterPing.events).toContainEqual({
+      type: "pong",
+      protocol: 1,
+      id: "liveness-1",
+      ts: 42,
+    });
+    expect(
+      afterPing.channel.some((s) => {
+        const parsed = JSON.parse(s) as BridgeEvent;
+        return (
+          parsed.type === "pong" &&
+          parsed.protocol === 1 &&
+          parsed.id === "liveness-1" &&
+          parsed.ts === 42
+        );
+      }),
+    ).toBe(true);
+
+    const eventsBeforeBad = await page.evaluate(
+      () => (window as unknown as { __events: BridgeEvent[] }).__events.length,
+    );
+    const channelBeforeBad = await page.evaluate(
+      () => (window as unknown as { __channelMessages: string[] }).__channelMessages.length,
+    );
+
+    const badOk = await page.evaluate(() =>
+      window.fvBridge!.receive({ type: "ping", protocol: 99 }),
+    );
+    expect(badOk).toBe(false);
+
+    const afterBad = await page.evaluate(() => ({
+      events: (window as unknown as { __events: BridgeEvent[] }).__events.length,
+      channel: (window as unknown as { __channelMessages: string[] }).__channelMessages.length,
+    }));
+    expect(afterBad.events).toBe(eventsBeforeBad);
+    expect(afterBad.channel).toBe(channelBeforeBad);
   });
 
   test("does not expose window.__fvEmbed when e2eGlobeHooks query flag is absent", async ({

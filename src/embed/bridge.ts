@@ -71,6 +71,13 @@ export type ResumeMessage = {
   type: "resume";
 };
 
+export type PingMessage = {
+  type: "ping";
+  protocol: 1;
+  id?: string;
+  ts?: number;
+};
+
 export type BridgeInboundMessage =
   | InitMessage
   | FlightsMessage
@@ -78,7 +85,8 @@ export type BridgeInboundMessage =
   | RecenterMessage
   | OverviewMessage
   | PauseMessage
-  | ResumeMessage;
+  | ResumeMessage
+  | PingMessage;
 
 export type BridgeErrorCode = "webgl_unavailable" | "bad_message" | "unsupported_protocol";
 
@@ -86,7 +94,8 @@ export type BridgeOutboundEvent =
   | { type: "ready"; protocol: 1; version: string }
   | { type: "followChanged"; on: false; reason: "gesture" }
   | { type: "error"; code: BridgeErrorCode }
-  | { type: "perf"; quality: number };
+  | { type: "perf"; quality: number }
+  | { type: "pong"; protocol: 1; id?: string; ts?: number };
 
 export type ParseBridgeResult =
   | { ok: true; message: BridgeInboundMessage }
@@ -279,9 +288,66 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeResult {
       return { ok: true, message: { type: "pause" } };
     case "resume":
       return { ok: true, message: { type: "resume" } };
+    case "ping": {
+      const protocol = ownProp(obj, "protocol");
+      if (!isFiniteNumber(protocol) || protocol !== BRIDGE_PROTOCOL_VERSION) {
+        return { ok: false, code: "bad_message" };
+      }
+      const rawId = ownProp(obj, "id");
+      let id: string | undefined;
+      if (rawId !== undefined && rawId !== null) {
+        if (!isValidBoundedString(rawId, MAX_FLIGHT_ID_LEN)) {
+          return { ok: false, code: "bad_message" };
+        }
+        id = rawId;
+      }
+      const rawTs = ownProp(obj, "ts");
+      let ts: number | undefined;
+      if (rawTs !== undefined && rawTs !== null) {
+        if (!isFiniteNumber(rawTs)) {
+          return { ok: false, code: "bad_message" };
+        }
+        ts = rawTs;
+      }
+      return {
+        ok: true,
+        message: {
+          type: "ping",
+          protocol: 1,
+          ...(id !== undefined ? { id } : {}),
+          ...(ts !== undefined ? { ts } : {}),
+        },
+      };
+    }
     default:
       return { ok: false, code: "bad_message" };
   }
+}
+
+/** Reads the inbound `type` field without validating the full message. */
+export function bridgeInboundTypeOf(raw: unknown): string | null {
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!isPlainObject(obj)) {
+    return null;
+  }
+  const type = ownProp(obj, "type");
+  return typeof type === "string" ? type : null;
+}
+
+export function buildPongReply(ping: PingMessage): Extract<BridgeOutboundEvent, { type: "pong" }> {
+  return {
+    type: "pong",
+    protocol: BRIDGE_PROTOCOL_VERSION,
+    ...(ping.id !== undefined ? { id: ping.id } : {}),
+    ...(ping.ts !== undefined ? { ts: ping.ts } : {}),
+  };
 }
 
 function normalizePoints(points: readonly BridgePoint[]): BridgePoint[] {
