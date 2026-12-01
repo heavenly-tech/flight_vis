@@ -7,7 +7,8 @@ use crate::{
         auth::{hash_password, new_id},
         db::now_ms,
         db_account::ACCOUNT_SESSION_AUTH_MAGIC,
-        gpx_import_routes::GPX_IMPORT_MAX_PER_ACCOUNT,
+        db_gpx_import::GPX_IMPORT_STALE_LEASE_MS,
+        gpx_import_routes::{self, GPX_IMPORT_MAX_PER_ACCOUNT},
         mail::{MailOutbox, Mailer},
         sse_limit::SseLimiter,
         ClubDb,
@@ -123,6 +124,27 @@ async fn post_import(
     body: &[u8],
     club: Option<&str>,
 ) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
+    post_import_with_peer(
+        router,
+        cookie,
+        uuid,
+        body,
+        club,
+        SocketAddr::from(([127, 0, 0, 1], 40000)),
+        None,
+    )
+    .await
+}
+
+async fn post_import_with_peer(
+    router: &mut axum::Router,
+    cookie: Option<&str>,
+    uuid: &str,
+    body: &[u8],
+    club: Option<&str>,
+    peer: SocketAddr,
+    x_forwarded_for: Option<&str>,
+) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
     let mut req = Request::builder()
         .method("POST")
         .uri("/api/me/flights/import")
@@ -135,9 +157,11 @@ async fn post_import(
     if let Some(club_id) = club {
         req = req.header("X-Club-Id", club_id);
     }
+    if let Some(xff) = x_forwarded_for {
+        req = req.header("X-Forwarded-For", xff);
+    }
     let mut req = req.body(Body::from(body.to_vec())).unwrap();
-    req.extensions_mut()
-        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+    req.extensions_mut().insert(ConnectInfo(peer));
     let res = router.call(req).await.unwrap();
     let st = res.status();
     let hdrs = res.headers().clone();
@@ -432,7 +456,7 @@ async fn gpx_import_oversize_bytes_is_413() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-big@test.example").await;
     let oversize = vec![b'x'; crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES + 1];
-    let (st, _, _) = post_import(
+    let (st, _, b) = post_import(
         &mut fx.router,
         Some(&cookie),
         &Uuid::new_v4().to_string(),
@@ -441,4 +465,120 @@ async fn gpx_import_oversize_bytes_is_413() {
     )
     .await;
     assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(b["error"], json!("too_large"));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_invalid_tail_then_corrected_retry_same_uuid() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-fixtail@test.example").await;
+    let uuid = Uuid::new_v4().to_string();
+    let bad = sample_gpx("bad tail!!", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st_bad, _, b_bad) =
+        post_import(&mut fx.router, Some(&cookie), &uuid, bad.as_bytes(), None).await;
+    assert_eq!(st_bad, StatusCode::BAD_REQUEST);
+    assert_eq!(b_bad["error"], json!("invalid_gpx"));
+
+    let good = sample_gpx("CC-FIX01", &[(-33.41, -70.61, "2024-06-01T12:01:00Z")]);
+    let (st_ok, _, b_ok) =
+        post_import(&mut fx.router, Some(&cookie), &uuid, good.as_bytes(), None).await;
+    assert_eq!(st_ok, StatusCode::CREATED);
+    assert_eq!(b_ok["created"], json!(true));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_reclaims_stale_null_lease_after_simulated_crash() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-stale@test.example").await;
+    let uuid = Uuid::new_v4().to_string();
+    let norm = gpx_import_routes::normalize_client_uuid(&uuid).unwrap();
+    let acct_id: String = sqlx::query_scalar("SELECT id FROM accounts WHERE email = $1")
+        .bind("gpx-stale@test.example")
+        .fetch_one(&fx.db.pool)
+        .await
+        .unwrap();
+    let stale_at = now_ms() - GPX_IMPORT_STALE_LEASE_MS - 60_000;
+    sqlx::query(
+        "INSERT INTO flight_gpx_imports (account_id, client_uuid, content_hash, flight_id, created_at)
+         VALUES ($1, $2, 'deadbeef', NULL, $3)",
+    )
+    .bind(&acct_id)
+    .bind(&norm)
+    .bind(stale_at)
+    .execute(&fx.db.pool)
+    .await
+    .unwrap();
+
+    let gpx = sample_gpx("CC-STALE1", &[(-33.42, -70.62, "2024-06-01T12:02:00Z")]);
+    let (st, _, b) = post_import(&mut fx.router, Some(&cookie), &uuid, gpx.as_bytes(), None).await;
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    assert_eq!(b["created"], json!(true));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_uuid_normalized_case_insensitive_idempotency() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-case@test.example").await;
+    let uuid = Uuid::new_v4();
+    let upper = uuid.to_string().to_uppercase();
+    let lower = uuid.to_string().to_lowercase();
+    let gpx = sample_gpx("CC-CASE1", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st1, _, b1) =
+        post_import(&mut fx.router, Some(&cookie), &upper, gpx.as_bytes(), None).await;
+    assert_eq!(st1, StatusCode::CREATED);
+    let fid = b1["flightId"].as_str().unwrap();
+    let (st2, _, b2) =
+        post_import(&mut fx.router, Some(&cookie), &lower, gpx.as_bytes(), None).await;
+    assert_eq!(st2, StatusCode::OK);
+    assert_eq!(b2["created"], json!(false));
+    assert_eq!(b2["flightId"], json!(fid));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_trusted_proxy_xff_uses_per_client_ip_buckets() {
+    const TEST_MAX_PER_IP: usize = 2;
+    gpx_import_routes::set_gpx_import_max_per_ip_for_tests(TEST_MAX_PER_IP);
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-xff@test.example").await;
+    let gpx = sample_gpx("CC-XFF01", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let peer = SocketAddr::from(([172, 18, 0, 5], 443));
+    let mut saw_429_ip1 = false;
+    for _ in 0..=TEST_MAX_PER_IP {
+        let (st, _, b) = post_import_with_peer(
+            &mut fx.router,
+            Some(&cookie),
+            &Uuid::new_v4().to_string(),
+            gpx.as_bytes(),
+            None,
+            peer,
+            Some("198.51.100.11"),
+        )
+        .await;
+        if st == StatusCode::TOO_MANY_REQUESTS {
+            assert_eq!(b["error"], json!("rate_limited"));
+            saw_429_ip1 = true;
+            break;
+        }
+        assert!(st == StatusCode::CREATED || st == StatusCode::OK);
+    }
+    assert!(saw_429_ip1);
+    let (st_other, _, _) = post_import_with_peer(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+        peer,
+        Some("198.51.100.12"),
+    )
+    .await;
+    assert!(
+        st_other == StatusCode::CREATED || st_other == StatusCode::OK,
+        "different XFF client must not inherit the saturated bucket: {st_other}"
+    );
+    gpx_import_routes::set_gpx_import_max_per_ip_for_tests(0);
 }

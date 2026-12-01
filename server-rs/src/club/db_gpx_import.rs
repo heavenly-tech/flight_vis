@@ -1,23 +1,38 @@
 use super::auth::new_id;
-use super::db::{normalize_free_tail, now_ms, ClubDb, DbError};
+use super::db::{normalize_free_tail, ClubDb, DbError};
 use super::gpx_parse::ParsedGpx;
 use sqlx::Row;
 
 pub const GPX_IMPORT_DEVICE_LABEL: &str = "gpx-import";
+/// NULL `flight_id` rows older than this are treated as reclaimable (crash / legacy).
+pub const GPX_IMPORT_STALE_LEASE_MS: i64 = 5 * 60 * 1000;
 
 #[derive(Debug)]
 pub enum GpxImportError {
     InvalidTail,
+    Busy,
     #[allow(dead_code)]
     Db(DbError),
 }
 
 #[derive(Debug)]
-pub enum GpxImportLease {
-    New,
+pub enum GpxImportResult {
+    Created { flight_id: String },
     Retry { flight_id: String },
     HashConflict,
-    Busy,
+}
+
+pub(crate) struct GpxImportCommit<'a> {
+    pub account_id: &'a str,
+    pub client_uuid: &'a str,
+    pub content_hash: &'a str,
+    pub pilot_id: &'a str,
+    pub device_id: &'a str,
+    pub parsed: &'a ParsedGpx,
+    pub club_id: Option<&'a str>,
+    pub aircraft_id: Option<&'a str>,
+    pub personal_tail: Option<&'a str>,
+    pub now_ms: i64,
 }
 
 impl ClubDb {
@@ -66,60 +81,84 @@ impl ClubDb {
         .await
     }
 
-    /// Claim or observe a client uuid idempotency slot. `NewLease` means this caller must import.
-    pub async fn claim_gpx_import_slot(
+    /// Claim idempotency row, insert flight + fixes, and persist import row in one transaction.
+    pub async fn import_gpx_flight_atomic(
         &self,
-        account_id: &str,
-        client_uuid: &str,
-        content_hash: &str,
-        now: i64,
-    ) -> Result<GpxImportLease, DbError> {
-        let mut tx = self.pool.begin().await?;
+        params: &GpxImportCommit<'_>,
+    ) -> Result<GpxImportResult, GpxImportError> {
+        let mut tx = self.pool.begin().await.map_err(GpxImportError::Db)?;
+
         let inserted = sqlx::query(
             "INSERT INTO flight_gpx_imports (account_id, client_uuid, content_hash, flight_id, created_at)
              VALUES ($1, $2, $3, NULL, $4)
              ON CONFLICT (account_id, client_uuid) DO NOTHING",
         )
-        .bind(account_id)
-        .bind(client_uuid)
-        .bind(content_hash)
-        .bind(now)
+        .bind(params.account_id)
+        .bind(params.client_uuid)
+        .bind(params.content_hash)
+        .bind(params.now_ms)
         .execute(&mut *tx)
-        .await?
+        .await
+        .map_err(GpxImportError::Db)?
         .rows_affected();
 
-        if inserted == 1 {
-            tx.commit().await?;
-            return Ok(GpxImportLease::New);
-        }
-
         let row = sqlx::query(
-            "SELECT content_hash, flight_id FROM flight_gpx_imports
+            "SELECT content_hash, flight_id, created_at FROM flight_gpx_imports
              WHERE account_id = $1 AND client_uuid = $2
              FOR UPDATE",
         )
-        .bind(account_id)
-        .bind(client_uuid)
+        .bind(params.account_id)
+        .bind(params.client_uuid)
         .fetch_optional(&mut *tx)
-        .await?;
+        .await
+        .map_err(GpxImportError::Db)?;
 
         let Some(row) = row else {
-            tx.rollback().await?;
-            return Ok(GpxImportLease::Busy);
+            let _ = tx.rollback().await;
+            return Err(GpxImportError::Busy);
         };
-        let existing_hash: String = row.try_get(0)?;
-        let flight_id: Option<String> = row.try_get(1)?;
 
-        if existing_hash != content_hash {
-            tx.rollback().await?;
-            return Ok(GpxImportLease::HashConflict);
+        let existing_hash: String = row.try_get(0).map_err(GpxImportError::Db)?;
+        let existing_fid: Option<String> = row.try_get(1).map_err(GpxImportError::Db)?;
+        let created_at: i64 = row.try_get(2).map_err(GpxImportError::Db)?;
+
+        if let Some(fid) = existing_fid {
+            if existing_hash != params.content_hash {
+                let _ = tx.rollback().await;
+                return Ok(GpxImportResult::HashConflict);
+            }
+            tx.commit().await.map_err(GpxImportError::Db)?;
+            return Ok(GpxImportResult::Retry { flight_id: fid });
         }
-        if let Some(fid) = flight_id {
-            tx.commit().await?;
-            return Ok(GpxImportLease::Retry { flight_id: fid });
+
+        let stale_null_lease = params.now_ms - created_at >= GPX_IMPORT_STALE_LEASE_MS;
+        if existing_hash != params.content_hash {
+            if !stale_null_lease {
+                let _ = tx.rollback().await;
+                return Ok(GpxImportResult::HashConflict);
+            }
+        } else if inserted == 0 && !stale_null_lease {
+            let _ = tx.rollback().await;
+            return Err(GpxImportError::Busy);
         }
-        tx.rollback().await?;
-        Ok(GpxImportLease::Busy)
+
+        let flight_id = self.insert_imported_flight_in_tx(&mut tx, params).await?;
+
+        sqlx::query(
+            "UPDATE flight_gpx_imports SET flight_id = $3, content_hash = $4, created_at = $5
+             WHERE account_id = $1 AND client_uuid = $2",
+        )
+        .bind(params.account_id)
+        .bind(params.client_uuid)
+        .bind(&flight_id)
+        .bind(params.content_hash)
+        .bind(params.now_ms)
+        .execute(&mut *tx)
+        .await
+        .map_err(GpxImportError::Db)?;
+
+        tx.commit().await.map_err(GpxImportError::Db)?;
+        Ok(GpxImportResult::Created { flight_id })
     }
 
     pub async fn wait_gpx_import_flight_id(
@@ -153,124 +192,70 @@ impl ClubDb {
         Ok(None)
     }
 
-    pub async fn finish_gpx_import(
+    async fn insert_imported_flight_in_tx(
         &self,
-        account_id: &str,
-        client_uuid: &str,
-        flight_id: &str,
-    ) -> Result<(), DbError> {
-        sqlx::query(
-            "UPDATE flight_gpx_imports SET flight_id = $3
-             WHERE account_id = $1 AND client_uuid = $2 AND flight_id IS NULL",
-        )
-        .bind(account_id)
-        .bind(client_uuid)
-        .bind(flight_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn insert_imported_flight_personal(
-        &self,
-        pilot_id: &str,
-        account_id: &str,
-        device_id: &str,
-        tail: &str,
-        parsed: &ParsedGpx,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        params: &GpxImportCommit<'_>,
     ) -> Result<String, GpxImportError> {
-        let tail_text = normalize_free_tail(tail).map_err(|_| GpxImportError::InvalidTail)?;
-        if parsed.fixes.is_empty() {
+        if params.parsed.fixes.is_empty() {
             return Err(GpxImportError::InvalidTail);
         }
-        let started = parsed.fixes.first().unwrap().t;
-        let ended = parsed.fixes.last().unwrap().t;
+        let started = params.parsed.fixes.first().unwrap().t;
+        let ended = params.parsed.fixes.last().unwrap().t;
         let flight_id = new_id();
-        let now = now_ms();
-        let mut tx = self.pool.begin().await.map_err(GpxImportError::Db)?;
-        sqlx::query(
-            "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, tail_text, owner_account_id,
-                 status, started_at, ended_at, last_fix_at, visibility, show_pilot_name_public)
-             VALUES ($1, $2, NULL, NULL, $3, $4, 'ended', $5, $6, $6, 'private', false)",
-        )
-        .bind(&flight_id)
-        .bind(pilot_id)
-        .bind(&tail_text)
-        .bind(account_id)
-        .bind(started)
-        .bind(ended)
-        .execute(&mut *tx)
-        .await
-        .map_err(GpxImportError::Db)?;
-        sqlx::query("INSERT INTO flight_devices (flight_id, device_id) VALUES ($1, $2)")
-            .bind(&flight_id)
-            .bind(device_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(GpxImportError::Db)?;
-        Self::insert_fixes_in_tx(
-            &mut tx,
-            &flight_id,
-            device_id,
-            Some(pilot_id),
-            &parsed.fixes,
-        )
-        .await
-        .map_err(GpxImportError::Db)?;
-        tx.commit().await.map_err(GpxImportError::Db)?;
-        let _ = now;
-        Ok(flight_id)
-    }
 
-    #[allow(clippy::too_many_arguments)]
-    pub async fn insert_imported_flight_club(
-        &self,
-        pilot_id: &str,
-        account_id: &str,
-        device_id: &str,
-        club_id: &str,
-        aircraft_id: &str,
-        parsed: &ParsedGpx,
-    ) -> Result<String, GpxImportError> {
-        if parsed.fixes.is_empty() {
-            return Err(GpxImportError::InvalidTail);
-        }
-        let started = parsed.fixes.first().unwrap().t;
-        let ended = parsed.fixes.last().unwrap().t;
-        let flight_id = new_id();
-        let mut tx = self.pool.begin().await.map_err(GpxImportError::Db)?;
-        sqlx::query(
-            "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, owner_account_id,
-                 status, started_at, ended_at, last_fix_at, visibility, show_pilot_name_public)
-             VALUES ($1, $2, $3, $4, $5, 'ended', $6, $7, $7, 'club', false)",
-        )
-        .bind(&flight_id)
-        .bind(pilot_id)
-        .bind(aircraft_id)
-        .bind(club_id)
-        .bind(account_id)
-        .bind(started)
-        .bind(ended)
-        .execute(&mut *tx)
-        .await
-        .map_err(GpxImportError::Db)?;
-        sqlx::query("INSERT INTO flight_devices (flight_id, device_id) VALUES ($1, $2)")
+        if let (Some(club_id), Some(aircraft_id)) = (params.club_id, params.aircraft_id) {
+            sqlx::query(
+                "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, owner_account_id,
+                     status, started_at, ended_at, last_fix_at, visibility, show_pilot_name_public)
+                 VALUES ($1, $2, $3, $4, $5, 'ended', $6, $7, $7, 'club', false)",
+            )
             .bind(&flight_id)
-            .bind(device_id)
-            .execute(&mut *tx)
+            .bind(params.pilot_id)
+            .bind(aircraft_id)
+            .bind(club_id)
+            .bind(params.account_id)
+            .bind(started)
+            .bind(ended)
+            .execute(&mut **tx)
             .await
             .map_err(GpxImportError::Db)?;
+        } else {
+            let tail = params.personal_tail.ok_or(GpxImportError::InvalidTail)?;
+            let tail_text = normalize_free_tail(tail).map_err(|_| GpxImportError::InvalidTail)?;
+            sqlx::query(
+                "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, tail_text, owner_account_id,
+                     status, started_at, ended_at, last_fix_at, visibility, show_pilot_name_public)
+                 VALUES ($1, $2, NULL, NULL, $3, $4, 'ended', $5, $6, $6, 'private', false)",
+            )
+            .bind(&flight_id)
+            .bind(params.pilot_id)
+            .bind(&tail_text)
+            .bind(params.account_id)
+            .bind(started)
+            .bind(ended)
+            .execute(&mut **tx)
+            .await
+            .map_err(GpxImportError::Db)?;
+        }
+
+        sqlx::query("INSERT INTO flight_devices (flight_id, device_id) VALUES ($1, $2)")
+            .bind(&flight_id)
+            .bind(params.device_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(GpxImportError::Db)?;
+
         Self::insert_fixes_in_tx(
-            &mut tx,
+            tx,
             &flight_id,
-            device_id,
-            Some(pilot_id),
-            &parsed.fixes,
+            params.device_id,
+            Some(params.pilot_id),
+            &params.parsed.fixes,
         )
         .await
         .map_err(GpxImportError::Db)?;
-        tx.commit().await.map_err(GpxImportError::Db)?;
+
         Ok(flight_id)
     }
 }

@@ -1,4 +1,9 @@
 -- Idempotent GPX imports keyed by (account, client-generated UUID).
+--
+-- FK creation to accounts/flights takes a brief SHARE ROW EXCLUSIVE lock on those
+-- parent tables; both are small metadata catalogs and this table starts empty, so
+-- migration impact is expected to be short. The partial index below is on the new
+-- empty table (not CREATE INDEX CONCURRENTLY — not needed here).
 CREATE TABLE IF NOT EXISTS flight_gpx_imports (
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     client_uuid TEXT NOT NULL,
