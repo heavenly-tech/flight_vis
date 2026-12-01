@@ -213,7 +213,8 @@ mod tests {
         assert!(!HTML_MAP_CSP.contains("blob:"));
         assert!(!HTML_MAP_CSP.contains("elevation3d.arcgis.com"));
         assert!(!HTML_MAP_CSP.contains("connect-src"));
-        assert!(!HTML_MAP_CSP.contains("worker-src"));
+        assert!(HTML_MAP_CSP.contains("worker-src 'self'"));
+        assert!(HTML_MAP_CSP.contains("media-src 'self'"));
     }
 
     #[test]
