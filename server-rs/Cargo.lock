@@ -557,6 +557,7 @@ dependencies = [
  "lettre",
  "log",
  "qrcode-generator",
+ "quick-xml",
  "rand 0.8.8",
  "rsa",
  "serde",
@@ -575,6 +576,7 @@ dependencies = [
  "tower",
  "unicode-normalization",
  "url",
+ "uuid",
  "webauthn-rs",
 ]
 
@@ -1516,6 +1518,15 @@ dependencies = [
  "atomic-write-file",
  "image",
  "url",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.36.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7649a7b4df05aed9ea7ec6f628c67c9953a43869b8bc50929569b2999d443fe"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

@@ -15,7 +15,7 @@ pub(crate) use ingest::effective_pre_start_min_t;
 #[cfg(test)]
 pub use ingest::{MAX_INGEST_BATCH_FIXES, PRE_START_SKEW_MS};
 pub use routes::router;
-pub use types::LiveFix;
+pub use types::{valid_lat_lon, LiveFix, ALT_REF_WGS84_ELLIPSOID};
 
 #[cfg(test)]
 mod api_tests;

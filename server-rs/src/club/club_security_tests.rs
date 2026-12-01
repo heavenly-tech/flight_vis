@@ -138,6 +138,10 @@ async fn magic_post_club_verify_browser_flow() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -272,6 +276,10 @@ async fn superadmin_allowlist_requires_verified_approved() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -367,6 +375,12 @@ async fn suspended_and_pending_clubs_forbidden_on_operational_routes() {
             account_password_throttle: crate::LoginThrottle::default(),
             account_password_account_throttle: crate::LoginThrottle::default(),
             public_live_trails_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            gpx_import_ip_throttle: crate::LoginThrottle::with_policy(
                 crate::OverflowPolicy::RejectNew,
             ),
             account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
@@ -512,6 +526,10 @@ async fn prod_style_null_verified_pilot_club_login_http() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -593,6 +611,10 @@ async fn verified_allowlisted_superadmin_lists_clubs() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -669,6 +691,10 @@ async fn superadmin_cannot_suspend_default_club() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -755,6 +781,10 @@ async fn checkin_gates_on_target_club_not_home_when_home_operational() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -890,6 +920,10 @@ async fn prod_admin_admin_api_200_after_membership_backfill() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -1181,6 +1215,10 @@ async fn pending_admin_pilot_admin_api_403() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -1252,6 +1290,10 @@ async fn club_magic_post_cross_site_forbidden_without_consuming_token() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -1331,6 +1373,10 @@ async fn club_magic_post_same_origin_succeeds_and_get_never_consumes() {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),

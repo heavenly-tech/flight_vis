@@ -7,16 +7,11 @@ export function gpxNeedsGeoid(xml: string): boolean {
   return /wgs84_ellipsoid/i.test(xml) || /fv:altRef/i.test(xml);
 }
 
-const FV_NS = "http://flight_vis.local/gpx/1";
+import { fvElementText, pointSpeedText } from "../live/fvGpxDom";
 
 function textOf(el: Element, tag: string): string | null {
   const node = el.getElementsByTagName(tag)[0];
   return node?.textContent?.trim() || null;
-}
-
-function fvText(el: Element, tag: string): string | null {
-  const node = el.getElementsByTagNameNS(FV_NS, tag)[0] ?? el.getElementsByTagName(`fv:${tag}`)[0];
-  return node?.textContent?.trim() ?? null;
 }
 
 export function parseGpx(xml: string, fileName: string): Flight {
@@ -35,12 +30,12 @@ export function parseGpx(xml: string, fileName: string): Flight {
     const lon = Number(el.getAttribute("lon"));
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
     const ele = Number(textOf(el, "ele") ?? "0");
-    const mslText = fvText(el, "msl");
-    const altRef = fvText(el, "altRef");
-    const accText = fvText(el, "accuracy");
+    const mslText = fvElementText(el, "msl");
+    const altRef = fvElementText(el, "altRef");
+    const accText = fvElementText(el, "accuracy");
     const timeText = textOf(el, "time");
     const time = timeText ? Date.parse(timeText) : Number.NaN;
-    const speedText = textOf(el, "speed");
+    const speedText = pointSpeedText(el);
     const speedMps = speedText != null ? Number(speedText) : undefined;
     let altMsl = Number.isFinite(ele) ? ele : 0;
     let positionAlt: number | undefined;

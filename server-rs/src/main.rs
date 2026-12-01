@@ -46,6 +46,8 @@ pub(crate) struct AppState {
     pub(crate) account_password_throttle: LoginThrottle,
     pub(crate) account_password_account_throttle: LoginThrottle,
     pub(crate) public_live_trails_throttle: LoginThrottle,
+    pub(crate) gpx_import_account_throttle: LoginThrottle,
+    pub(crate) gpx_import_ip_throttle: LoginThrottle,
     pub(crate) account_magic_redeem_throttle: LoginThrottle,
     pub(crate) club_magic_redeem_throttle: LoginThrottle,
     pub(crate) mailer: club::mail::Mailer,
@@ -77,6 +79,8 @@ fn app_state(
             account_password_throttle: LoginThrottle::default(),
             account_password_account_throttle: LoginThrottle::default(),
             public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             mailer: club::mail::Mailer::from_env(club::mail::MailOutbox::default()),
@@ -648,7 +652,7 @@ pub(crate) const PUBLIC_LIVE_TRAILS_MAX_REQUESTS: usize = 30;
 ///   the new key with `Retry-After` without inserting so a flood cannot evict and reset per-IP
 ///   limits (L-79).
 pub(crate) const THROTTLE_MAX_KEYS: usize = 10_000;
-const LOGIN_WINDOW_SECS: u64 = 60;
+pub(crate) const LOGIN_WINDOW_SECS: u64 = 60;
 
 /// Behavior when a bounded throttle map is still at `max_keys` after pruning expired entries
 /// and a new unknown key arrives.

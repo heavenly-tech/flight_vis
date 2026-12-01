@@ -1360,7 +1360,7 @@ impl ClubDb {
             .accepted)
     }
 
-    async fn insert_fixes_in_tx(
+    pub(crate) async fn insert_fixes_in_tx(
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         flight_id: &str,
         device_id: &str,

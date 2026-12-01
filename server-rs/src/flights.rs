@@ -29,19 +29,33 @@ async fn list_flights(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> axum::response::Response {
-    // Any valid session can list; only library managers see the shared disk library.
+    // Any valid session can list; managers see the shared disk library; every account also
+    // sees their own GPX imports merged in (see `club::library_globe`).
     if !crate::signed_in(&state, &headers).await {
         return crate::auth_denied(&state);
     }
-    if crate::can_manage_library(&state, &headers).await {
-        Json(state.store.list_flights().await).into_response()
+    let mut items = if crate::can_manage_library(&state, &headers).await {
+        state.store.list_flights().await
     } else {
-        Json(Vec::<crate::store::FlightListItem>::new()).into_response()
+        Vec::new()
+    };
+    if let (Some(db), Some(account_id)) = (
+        state.club.as_ref(),
+        crate::club::library_globe::account_id_from_headers(&state, &headers).await,
+    ) {
+        crate::club::library_globe::append_account_imports_to_library_list(
+            db,
+            &account_id,
+            &mut items,
+        )
+        .await;
     }
+    Json(items).into_response()
 }
 
 async fn get_flight(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(raw): Path<String>,
 ) -> axum::response::Response {
     let slug = normalize_slug(&raw);
@@ -52,10 +66,21 @@ async fn get_flight(
         )
             .into_response();
     }
-    match state.store.read_meta(&slug).await {
-        Some(record) => Json(record).into_response(),
-        None => (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))).into_response(),
+    if let Some(record) = state.store.read_meta(&slug).await {
+        return Json(record).into_response();
     }
+    if let (Some(db), Some(account_id)) = (
+        state.club.as_ref(),
+        crate::club::library_globe::account_id_from_headers(&state, &headers).await,
+    ) {
+        if let Some(record) =
+            crate::club::library_globe::flight_record_for_account_import(db, &account_id, &slug)
+                .await
+        {
+            return Json(record).into_response();
+        }
+    }
+    (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))).into_response()
 }
 
 async fn put_flight(
@@ -251,6 +276,12 @@ mod tests {
             account_password_throttle: crate::LoginThrottle::default(),
             account_password_account_throttle: crate::LoginThrottle::default(),
             public_live_trails_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            gpx_import_ip_throttle: crate::LoginThrottle::with_policy(
                 crate::OverflowPolicy::RejectNew,
             ),
             account_magic_redeem_throttle: crate::LoginThrottle::with_policy(

@@ -19,6 +19,7 @@ mod db_auth_pg;
 pub(crate) mod db_club_lifecycle;
 pub(crate) mod db_club_slug;
 mod db_devices_pg;
+mod db_gpx_import;
 mod db_kiosk_pg;
 mod db_locale;
 mod db_map_pg;
@@ -27,7 +28,11 @@ mod db_shares_pg;
 mod dem;
 mod device_tokens_import;
 mod geo;
+mod gpx_import_routes;
+mod gpx_parse;
+mod gpx_track;
 mod kiosk_qr;
+pub mod library_globe;
 pub mod magic_web;
 pub mod mail;
 mod mail_suppress;
@@ -75,6 +80,8 @@ mod clubless_tests;
 mod cross_site_csrf_tests;
 #[cfg(test)]
 mod delete_club_tests;
+#[cfg(test)]
+mod gpx_import_tests;
 #[cfg(test)]
 mod kiosk_account_session_tests;
 #[cfg(test)]

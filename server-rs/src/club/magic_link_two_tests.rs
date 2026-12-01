@@ -36,6 +36,8 @@ async fn test_router(db: ClubDb, mailer: Mailer) -> axum::Router {
         account_password_throttle: LoginThrottle::default(),
         account_password_account_throttle: LoginThrottle::default(),
         public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer,
