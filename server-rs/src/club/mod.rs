@@ -23,7 +23,12 @@ mod db_kiosk_pg;
 mod db_locale;
 mod db_map_pg;
 mod db_memberships_admin;
+mod db_distress_pg;
+mod db_push_pg;
 mod db_shares_pg;
+mod distress_feed;
+mod distress_routes;
+mod emergency_numbers;
 mod dem;
 mod device_tokens_import;
 mod geo;
@@ -46,6 +51,7 @@ pub(crate) mod superadmin;
 mod superadmin_routes;
 pub(crate) mod trail;
 mod visibility;
+pub mod web_push;
 pub mod webauthn;
 
 #[cfg(test)]
@@ -90,6 +96,8 @@ mod public_map_tests;
 mod public_visibility_gate_tests;
 #[cfg(test)]
 mod review53_followup_tests;
+#[cfg(test)]
+mod distress_tests;
 
 pub use auth::parse_account_session_cookie;
 pub use auth::parse_session_cookie;

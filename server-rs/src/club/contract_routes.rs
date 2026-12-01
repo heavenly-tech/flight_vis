@@ -129,9 +129,13 @@ async fn api_club_by_slug(
     let now = now_ms();
     let (_viewer, pilot) = db.viewer_with_pilot(session.as_deref(), now).await;
     let user_locale = pilot.as_ref().and_then(|p| p.locale.clone());
+    let emergency_numbers =
+        super::emergency_numbers::emergency_numbers_to_json(&db.club_emergency_numbers(&id).await);
     Json(json!({
-        "club": { "id": id, "name": name, "slug": slug, "defaultLocale": default_locale },
+        "club": { "id": id, "name": name, "slug": slug, "defaultLocale": default_locale,
+                  "emergencyNumbers": emergency_numbers },
         "userLocale": user_locale,
+        "emergencyNumbers": emergency_numbers,
     }))
     .into_response()
 }

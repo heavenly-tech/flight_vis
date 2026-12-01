@@ -95,6 +95,8 @@ async fn setup_e2() -> E2Harness {
         webauthn: None,
         sse_limiter: Arc::new(SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let router = build_router(state);
     E2Harness {

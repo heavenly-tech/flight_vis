@@ -158,6 +158,8 @@ async fn http_stack(db: ClubDb) -> (tempfile::TempDir, axum::Router) {
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     (data_dir, build_router(state))
 }

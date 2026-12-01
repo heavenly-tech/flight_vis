@@ -142,6 +142,8 @@ async fn magic_post_club_verify_browser_flow() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let get_res = router

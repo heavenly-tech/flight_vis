@@ -2043,8 +2043,21 @@ async fn club_map(State(state): State<AppState>, headers: HeaderMap) -> impl Int
             }
         }
     }
-    let positions: Vec<TailLivePosition> = db.club_map_for_viewer(&v).await;
-    Json(json!({ "aircraft": positions })).into_response()
+    let mut positions: Vec<TailLivePosition> = db.club_map_for_viewer(&v).await;
+    let club_id = match &v {
+        Viewer::Pilot { id, .. } => db.pilot_club_id_opt(id).await.ok().flatten(),
+        _ => None,
+    };
+    if let Some(cid) = club_id {
+        let alerts = super::distress_feed::distress_map_alerts_for_club(db, &cid).await;
+        super::distress_feed::attach_distress_to_aircraft(&mut positions, &alerts);
+        return Json(json!({
+            "aircraft": positions,
+            "distressAlerts": super::distress_feed::distress_alerts_json(&alerts),
+        }))
+        .into_response();
+    }
+    Json(json!({ "aircraft": positions, "distressAlerts": [] })).into_response()
 }
 
 #[derive(Deserialize)]
@@ -2131,15 +2144,18 @@ async fn admin_map(State(state): State<AppState>, headers: HeaderMap) -> impl In
                 .into_response();
         }
     };
-    if require_club_admin_scope(db, &v).await.is_err() {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "admin only" })),
-        )
-            .into_response();
-    }
-    let aircraft = db.admin_map(&admin_id).await;
-    Json(json!({ "aircraft": aircraft })).into_response()
+    let club_id = match require_club_admin_scope(db, &v).await {
+        Ok(c) => c,
+        Err(e) => return e.into_response(),
+    };
+    let mut aircraft = db.admin_map(&admin_id).await;
+    let alerts = super::distress_feed::distress_map_alerts_for_club(db, &club_id).await;
+    super::distress_feed::attach_distress_to_aircraft(&mut aircraft, &alerts);
+    Json(json!({
+        "aircraft": aircraft,
+        "distressAlerts": super::distress_feed::distress_alerts_json(&alerts),
+    }))
+    .into_response()
 }
 
 async fn admin_map_trails(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
@@ -3961,8 +3977,14 @@ async fn display_map(State(state): State<AppState>, headers: HeaderMap) -> impl 
         Ok(v) => v,
         Err(e) => return e.into_response(),
     };
-    let rows = db.display_map(&club_id, &admin_id).await;
-    Json(json!({ "aircraft": rows })).into_response()
+    let mut rows = db.display_map(&club_id, &admin_id).await;
+    let alerts = super::distress_feed::distress_map_alerts_for_club(db, &club_id).await;
+    super::distress_feed::attach_distress_to_aircraft(&mut rows, &alerts);
+    Json(json!({
+        "aircraft": rows,
+        "distressAlerts": super::distress_feed::distress_alerts_json(&alerts),
+    }))
+    .into_response()
 }
 
 async fn display_map_trails(
@@ -4824,4 +4846,5 @@ pub fn router() -> Router<AppState> {
         .merge(crate::club::signup_routes::routes())
         .merge(crate::club::superadmin_routes::routes())
         .merge(crate::club::share_routes::routes())
+        .merge(crate::club::distress_routes::routes())
 }

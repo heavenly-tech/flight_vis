@@ -65,6 +65,8 @@ pub(super) async fn http_stack_with_throttle(
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     (data_dir, build_router(state))
 }

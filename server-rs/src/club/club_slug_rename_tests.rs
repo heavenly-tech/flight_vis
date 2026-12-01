@@ -101,6 +101,8 @@ async fn slug_fixture() -> SlugFx {
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: std::collections::HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let router = build_router(state);
     let admin_a_cookie = session_for_pilot(&db, &club_a, "slug-adm-a@test", "admin").await;

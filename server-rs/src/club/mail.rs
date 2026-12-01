@@ -138,6 +138,20 @@ impl Mailer {
         true
     }
 
+    /// Plain-text transactional send (capture when SMTP is unset).
+    pub async fn send_plain(
+        &self,
+        to: &str,
+        subject: &str,
+        body: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if self.smtp_host.is_none() {
+            self.capture(to, subject, body);
+            return Ok(());
+        }
+        self.smtp_send(to, subject, body, body).await
+    }
+
     pub fn capture(&self, to: &str, subject: &str, body: &str) {
         self.outbox.inner.lock().unwrap().push(CapturedMail {
             to: to.to_string(),
