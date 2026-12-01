@@ -492,6 +492,9 @@ async fn account_signup_app_nonce_complete_session_and_mismatch_keeps_token() {
         .await
         .unwrap();
     assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let bad_body = to_bytes(bad.into_body(), usize::MAX).await.unwrap();
+    let bad_json: serde_json::Value = serde_json::from_slice(&bad_body).unwrap();
+    assert_eq!(bad_json["error"], "nonce_mismatch");
     let view = db
         .peek_account_magic_web(&token, crate::club::db::now_ms())
         .await;

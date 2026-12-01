@@ -543,7 +543,7 @@ impl ClubDb {
                 return Err(MagicConsumeError::Invalid);
             };
             if !Self::stored_nonce_hash_matches(stored, cn) {
-                return Err(MagicConsumeError::Invalid);
+                return Err(MagicConsumeError::NonceMismatch);
             }
             true
         } else {

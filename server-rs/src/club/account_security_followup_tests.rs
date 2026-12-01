@@ -760,7 +760,7 @@ async fn l81_account_magic_login_wrong_nonce_invalid_without_consume() {
     assert!(matches!(
         db.consume_account_magic(&raw, None, Some("other-nonce-abcdef"), now)
             .await,
-        Err(MagicConsumeError::Invalid)
+        Err(MagicConsumeError::NonceMismatch)
     ));
     let used: Option<i64> =
         sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")

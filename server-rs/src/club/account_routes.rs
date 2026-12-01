@@ -1424,6 +1424,9 @@ struct AccountMagicCompleteBody {
     model: Option<String>,
 }
 
+/// `POST /api/account/auth/magic/complete` API notes:
+/// - `400 {"error":"nonce_mismatch"}` — valid, unexpired app-bound token with a wrong `nonce` (token not consumed).
+/// - `400 {"error":"invalid"}` — unknown, used, or expired token, or missing nonce on an app-bound token.
 async fn account_magic_complete(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1636,6 +1639,11 @@ async fn account_magic_complete(
                 )
                     .into_response()
             }
+            Err(crate::club::db::MagicConsumeError::NonceMismatch) => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "nonce_mismatch" })),
+            )
+                .into_response(),
             Err(
                 crate::club::db::MagicConsumeError::Used
                 | crate::club::db::MagicConsumeError::Invalid,

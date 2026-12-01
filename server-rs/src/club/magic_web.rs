@@ -597,7 +597,8 @@ async fn post_club_web_magic(
         }
         Err(MagicConsumeError::Expired)
         | Err(MagicConsumeError::Invalid)
-        | Err(MagicConsumeError::Used) => {
+        | Err(MagicConsumeError::Used)
+        | Err(MagicConsumeError::NonceMismatch) => {
             magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
             attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP)
         }

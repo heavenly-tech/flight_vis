@@ -18,6 +18,8 @@ pub enum MagicConsumeError {
     Expired,
     Used,
     ClubUnavailable,
+    /// App-bound token: caller sent a nonce that does not match (token not consumed).
+    NonceMismatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

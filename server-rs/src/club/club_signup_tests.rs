@@ -391,6 +391,7 @@ async fn club_register_verify_email_link_api_path_signs_in() {
                 .header(header::ACCEPT, "text/html")
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .header("sec-fetch-site", "same-origin")
+                .header(header::ACCEPT, "text/html")
                 .body(Body::from(format!("token={token}")))
                 .unwrap(),
         )

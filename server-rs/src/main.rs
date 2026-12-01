@@ -1120,6 +1120,7 @@ fn build_router(state: AppState) -> Router {
             state.clone(),
             club::sliding_session_renewal,
         ))
+        .layer(axum::middleware::from_fn(request_log::redacted_request_log))
         .with_state(state)
 }
 

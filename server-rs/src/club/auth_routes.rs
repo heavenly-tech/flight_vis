@@ -69,16 +69,23 @@ pub async fn get_magic_consume(
     headers: HeaderMap,
     Query(q): Query<MagicQuery>,
 ) -> impl IntoResponse {
-    if wants_html(&headers) {
-        let Some(db) = club_db(&state) else {
+    let Some(db) = club_db(&state) else {
+        if wants_html(&headers) {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        };
-        let now = now_ms();
-        let view = db.peek_club_magic_web(q.token.trim(), now).await;
-        if view.invalid || view.used || view.expired {
-            return super::magic_web::account_app_path_html_response(&view)
-                .unwrap_or_else(|| (StatusCode::BAD_REQUEST, "invalid").into_response());
         }
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "club disabled" })),
+        )
+            .into_response();
+    };
+    let now = now_ms();
+    let view = db.peek_club_magic_web(q.token.trim(), now).await;
+    if view.invalid || view.used || view.expired {
+        return super::magic_web::account_app_path_html_response(&view)
+            .unwrap_or_else(|| club_magic_peek_json(&view));
+    }
+    if wants_html(&headers) {
         let token = html_escape(&q.token);
         return (
             [
@@ -102,50 +109,25 @@ pub async fn get_magic_consume(
         )
             .into_response();
     }
-    let Some(db) = club_db(&state) else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": "club disabled" })),
-        )
-            .into_response();
-    };
-    let now = now_ms();
-    if db
-        .try_consume_magic_club_verify(&q.token, now)
-        .await
-        .is_ok()
-    {
-        return Json(json!({ "ok": true, "verified": true, "clubVerified": true })).into_response();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "confirmRequired": true,
+            "email": view.email,
+        })),
+    )
+        .into_response()
+}
+
+fn club_magic_peek_json(view: &super::magic_web::MagicTokenView) -> axum::response::Response {
+    if view.used {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "used" }))).into_response();
     }
-    if let Ok(_pilot_id) = db.try_consume_magic_verify(&q.token, now).await {
-        return Json(json!({ "ok": true, "verified": true })).into_response();
+    if view.expired {
+        return (StatusCode::GONE, Json(json!({ "error": "expired" }))).into_response();
     }
-    let club_id = db.default_club_id().await.unwrap_or_default();
-    match db.consume_magic_login(&q.token, &club_id, now).await {
-        Ok((session_id, pilot)) => {
-            let cookie = set_session_cookie(&session_id, is_secure(&headers));
-            if wants_html(&headers) {
-                return (
-                    StatusCode::FOUND,
-                    [
-                        (header::SET_COOKIE, cookie),
-                        (header::LOCATION, "/".to_string()),
-                    ],
-                )
-                    .into_response();
-            }
-            pilot_ok_response(&cookie, &pilot)
-        }
-        Err(MagicConsumeError::Expired) => {
-            (StatusCode::GONE, Json(json!({ "error": "expired" }))).into_response()
-        }
-        Err(MagicConsumeError::ClubUnavailable) => (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "club unavailable" })),
-        )
-            .into_response(),
-        Err(_) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response(),
-    }
+    (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response()
 }
 
 #[derive(Deserialize)]
@@ -177,10 +159,8 @@ async fn magic_consume_post(
     client_ip: ClientIp,
     token: String,
 ) -> axum::response::Response {
-    if auth::parse_session_cookie(&headers).is_some() {
-        if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
-            return (status, Json(json!({ "error": "csrf" }))).into_response();
-        }
+    if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
+        return (status, Json(json!({ "error": "csrf" }))).into_response();
     }
     let Some(db) = club_db(&state) else {
         return (
