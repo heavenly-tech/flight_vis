@@ -241,6 +241,33 @@ impl Mailer {
         }
     }
 
+    /// Account or club magic link: dual browser+app URLs for web requests, app-only when nonce-bound.
+    pub async fn send_magic_link_email(
+        &self,
+        to: &str,
+        locale: &str,
+        minutes: &str,
+        web_url: &str,
+        app_url: &str,
+        app_only: bool,
+    ) {
+        let stem = if app_only {
+            "magicLinkAppOnly"
+        } else {
+            "magicLinkDual"
+        };
+        let vars = if app_only {
+            &[("minutes", minutes), ("appUrl", app_url)][..]
+        } else {
+            &[
+                ("minutes", minutes),
+                ("webUrl", web_url),
+                ("appUrl", app_url),
+            ][..]
+        };
+        self.send_localized(to, locale, stem, vars).await;
+    }
+
     /// Capture when SMTP is unset; send plain+html when `SMTP_HOST` is configured.
     pub async fn send_localized(&self, to: &str, locale: &str, stem: &str, vars: &[(&str, &str)]) {
         let Some((subject, plain, html)) = self.localized_parts(locale, stem, vars) else {

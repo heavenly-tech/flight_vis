@@ -41,10 +41,9 @@ pub async fn post_magic_link(
     if db.magic_send_allowed(email, &ip, now).await && state.mailer.allow_send(email, &ip) {
         if let Ok(Some(token)) = db.issue_magic_login(&club_id, email, now).await {
             let _ = db.log_magic_send(email, &ip, now).await;
-            let url = format!(
-                "{}/api/club/auth/magic?token={token}",
-                state.mailer.public_url.trim_end_matches('/')
-            );
+            let public_url = state.mailer.public_url.trim_end_matches('/');
+            let (web_url, app_url) = super::magic_web::club_magic_urls(public_url, &token);
+            let app_only = !super::magic_web::magic_web_browser_enabled();
             let loc = body
                 .locale
                 .as_deref()
@@ -53,12 +52,7 @@ pub async fn post_magic_link(
                 .unwrap_or_else(|| "es".to_string());
             state
                 .mailer
-                .send_localized(
-                    email,
-                    &loc,
-                    "magicLink",
-                    &[("minutes", "15"), ("url", &url)],
-                )
+                .send_magic_link_email(email, &loc, "15", &web_url, &app_url, app_only)
                 .await;
         }
     }
@@ -75,6 +69,22 @@ pub async fn get_magic_consume(
     headers: HeaderMap,
     Query(q): Query<MagicQuery>,
 ) -> impl IntoResponse {
+    let Some(db) = club_db(&state) else {
+        if wants_html(&headers) {
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "club disabled" })),
+        )
+            .into_response();
+    };
+    let now = now_ms();
+    let view = db.peek_club_magic_web(q.token.trim(), now).await;
+    if view.invalid || view.used || view.expired {
+        return super::magic_web::account_app_path_html_response(&view)
+            .unwrap_or_else(|| club_magic_peek_json(&view));
+    }
     if wants_html(&headers) {
         let token = html_escape(&q.token);
         return (
@@ -84,15 +94,73 @@ pub async fn get_magic_consume(
                     HTML_STRICT_CSP,
                 ),
                 (header::REFERRER_POLICY, SENSITIVE_REFERRER_POLICY),
+                (header::CACHE_CONTROL, "no-store"),
             ],
             Html(format!(
-                r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign in</title></head>
-<body><h1>Sign in</h1><form method="post" action="/api/club/auth/magic">
+                r#"<!DOCTYPE html><html lang="es-CL"><head><meta charset="utf-8"><title>Confirmar</title></head>
+<body><h1>Confirmar acceso</h1>
+<p>Vas a entrar como <strong>{}</strong></p>
+<form method="post" action="/api/club/auth/magic">
 <input type="hidden" name="token" value="{token}">
-<button type="submit">Continue</button></form></body></html>"#
+<button type="submit">Continuar</button>
+</form></body></html>"#,
+                html_escape(&view.email)
             )),
         )
             .into_response();
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "confirmRequired": true,
+            "email": view.email,
+        })),
+    )
+        .into_response()
+}
+
+fn club_magic_peek_json(view: &super::magic_web::MagicTokenView) -> axum::response::Response {
+    if view.used {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "used" }))).into_response();
+    }
+    if view.expired {
+        return (StatusCode::GONE, Json(json!({ "error": "expired" }))).into_response();
+    }
+    (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response()
+}
+
+#[derive(Deserialize)]
+struct MagicConsumeForm {
+    token: String,
+}
+
+async fn post_magic_consume_form(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    client_ip: ClientIp,
+    axum::Form(body): axum::Form<MagicConsumeForm>,
+) -> impl IntoResponse {
+    magic_consume_post(state, headers, client_ip, body.token).await
+}
+
+async fn post_magic_consume_json(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    client_ip: ClientIp,
+    Json(body): Json<MagicQuery>,
+) -> impl IntoResponse {
+    magic_consume_post(state, headers, client_ip, body.token).await
+}
+
+async fn magic_consume_post(
+    state: AppState,
+    headers: HeaderMap,
+    client_ip: ClientIp,
+    token: String,
+) -> axum::response::Response {
+    if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
+        return (status, Json(json!({ "error": "csrf" }))).into_response();
     }
     let Some(db) = club_db(&state) else {
         return (
@@ -102,19 +170,38 @@ pub async fn get_magic_consume(
             .into_response();
     };
     let now = now_ms();
-    if db
-        .try_consume_magic_club_verify(&q.token, now)
-        .await
-        .is_ok()
-    {
+    let now_sec = (now / 1000).max(0) as u64;
+    let peek = db.peek_club_magic_web(token.trim(), now).await;
+    if wants_html(&headers) && (peek.invalid || peek.used || peek.expired) {
+        return super::magic_web::account_app_path_html_response(&peek)
+            .unwrap_or_else(|| (StatusCode::BAD_REQUEST, "invalid").into_response());
+    }
+    if let Err(retry) = super::magic_web::magic_redeem_throttled(
+        &state.club_magic_redeem_throttle,
+        &client_ip.0,
+        &token,
+        now_sec,
+    ) {
+        return super::magic_web::magic_redeem_429_json(retry);
+    }
+    let record = || {
+        super::magic_web::magic_redeem_record(
+            &state.club_magic_redeem_throttle,
+            &client_ip.0,
+            &token,
+            now_sec,
+        );
+    };
+    if db.try_consume_magic_club_verify(&token, now).await.is_ok() {
+        record();
+        if wants_html(&headers) {
+            return (StatusCode::FOUND, [(header::LOCATION, "/".to_string())]).into_response();
+        }
         return Json(json!({ "ok": true, "verified": true, "clubVerified": true })).into_response();
     }
-    if db.try_consume_magic_verify(&q.token, now).await.is_ok() {
-        return Json(json!({ "ok": true, "verified": true })).into_response();
-    }
-    let club_id = db.default_club_id().await.unwrap_or_default();
-    match db.consume_magic_login(&q.token, &club_id, now).await {
-        Ok((session_id, pilot)) => {
+    if let Ok(pilot_id) = db.try_consume_magic_verify(&token, now).await {
+        record();
+        if let Ok(session_id) = db.create_pilot_session(&pilot_id, now).await {
             let cookie = set_session_cookie(&session_id, is_secure(&headers));
             if wants_html(&headers) {
                 return (
@@ -126,83 +213,35 @@ pub async fn get_magic_consume(
                 )
                     .into_response();
             }
-            pilot_ok_response(&cookie, &pilot)
+            if let Some(pilot) = db.pilot_from_session(&session_id, now).await {
+                return pilot_ok_response(&cookie, &pilot);
+            }
         }
-        Err(MagicConsumeError::Expired) => {
-            (StatusCode::GONE, Json(json!({ "error": "expired" }))).into_response()
-        }
-        Err(MagicConsumeError::ClubUnavailable) => (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "club unavailable" })),
-        )
-            .into_response(),
-        Err(_) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct MagicConsumeForm {
-    token: String,
-}
-
-async fn post_magic_consume_form(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    axum::Form(body): axum::Form<MagicConsumeForm>,
-) -> impl IntoResponse {
-    magic_consume_post(state, headers, body.token).await
-}
-
-async fn post_magic_consume_json(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<MagicQuery>,
-) -> impl IntoResponse {
-    magic_consume_post(state, headers, body.token).await
-}
-
-async fn magic_consume_post(
-    state: AppState,
-    headers: HeaderMap,
-    token: String,
-) -> axum::response::Response {
-    if auth::parse_session_cookie(&headers).is_some() {
-        if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
-            return (status, Json(json!({ "error": "csrf" }))).into_response();
-        }
-    }
-    let Some(db) = club_db(&state) else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "error": "club disabled" })),
-        )
-            .into_response();
-    };
-    let now = now_ms();
-    if db.try_consume_magic_club_verify(&token, now).await.is_ok() {
-        if wants_html(&headers) {
-            return (StatusCode::FOUND, [(header::LOCATION, "/".to_string())]).into_response();
-        }
-        return Json(json!({ "ok": true, "verified": true, "clubVerified": true })).into_response();
-    }
-    if db.try_consume_magic_verify(&token, now).await.is_ok() {
         return Json(json!({ "ok": true, "verified": true })).into_response();
     }
     let club_id = db.default_club_id().await.unwrap_or_default();
     match db.consume_magic_login(&token, &club_id, now).await {
         Ok((session_id, pilot)) => {
+            record();
             let cookie = set_session_cookie(&session_id, is_secure(&headers));
             pilot_ok_response(&cookie, &pilot)
         }
         Err(MagicConsumeError::Expired) => {
+            record();
             (StatusCode::GONE, Json(json!({ "error": "expired" }))).into_response()
         }
-        Err(MagicConsumeError::ClubUnavailable) => (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "club unavailable" })),
-        )
-            .into_response(),
-        Err(_) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response(),
+        Err(MagicConsumeError::ClubUnavailable) => {
+            record();
+            (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "error": "club unavailable" })),
+            )
+                .into_response()
+        }
+        Err(_) => {
+            record();
+            (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response()
+        }
     }
 }
 

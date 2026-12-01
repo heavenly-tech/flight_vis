@@ -4711,6 +4711,7 @@ async fn postal_bounce_webhook(
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(crate::club::magic_web::routes())
         .merge(crate::club::auth_routes::router())
         .merge(crate::club::account_routes::routes())
         .merge(crate::club::admin_membership_routes::routes())

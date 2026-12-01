@@ -33,6 +33,7 @@ mod distress_routes;
 mod emergency_numbers;
 mod geo;
 mod kiosk_qr;
+pub mod magic_web;
 pub mod mail;
 mod mail_suppress;
 mod map;
@@ -88,6 +89,8 @@ mod kiosk_account_session_tests;
 mod live_trail_tests;
 #[cfg(test)]
 mod load_test;
+#[cfg(test)]
+mod magic_link_two_tests;
 #[cfg(test)]
 mod pilot_live_trails_tests;
 #[cfg(test)]

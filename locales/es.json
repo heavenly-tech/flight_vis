@@ -602,6 +602,16 @@
       "bodyPlain": "Hola,\n\nUsa este enlace para ingresar (vence en {minutes} minutos):\n{url}\n\nSi no pediste este correo, ignóralo.",
       "bodyHtml": "<p>Hola,</p><p><a href=\"{url}\">Ingresar a flight_vis</a> (vence en {minutes} minutos).</p><p>Si no pediste este correo, ignóralo.</p>"
     },
+    "magicLinkDual": {
+      "subject": "Tu enlace de acceso a flight_vis",
+      "bodyPlain": "Hola,\n\nUsa «Abrir en el navegador» para entrar en este navegador, o «Abrir en la app» si tienes la app instalada. El enlace sirve una sola vez.\n\nAbrir en el navegador (vence en {minutes} minutos):\n{webUrl}\n\nAbrir en la app:\n{appUrl}\n\nSi no pediste este correo, ignóralo.",
+      "bodyHtml": "<p>Hola,</p><p>Usa «Abrir en el navegador» para entrar en este navegador, o «Abrir en la app» si tienes la app instalada. El enlace sirve una sola vez.</p><p><a href=\"{webUrl}\">Abrir en el navegador</a> (vence en {minutes} minutos).</p><p><a href=\"{appUrl}\">Abrir en la app</a></p><p>Si no pediste este correo, ignóralo.</p>"
+    },
+    "magicLinkAppOnly": {
+      "subject": "Tu enlace de acceso a flight_vis",
+      "bodyPlain": "Hola,\n\nAbrir en la app (vence en {minutes} minutos):\n{appUrl}\n\nSi quieres entrar desde el navegador, pide el enlace en flight.heavenly.cl.\n\nSi no pediste este correo, ignóralo.",
+      "bodyHtml": "<p>Hola,</p><p><a href=\"{appUrl}\">Abrir en la app</a> (vence en {minutes} minutos).</p><p>Si quieres entrar desde el navegador, pide el enlace en flight.heavenly.cl.</p><p>Si no pediste este correo, ignóralo.</p>"
+    },
     "verifyEmail": {
       "subject": "Confirma tu correo en flight_vis",
       "bodyPlain": "Hola {name},\n\nConfirma tu correo con este enlace:\n{url}\n",

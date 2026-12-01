@@ -333,7 +333,7 @@ impl ClubDb {
         signup_nonce: Option<&str>,
         now: i64,
     ) -> Result<String, DbError> {
-        self.issue_account_magic_signup_with_club(email, password, signup_nonce, None, now)
+        self.issue_account_magic_signup_with_club(email, password, signup_nonce, None, None, now)
             .await
     }
 
@@ -342,6 +342,7 @@ impl ClubDb {
         email: &str,
         password: Option<&str>,
         signup_nonce: Option<&str>,
+        request_nonce: Option<&str>,
         club_id: Option<&str>,
         now: i64,
     ) -> Result<String, DbError> {
@@ -350,6 +351,7 @@ impl ClubDb {
             None => None,
         };
         let signup_nonce_hash = signup_nonce.filter(|s| !s.is_empty()).map(digest_token);
+        let request_nonce_hash = request_nonce.filter(|s| !s.is_empty()).map(digest_token);
         let club_id = club_id.map(str::trim).filter(|s| !s.is_empty());
         let email_lc = email.trim().to_ascii_lowercase();
         sqlx::query(
@@ -366,8 +368,8 @@ impl ClubDb {
         let expires = now + ACCOUNT_MAGIC_TTL_MS;
         let account_id: Option<String> = self.account_by_email(email).await.map(|a| a.id);
         sqlx::query(
-            "INSERT INTO magic_login_tokens (id, email, token_hash, created_at, expires_at, purpose, account_id, pending_password_hash, signup_nonce_hash, club_id)
-             VALUES ($1, $2, $3, $4, $5, 'account_signup', $6, $7, $8, $9)",
+            "INSERT INTO magic_login_tokens (id, email, token_hash, created_at, expires_at, purpose, account_id, pending_password_hash, signup_nonce_hash, club_id, request_nonce_hash)
+             VALUES ($1, $2, $3, $4, $5, 'account_signup', $6, $7, $8, $9, $10)",
         )
         .bind(&id)
         .bind(&email_lc)
@@ -378,6 +380,7 @@ impl ClubDb {
         .bind(pending_password_hash.as_deref())
         .bind(signup_nonce_hash.as_deref())
         .bind(club_id)
+        .bind(request_nonce_hash.as_deref())
         .execute(&self.pool)
         .await?;
         Ok(raw)
@@ -424,6 +427,63 @@ impl ClubDb {
             .await
             .ok()
             .flatten()
+    }
+
+    pub async fn peek_account_magic_web(
+        &self,
+        raw_token: &str,
+        now: i64,
+    ) -> crate::club::magic_web::MagicTokenView {
+        let token_hash = digest_token(raw_token.trim());
+        let row = sqlx::query(
+            "SELECT email, expires_at, used_at, purpose, request_nonce_hash
+             FROM magic_login_tokens WHERE token_hash = $1",
+        )
+        .bind(&token_hash)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let Some(row) = row else {
+            return crate::club::magic_web::MagicTokenView {
+                email: String::new(),
+                purpose: String::new(),
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            };
+        };
+        let email: String = row.try_get(0).unwrap_or_default();
+        let expires_at: i64 = row.try_get(1).unwrap_or(0);
+        let used_at: Option<i64> = row.try_get(2).ok().flatten();
+        let purpose: String = row.try_get(3).unwrap_or_default();
+        let request_nonce_hash: Option<String> = row.try_get(4).ok().flatten();
+        let browser_account = matches!(purpose.as_str(), "account_signup" | "account_login");
+        let membership_invite = matches!(
+            purpose.as_str(),
+            crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE
+                | crate::club::db_memberships_admin::PILOT_INVITE_PURPOSE
+        );
+        if !browser_account && !membership_invite {
+            return crate::club::magic_web::MagicTokenView {
+                email,
+                purpose,
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            };
+        }
+        crate::club::magic_web::MagicTokenView {
+            email,
+            purpose,
+            invalid: false,
+            expired: now > expires_at,
+            used: used_at.is_some(),
+            app_bound: browser_account
+                && request_nonce_hash.as_deref().is_some_and(|s| !s.is_empty()),
+        }
     }
 
     fn signup_nonce_matches(token_nonce: Option<&str>, cookie_nonce: Option<&str>) -> bool {
@@ -483,7 +543,7 @@ impl ClubDb {
                 return Err(MagicConsumeError::Invalid);
             };
             if !Self::stored_nonce_hash_matches(stored, cn) {
-                return Err(MagicConsumeError::Invalid);
+                return Err(MagicConsumeError::NonceMismatch);
             }
             true
         } else {
@@ -557,10 +617,11 @@ impl ClubDb {
                     .filter(|h| !h.is_empty())
                     .filter(|_| {
                         purpose == "account_signup"
-                            && Self::signup_nonce_matches(
-                                token_signup_nonce_hash.as_deref(),
-                                signup_nonce,
-                            )
+                            && (nonce_matched
+                                || Self::signup_nonce_matches(
+                                    token_signup_nonce_hash.as_deref(),
+                                    signup_nonce,
+                                ))
                     });
                 if let Some(hash) = apply_pending {
                     sqlx::query("UPDATE accounts SET password_hash = $1 WHERE id = $2")

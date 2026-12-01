@@ -50,6 +50,8 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     ("/account.html", HtmlCspKind::Strict),
     ("/api/account/auth/magic", HtmlCspKind::Strict),
     ("/api/club/auth/magic", HtmlCspKind::Strict),
+    ("/auth/web/magic", HtmlCspKind::Strict),
+    ("/auth/web/club-magic", HtmlCspKind::Strict),
     ("/app.html", HtmlCspKind::Strict),
     ("/club-pilot.html", HtmlCspKind::Strict),
     ("/club-flight.html", HtmlCspKind::Strict),
@@ -101,6 +103,14 @@ pub const DIST_HTML_FILES: &[&str] = &[
     "embed-3d.html",
     "e2e-live.html",
 ];
+
+/// Strict CSP with a one-off inline `script` nonce (magic-link confirm pages).
+pub fn strict_csp_with_script_nonce(nonce: &str) -> String {
+    HTML_STRICT_CSP.replace(
+        "script-src 'self'",
+        &format!("script-src 'self' 'nonce-{nonce}'"),
+    )
+}
 
 pub fn csp_string(kind: HtmlCspKind) -> &'static str {
     match kind {
@@ -248,6 +258,8 @@ mod tests {
             "/account.html",
             "/api/account/auth/magic",
             "/api/club/auth/magic",
+            "/auth/web/magic",
+            "/auth/web/club-magic",
             "/club-admin-types.html",
             "/club-admin-tails.html",
             "/club-admin-pilots.html",
