@@ -1,6 +1,6 @@
 import { performAccountLogout } from "../club/adminCommon";
 import { startClubPage } from "../club/i18nPage";
-import { safeNextPath } from "../club/safeNext";
+import { loginDestinationAfterAccountAuth, safeNextPath } from "../club/safeNext";
 import { apiErrorMessage, applyI18nDocument, t } from "../i18n/index";
 
 export interface AccountMembership {
@@ -86,7 +86,8 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
   applyI18nDocument(document);
 
   const params = new URLSearchParams(location.search);
-  const nextAfterLogin = safeNextPath(params.get("next") ?? "/");
+  const rawNextParam = params.get("next") ?? "/";
+  const nextAfterLogin = loginDestinationAfterAccountAuth(rawNextParam);
   const adminDest = resolveAdminNext(location.search);
   const autoFollow = params.get("auto") === "1";
 
@@ -192,6 +193,10 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
   let lastData: AccountMeResponse = initialData;
   window.addEventListener("fv-locale-change", () => paintAccountMe(lastData));
   paintAccountMe(initialData);
+
+  if (shouldShowContinue(location.search) && nextAfterLogin.startsWith("/club-screen.html")) {
+    void tryContinueGlobe(nextAfterLogin);
+  }
 
   async function renderPick(): Promise<void> {
     const me = await fetch("/api/account/me", { credentials: "same-origin" });

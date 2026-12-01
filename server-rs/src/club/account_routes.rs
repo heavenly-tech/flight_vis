@@ -457,7 +457,8 @@ async fn account_login(
     }
     let json = account_wants_json(&headers);
     let fields = account_login_fields(&headers, &body);
-    let next_q: String = url::form_urlencoded::byte_serialize(fields.next.as_bytes()).collect();
+    let login_dest = crate::auth::login_destination_after_account_auth(&fields.next);
+    let next_q: String = url::form_urlencoded::byte_serialize(login_dest.as_bytes()).collect();
     let success_loc = format!("/account-clubs.html?next={next_q}");
     let fail_loc = format!("/login?e=1&mode=password&next={next_q}");
     let Some(db) = club_db(&state) else {

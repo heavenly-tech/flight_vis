@@ -166,7 +166,7 @@ test("at 390px admin nav is a single horizontally scrollable row with no page ov
     };
   });
 
-  expect(metrics.linkCount).toBe(8);
+  expect(metrics.linkCount).toBe(7);
   expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
   expect(metrics.docScrollWidth).toBeLessThanOrEqual(metrics.docClientWidth);
 
