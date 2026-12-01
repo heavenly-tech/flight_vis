@@ -302,18 +302,12 @@ async fn register(
                 .issue_magic_email_verify(&id, body.email.trim(), now)
                 .await
             {
-                let url = format!(
-                    "{}/api/club/auth/magic?token={token}",
-                    state.mailer.public_url.trim_end_matches('/')
-                );
+                let public_url = state.mailer.public_url.trim_end_matches('/');
+                let (web_url, app_url) =
+                    crate::club::magic_web::club_magic_urls(public_url, &token);
                 state
                     .mailer
-                    .send_localized(
-                        body.email.trim(),
-                        "es",
-                        "magicLink",
-                        &[("minutes", "15"), ("url", &url)],
-                    )
+                    .send_magic_link_email(body.email.trim(), "es", "15", &web_url, &app_url, false)
                     .await;
             }
             (
@@ -4689,6 +4683,7 @@ async fn postal_bounce_webhook(
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(crate::club::magic_web::routes())
         .merge(crate::club::auth_routes::router())
         .merge(crate::club::account_routes::routes())
         .merge(crate::club::admin_membership_routes::routes())

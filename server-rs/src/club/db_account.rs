@@ -426,6 +426,56 @@ impl ClubDb {
             .flatten()
     }
 
+    pub async fn peek_account_magic_web(
+        &self,
+        raw_token: &str,
+        now: i64,
+    ) -> crate::club::magic_web::MagicTokenView {
+        let token_hash = digest_token(raw_token.trim());
+        let row = sqlx::query(
+            "SELECT email, expires_at, used_at, purpose, request_nonce_hash
+             FROM magic_login_tokens WHERE token_hash = $1",
+        )
+        .bind(&token_hash)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let Some(row) = row else {
+            return crate::club::magic_web::MagicTokenView {
+                email: String::new(),
+                purpose: String::new(),
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            };
+        };
+        let email: String = row.try_get(0).unwrap_or_default();
+        let expires_at: i64 = row.try_get(1).unwrap_or(0);
+        let used_at: Option<i64> = row.try_get(2).ok().flatten();
+        let purpose: String = row.try_get(3).unwrap_or_default();
+        let request_nonce_hash: Option<String> = row.try_get(4).ok().flatten();
+        if purpose != "account_signup" && purpose != "account_login" {
+            return crate::club::magic_web::MagicTokenView {
+                email,
+                purpose,
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            };
+        }
+        crate::club::magic_web::MagicTokenView {
+            email,
+            purpose,
+            invalid: false,
+            expired: now > expires_at,
+            used: used_at.is_some(),
+            app_bound: request_nonce_hash.as_deref().is_some_and(|s| !s.is_empty()),
+        }
+    }
+
     fn signup_nonce_matches(token_nonce: Option<&str>, cookie_nonce: Option<&str>) -> bool {
         match (token_nonce, cookie_nonce.filter(|s| !s.is_empty())) {
             (Some(tn), Some(cn)) => Self::stored_nonce_hash_matches(tn, cn),

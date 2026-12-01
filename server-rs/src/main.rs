@@ -5,6 +5,7 @@ mod flights;
 mod html_csp;
 mod i18n;
 mod live;
+mod request_log;
 mod static_files;
 mod store;
 mod video;
@@ -45,6 +46,8 @@ pub(crate) struct AppState {
     pub(crate) account_password_throttle: LoginThrottle,
     pub(crate) account_password_account_throttle: LoginThrottle,
     pub(crate) public_live_trails_throttle: LoginThrottle,
+    pub(crate) account_magic_redeem_throttle: LoginThrottle,
+    pub(crate) club_magic_redeem_throttle: LoginThrottle,
     pub(crate) mailer: club::mail::Mailer,
     pub(crate) webauthn: Option<club::webauthn::WebauthnState>,
     pub(crate) sse_limiter: std::sync::Arc<club::sse_limit::SseLimiter>,
@@ -74,6 +77,8 @@ fn app_state(
             account_password_throttle: LoginThrottle::default(),
             account_password_account_throttle: LoginThrottle::default(),
             public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             mailer: club::mail::Mailer::from_env(club::mail::MailOutbox::default()),
             webauthn: club::webauthn::WebauthnState::from_env(),
             sse_limiter: std::sync::Arc::new(club::sse_limit::SseLimiter::default()),
@@ -629,6 +634,8 @@ pub(crate) const LOGIN_MAX_ATTEMPTS: usize = 8;
 pub(crate) const SHARE_LOOKUP_MAX_ATTEMPTS: usize = 60;
 pub(crate) const ACCOUNT_PASSWORD_MAX_ATTEMPTS: usize = 10;
 pub(crate) const ACCOUNT_PASSWORD_PER_ACCOUNT_MAX_ATTEMPTS: usize = 5;
+/// L-102: magic-link redeem attempts per IP and per token hash (60s window).
+pub(crate) const MAGIC_REDEEM_MAX_ATTEMPTS: usize = 8;
 pub(crate) const PUBLIC_LIVE_TRAILS_MAX_REQUESTS: usize = 30;
 /// Hard cap on distinct active keys tracked simultaneously by a [`LoginThrottle`] or
 /// [`club::db::WindowThrottle`] window. Protects against memory exhaustion from spoofed or

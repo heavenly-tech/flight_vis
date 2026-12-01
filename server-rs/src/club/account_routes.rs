@@ -147,18 +147,12 @@ async fn account_signup(
                     .await
                     .ok();
                 if let Some(token) = token {
-                    let url = format!(
-                        "{}/api/account/auth/magic?token={token}",
-                        state.mailer.public_url.trim_end_matches('/')
-                    );
+                    let public_url = state.mailer.public_url.trim_end_matches('/');
+                    let (web_url, app_url) =
+                        super::magic_web::account_magic_urls(public_url, &token);
                     let _ = state
                         .mailer
-                        .send_localized(
-                            email,
-                            "es",
-                            "magicLink",
-                            &[("minutes", "15"), ("url", &url)],
-                        )
+                        .send_magic_link_email(email, "es", "15", &web_url, &app_url, false)
                         .await;
                 }
             }
@@ -386,14 +380,10 @@ async fn send_account_magic_link(
             return;
         };
         let _ = db.log_magic_send(&email, &ip, now).await;
-        let url = format!("{public_url}/api/account/auth/magic?token={token}");
+        let (web_url, app_url) = super::magic_web::account_magic_urls(&public_url, &token);
+        let app_only = request_nonce.is_some();
         let _ = mailer
-            .send_localized(
-                &email,
-                &loc,
-                "magicLink",
-                &[("minutes", "15"), ("url", &url)],
-            )
+            .send_magic_link_email(&email, &loc, "15", &web_url, &app_url, app_only)
             .await;
     });
 }
@@ -779,21 +769,35 @@ fn account_magic_html_escape(raw: &str) -> String {
 
 async fn get_account_magic(
     State(state): State<AppState>,
+    _headers: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     let Some(token) = q.get("token") else {
-        return (StatusCode::BAD_REQUEST, "missing token").into_response();
+        return super::magic_web::account_app_path_html_response(
+            &super::magic_web::MagicTokenView {
+                email: String::new(),
+                purpose: String::new(),
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            },
+        )
+        .unwrap_or_else(|| (StatusCode::BAD_REQUEST, "missing token").into_response());
     };
-    let purpose = if let Some(db) = club_db(&state) {
-        db.peek_magic_token_purpose(token.trim())
-            .await
-            .or_else(|| q.get("purpose").cloned())
-            .unwrap_or_else(|| "account_signup".to_string())
-    } else {
-        q.get("purpose")
-            .cloned()
-            .unwrap_or_else(|| "account_signup".to_string())
+    let Some(db) = club_db(&state) else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let now = now_ms();
+    let view = db.peek_account_magic_web(token.trim(), now).await;
+    if let Some(resp) = super::magic_web::account_app_path_html_response(&view) {
+        return resp;
+    }
+    let purpose = db
+        .peek_magic_token_purpose(token.trim())
+        .await
+        .or_else(|| q.get("purpose").cloned())
+        .unwrap_or_else(|| "account_signup".to_string());
     let token_e = account_magic_html_escape(token);
     let purpose_e = account_magic_html_escape(&purpose);
     (
@@ -806,15 +810,18 @@ async fn get_account_magic(
                 header::REFERRER_POLICY,
                 crate::html_csp::SENSITIVE_REFERRER_POLICY,
             ),
+            (header::CACHE_CONTROL, "no-store"),
         ],
         Html(format!(
-            r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Confirm</title></head>
-<body><h1>Continue sign-in</h1>
+            r#"<!DOCTYPE html><html lang="es-CL"><head><meta charset="utf-8"><title>Confirmar</title></head>
+<body><h1>Continuar</h1>
+<p>Vas a entrar como <strong>{}</strong></p>
 <form method="post" action="/api/account/auth/magic">
 <input type="hidden" name="token" value="{token_e}">
 <input type="hidden" name="purpose" value="{purpose_e}">
-<button type="submit">Continue</button>
-</form></body></html>"#
+<button type="submit">Continuar</button>
+</form></body></html>"#,
+            account_magic_html_escape(&view.email)
         )),
     )
         .into_response()
@@ -857,6 +864,12 @@ async fn post_account_magic(
     if token.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, "missing token").into_response();
     }
+    if let Some(db) = club_db(&state) {
+        let view = db.peek_account_magic_web(token.trim(), now_ms()).await;
+        if let Some(resp) = super::magic_web::account_app_path_html_response(&view) {
+            return resp;
+        }
+    }
     let purpose = if let Some(db) = club_db(&state) {
         db.peek_magic_token_purpose(token.trim())
             .await
@@ -885,6 +898,10 @@ async fn account_magic_consume(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let now = now_ms();
+    let view = db.peek_account_magic_web(token.trim(), now).await;
+    if let Some(resp) = super::magic_web::account_app_path_html_response(&view) {
+        return resp;
+    }
     if matches!(
         purpose,
         crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE
@@ -1392,6 +1409,7 @@ async fn account_magic_complete(
             .into_response();
     };
     let token = body.token.trim();
+    let now_sec = (now_ms() / 1000).max(0) as u64;
     if let Some(ref nonce) = body.nonce {
         if !auth::valid_magic_request_nonce(nonce) {
             return (
@@ -1408,6 +1426,14 @@ async fn account_magic_complete(
         )
             .into_response();
     }
+    if let Err(retry) = super::magic_web::magic_redeem_throttled(
+        &state.account_magic_redeem_throttle,
+        &client_ip.0,
+        token,
+        now_sec,
+    ) {
+        return super::magic_web::magic_redeem_429_json(retry);
+    }
     let purpose = db
         .peek_magic_token_purpose(token)
         .await
@@ -1415,6 +1441,14 @@ async fn account_magic_complete(
         .unwrap_or_else(|| "account_signup".to_string());
     let now = now_ms();
     let secure = is_secure(&headers);
+    let record_redeem = || {
+        super::magic_web::magic_redeem_record(
+            &state.account_magic_redeem_throttle,
+            &client_ip.0,
+            token,
+            now_sec,
+        );
+    };
     if matches!(
         purpose.as_str(),
         crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE
@@ -1422,6 +1456,7 @@ async fn account_magic_complete(
     ) {
         match db.accept_membership_invite(token, now).await {
             Ok(accept) => {
+                record_redeem();
                 let Ok(session_id) = db
                     .create_account_session_auth(
                         &accept.account_id,
@@ -1494,6 +1529,7 @@ async fn account_magic_complete(
             )
                 .into_response(),
             Err(_) => {
+                record_redeem();
                 (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response()
             }
         }
@@ -1504,6 +1540,7 @@ async fn account_magic_complete(
             .await
         {
             Ok(redeem) => {
+                record_redeem();
                 let account = &redeem.account;
                 let Ok(session_id) = db
                     .create_account_session_auth(
@@ -1556,17 +1593,24 @@ async fn account_magic_complete(
                 res
             }
             Err(crate::club::db::MagicConsumeError::Expired) => {
+                record_redeem();
                 (StatusCode::GONE, Json(json!({ "error": "expired" }))).into_response()
             }
-            Err(crate::club::db::MagicConsumeError::ClubUnavailable) => (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "error": "club unavailable" })),
-            )
-                .into_response(),
+            Err(crate::club::db::MagicConsumeError::ClubUnavailable) => {
+                record_redeem();
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "error": "club unavailable" })),
+                )
+                    .into_response()
+            }
             Err(
                 crate::club::db::MagicConsumeError::Used
                 | crate::club::db::MagicConsumeError::Invalid,
-            ) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response(),
+            ) => {
+                record_redeem();
+                (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid" }))).into_response()
+            }
         }
     }
 }
