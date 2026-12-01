@@ -9,15 +9,14 @@ function gpxChildText(el: Element, tag: string): string | null {
   return node?.textContent?.trim() || null;
 }
 
-/** Local name in either fv namespace URI, then `fv:` prefix fallback. */
+/** Local name in either fv namespace URI (prefix does not matter). */
 export function fvElementText(el: Element, localName: string): string | null {
   for (const ns of [FV_GPX_NS_CANONICAL, FV_GPX_NS_LEGACY]) {
     const node = el.getElementsByTagNameNS(ns, localName)[0];
     const text = node?.textContent?.trim();
     if (text) return text;
   }
-  const prefixed = el.getElementsByTagName(`fv:${localName}`)[0];
-  return prefixed?.textContent?.trim() ?? null;
+  return null;
 }
 
 /** GPX 1.1 bare `<speed>` or `fv:speed` (any prefix bound to an fv URI). */

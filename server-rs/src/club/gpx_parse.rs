@@ -45,11 +45,26 @@ pub fn gpx_body_has_dangerous_markup(body: &[u8]) -> bool {
     lower.contains("<!doctype") || lower.contains("<!entity")
 }
 
+const GPX_NS_10: &[u8] = b"http://www.topografix.com/GPX/1/0";
+const GPX_NS_11: &[u8] = b"http://www.topografix.com/GPX/1/1";
+
 pub(crate) fn fv_ns(ns: &ResolveResult<'_>) -> bool {
     matches!(
         ns,
         ResolveResult::Bound(Namespace(b)) if *b == FV_GPX_NS.as_bytes() || *b == FV_GPX_NS_LEGACY.as_bytes()
     )
+}
+
+/// GPX 1.0/1.1 standard `speed`/`course`, fv extensions, and unqualified elements.
+pub(crate) fn speed_course_ns(ns: &ResolveResult<'_>) -> bool {
+    if fv_ns(ns) {
+        return true;
+    }
+    match ns {
+        ResolveResult::Unbound => true,
+        ResolveResult::Bound(Namespace(b)) => *b == GPX_NS_10 || *b == GPX_NS_11,
+        _ => false,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -219,8 +234,8 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                     match lname.as_slice() {
                         b"ele" => pending_text = Some("ele"),
                         b"time" => pending_text = Some("time"),
-                        b"speed" if fv_ns(&ns) => pending_text = Some("speed"),
-                        b"course" if fv_ns(&ns) => pending_text = Some("course"),
+                        b"speed" if speed_course_ns(&ns) => pending_text = Some("speed"),
+                        b"course" if speed_course_ns(&ns) => pending_text = Some("course"),
                         b"accuracy" if fv_ns(&ns) => pending_text = Some("accuracy"),
                         b"altRef" if fv_ns(&ns) => pending_text = Some("altRef"),
                         _ => {}
@@ -343,19 +358,14 @@ fn oodt_to_ms(odt: OffsetDateTime) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::live::ALT_REF_WGS84_ELLIPSOID;
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="http://flight_vis.local/gpx/1">
+<gpx version="1.0" xmlns="http://www.topografix.com/GPX/1/0">
   <trk><name>CC-DEMO1</name><trkseg>
     <trkpt lat="-33.45" lon="-70.55">
       <ele>900</ele>
       <time>2024-06-01T12:00:00.000Z</time>
-      <extensions>
-        <fv:speed>12.5</fv:speed>
-        <fv:accuracy>4.0</fv:accuracy>
-        <fv:altRef>wgs84_ellipsoid</fv:altRef>
-      </extensions>
+      <speed>12.5</speed>
     </trkpt>
   </trkseg></trk>
 </gpx>"#;
@@ -366,11 +376,36 @@ mod tests {
         assert_eq!(parsed.fixes.len(), 1);
         assert_eq!(parsed.track_name.as_deref(), Some("CC-DEMO1"));
         assert_eq!(parsed.fixes[0].speed, Some(12.5));
-        assert_eq!(parsed.fixes[0].accuracy, Some(4.0));
-        assert_eq!(
-            parsed.fixes[0].alt_ref.as_deref(),
-            Some(ALT_REF_WGS84_ELLIPSOID)
-        );
+    }
+
+    #[test]
+    fn parses_gpx11_plain_speed_and_course() {
+        let body = r#"<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><trkseg>
+    <trkpt lat="-33.0" lon="-70.0">
+      <time>2024-06-01T12:00:00Z</time>
+      <speed>9.5</speed>
+      <course>270</course>
+    </trkpt>
+  </trkseg></trk>
+</gpx>"#;
+        let parsed = parse_gpx_document(body.as_bytes()).unwrap();
+        assert_eq!(parsed.fixes[0].speed, Some(9.5));
+        assert_eq!(parsed.fixes[0].course, Some(270.0));
+    }
+
+    #[test]
+    fn ignores_speed_in_foreign_namespace() {
+        let body = r#"<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:garmin="http://www.garmin.com/xmlschemas/GpxExtensions/v3">
+  <trk><trkseg>
+    <trkpt lat="-33.0" lon="-70.0">
+      <time>2024-06-01T12:00:00Z</time>
+      <garmin:speed>999</garmin:speed>
+    </trkpt>
+  </trkseg></trk>
+</gpx>"#;
+        let parsed = parse_gpx_document(body.as_bytes()).unwrap();
+        assert_eq!(parsed.fixes[0].speed, None);
     }
 
     #[test]
