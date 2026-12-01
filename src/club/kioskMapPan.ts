@@ -3,6 +3,9 @@ import { latToTileY, lonToTileX, tileXToLon, tileYToLat } from "./kioskMapView";
 const TILE_SIZE = 256;
 const MIN_ZOOM = 3;
 const MAX_ZOOM = 15;
+const DOUBLE_TAP_MS = 320;
+const DOUBLE_TAP_MAX_DIST_PX = 24;
+const TAP_MAX_MOVE_PX = 8;
 
 /** Idle time before auto-follow resumes on the unattended kiosk display. */
 export const KIOSK_MAP_FOLLOW_IDLE_MS = 60_000;
@@ -48,6 +51,45 @@ function panByPixels(
   return { centerLat: ny, centerLon: nx };
 }
 
+function localPoint(container: HTMLElement, clientX: number, clientY: number): { x: number; y: number } {
+  const r = container.getBoundingClientRect();
+  return { x: clientX - r.left, y: clientY - r.top };
+}
+
+function mapSize(container: HTMLElement): { w: number; h: number } {
+  const r = container.getBoundingClientRect();
+  return {
+    w: r.width > 0 ? r.width : container.clientWidth || 1,
+    h: r.height > 0 ? r.height : container.clientHeight || 1,
+  };
+}
+
+/** Zoom in one level while keeping the geographic point under (localX, localY) fixed. */
+function zoomInAtLocalPoint(
+  view: ManualMapView,
+  localX: number,
+  localY: number,
+  mapPx: { w: number; h: number },
+): ManualMapView {
+  const nextZoom = clampZoomLevel(view.zoom + 1);
+  if (nextZoom === view.zoom) return view;
+  const centerX = lonToTileX(view.centerLon, view.zoom);
+  const centerY = latToTileY(view.centerLat, view.zoom);
+  const tileX = centerX + (localX - mapPx.w / 2) / TILE_SIZE;
+  const tileY = centerY + (localY - mapPx.h / 2) / TILE_SIZE;
+  const pivotLon = tileXToLon(tileX, view.zoom);
+  const pivotLat = tileYToLat(tileY, view.zoom);
+  const px = lonToTileX(pivotLon, nextZoom);
+  const py = latToTileY(pivotLat, nextZoom);
+  const newCenterX = px - (localX - mapPx.w / 2) / TILE_SIZE;
+  const newCenterY = py - (localY - mapPx.h / 2) / TILE_SIZE;
+  return {
+    centerLat: tileYToLat(newCenterY, nextZoom),
+    centerLon: tileXToLon(newCenterX, nextZoom),
+    zoom: nextZoom,
+  };
+}
+
 function isMapPanTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest("button, a, input, select, textarea, [data-no-map-pan]")) {
@@ -74,6 +116,11 @@ export function createKioskMapPanController(
   let pinchPointers = new Map<number, { x: number; y: number }>();
   let pinchStartDistance = 0;
   let pinchStartZoom = 0;
+
+  let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
+  let panMovedPx = 0;
 
   const syncPaused = () => {
     opts.onFollowPausedChange?.(followPaused);
@@ -124,6 +171,43 @@ export function createKioskMapPanController(
     return manual;
   };
 
+  const applyDoubleTapZoom = (clientX: number, clientY: number) => {
+    if (!container) return;
+    const auto = readAutoViewFromContainer();
+    if (!auto) return;
+    const mapPx = mapSize(container);
+    const pt = localPoint(container, clientX, clientY);
+    const view = ensureManualFromAuto(manual ?? auto);
+    const next = zoomInAtLocalPoint(view, pt.x, pt.y, mapPx);
+    pauseFollow(next);
+    manual = next;
+    emitManual();
+    scheduleIdleResume();
+  };
+
+  const tryDoubleTap = (clientX: number, clientY: number) => {
+    if (!container) return;
+    const pt = localPoint(container, clientX, clientY);
+    const now = Date.now();
+    if (
+      now - lastTapAt <= DOUBLE_TAP_MS &&
+      Math.hypot(pt.x - lastTapX, pt.y - lastTapY) <= DOUBLE_TAP_MAX_DIST_PX
+    ) {
+      lastTapAt = 0;
+      applyDoubleTapZoom(clientX, clientY);
+      return;
+    }
+    lastTapAt = now;
+    lastTapX = pt.x;
+    lastTapY = pt.y;
+  };
+
+  const onDblClick = (ev: MouseEvent) => {
+    if (!container || !isMapPanTarget(ev.target)) return;
+    ev.preventDefault();
+    applyDoubleTapZoom(ev.clientX, ev.clientY);
+  };
+
   const onWheel = (ev: WheelEvent) => {
     if (!container || !isMapPanTarget(ev.target)) return;
     ev.preventDefault();
@@ -172,6 +256,7 @@ export function createKioskMapPanController(
     if (pinchPointers.size >= 2) return;
 
     panMode = true;
+    panMovedPx = 0;
     panPointerId = ev.pointerId;
     panStartX = ev.clientX;
     panStartY = ev.clientY;
@@ -204,6 +289,7 @@ export function createKioskMapPanController(
     if (!panMode || panPointerId !== ev.pointerId || !panStartView) return;
     const dx = ev.clientX - panStartX;
     const dy = ev.clientY - panStartY;
+    panMovedPx = Math.max(panMovedPx, Math.hypot(dx, dy));
     const moved = panByPixels(
       panStartView.centerLat,
       panStartView.centerLon,
@@ -221,8 +307,11 @@ export function createKioskMapPanController(
   };
 
   const endPan = (ev: PointerEvent) => {
+    const wasPanPointer = panPointerId === ev.pointerId;
+    const smallTap =
+      wasPanPointer && panMovedPx <= TAP_MAX_MOVE_PX && ev.pointerType === "touch";
     pinchPointers.delete(ev.pointerId);
-    if (panPointerId === ev.pointerId) {
+    if (wasPanPointer) {
       panMode = false;
       panPointerId = null;
       panStartView = null;
@@ -235,6 +324,9 @@ export function createKioskMapPanController(
     if (pinchPointers.size < 2) {
       pinchStartDistance = 0;
     }
+    if (smallTap && pinchPointers.size === 0 && isMapPanTarget(ev.target)) {
+      tryDoubleTap(ev.clientX, ev.clientY);
+    }
   };
 
   const bind = (el: HTMLElement) => {
@@ -242,6 +334,7 @@ export function createKioskMapPanController(
     container = el;
     container.style.touchAction = "none";
     container.addEventListener("wheel", onWheel, { passive: false });
+    container.addEventListener("dblclick", onDblClick);
     container.addEventListener("pointerdown", onPointerDown);
     container.addEventListener("pointermove", onPointerMove);
     container.addEventListener("pointerup", endPan);
@@ -253,6 +346,7 @@ export function createKioskMapPanController(
     clearIdleTimer();
     if (container) {
       container.removeEventListener("wheel", onWheel);
+      container.removeEventListener("dblclick", onDblClick);
       container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerup", endPan);

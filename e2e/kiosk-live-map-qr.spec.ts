@@ -77,6 +77,34 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "false", { timeout: 5_000 });
 });
 
+test("double-click on map zooms in and pauses follow", async ({ page }) => {
+  await loginDemoAdmin(page);
+  await stubKioskMapAndBase(page, [
+    { tail: "CC-AAA", pilotName: "Piloto", fix: { lat: -33.45, lon: -70.65 } },
+  ]);
+  await page.route("**/api/display/kiosk-layout", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ x: 0.76, y: 0.76, size: 0.22, checkinQrVisible: true }),
+    });
+  });
+
+  await page.goto("/club-screen.html", { waitUntil: "networkidle" });
+  const kioskMap = page.locator('[data-testid="kiosk-map"]');
+  await expect(kioskMap).toBeVisible({ timeout: 10_000 });
+
+  const beforeZoom = await kioskMap.getAttribute("data-user-zoom");
+  const mapBox = (await kioskMap.boundingBox())!;
+  await page.mouse.dblclick(mapBox.x + mapBox.width * 0.52, mapBox.y + mapBox.height * 0.62);
+
+  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true");
+  await expect(page.locator("#btn-recenter-map")).toBeVisible();
+  await expect
+    .poll(async () => kioskMap.getAttribute("data-user-zoom"), { timeout: 5_000 })
+    .not.toBe(beforeZoom);
+});
+
 test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
   await loginDemoAdmin(page);
   await stubKioskMapAndBase(page, [
