@@ -136,6 +136,40 @@ async fn post_import(
     .await
 }
 
+async fn post_import_with_headers(
+    router: &mut axum::Router,
+    cookie: Option<&str>,
+    uuid: &str,
+    body: &[u8],
+    extra_headers: &[(&str, &str)],
+) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/me/flights/import")
+        .header(header::CONTENT_TYPE, "application/gpx+xml")
+        .header("X-Flight-Uuid", uuid);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+        req = req.header("sec-fetch-site", "same-origin");
+    }
+    for (k, v) in extra_headers {
+        req = req.header(*k, *v);
+    }
+    let mut req = req.body(Body::from(body.to_vec())).unwrap();
+    req.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+    let res = router.call(req).await.unwrap();
+    let st = res.status();
+    let hdrs = res.headers().clone();
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = if bytes.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(json!({ "raw": String::from_utf8_lossy(&bytes) }))
+    };
+    (st, hdrs, body)
+}
+
 async fn post_import_with_peer(
     router: &mut axum::Router,
     cookie: Option<&str>,
@@ -470,21 +504,121 @@ async fn gpx_import_oversize_bytes_is_413() {
 
 #[tokio::test]
 #[serial]
-async fn gpx_import_invalid_tail_then_corrected_retry_same_uuid() {
+async fn gpx_import_arbitrary_track_names_succeed() {
     let mut fx = setup().await;
-    let cookie = account_session(&fx.db, "gpx-fixtail@test.example").await;
-    let uuid = Uuid::new_v4().to_string();
-    let bad = sample_gpx("bad tail!!", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
-    let (st_bad, _, b_bad) =
-        post_import(&mut fx.router, Some(&cookie), &uuid, bad.as_bytes(), None).await;
-    assert_eq!(st_bad, StatusCode::BAD_REQUEST);
-    assert_eq!(b_bad["error"], json!("invalid_gpx"));
+    let cookie = account_session(&fx.db, "gpx-names@test.example").await;
+    for (label, name) in [
+        ("basic", "Track 20260918-115715"),
+        ("local", "local_1732912345678"),
+        ("empty", ""),
+    ] {
+        let uuid = Uuid::new_v4().to_string();
+        let gpx = sample_gpx(name, &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+        let (st, _, b) =
+            post_import(&mut fx.router, Some(&cookie), &uuid, gpx.as_bytes(), None).await;
+        assert_eq!(st, StatusCode::CREATED, "{label}");
+        assert_eq!(b["created"], json!(true));
+    }
+}
 
-    let good = sample_gpx("CC-FIX01", &[(-33.41, -70.61, "2024-06-01T12:01:00Z")]);
-    let (st_ok, _, b_ok) =
-        post_import(&mut fx.router, Some(&cookie), &uuid, good.as_bytes(), None).await;
-    assert_eq!(st_ok, StatusCode::CREATED);
-    assert_eq!(b_ok["created"], json!(true));
+#[tokio::test]
+#[serial]
+async fn gpx_import_fv_aircraft_id_sets_tail_and_invalid_header_rejected() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-fvtail@test.example").await;
+    let body = r#"<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="http://flight_vis.local/gpx/1">
+      <trk><fv:aircraftId>cc-fv01</fv:aircraftId><trkseg>
+        <trkpt lat="-33.4" lon="-70.6"><time>2024-06-01T12:00:00Z</time></trkpt>
+      </trkseg></trk>
+    </gpx>"#;
+    let (st, _, b) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        body.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let fid = b["flightId"].as_str().unwrap();
+    let tail: String = sqlx::query_scalar("SELECT tail_text FROM flights WHERE id = $1")
+        .bind(fid)
+        .fetch_one(&fx.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(tail, "CC-FV01");
+
+    let bad_hdr = sample_gpx("ignored", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st_bad, _, b_bad) = post_import_with_headers(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        bad_hdr.as_bytes(),
+        &[("x-flight-tail", "!!!")],
+    )
+    .await;
+    assert_eq!(st_bad, StatusCode::BAD_REQUEST);
+    assert_eq!(b_bad["error"], json!("invalid_tail"));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_duplicate_timestamps_report_dropped_count() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-dup@test.example").await;
+    let gpx = sample_gpx(
+        "dup",
+        &[
+            (-33.4, -70.6, "2024-06-01T12:00:00Z"),
+            (-33.41, -70.61, "2024-06-01T12:00:00Z"),
+        ],
+    );
+    let (st, _, b) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(b["duplicatesDropped"], json!(1));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_appears_in_globe_library_list() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-globe@test.example").await;
+    let name = "Track 20260918-115715";
+    let gpx = sample_gpx(name, &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st, _, b) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let fid = b["flightId"].as_str().unwrap();
+    let (st_list, _, list) = send_json(&mut fx.router, Some(&cookie), "/api/flights").await;
+    assert_eq!(st_list, StatusCode::OK);
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["slug"] == fid)
+        .expect("import in GET /api/flights");
+    assert_eq!(row["name"], json!(name));
+    let (st_get, _, rec) = send_json(
+        &mut fx.router,
+        Some(&cookie),
+        &format!("/api/flights/{fid}"),
+    )
+    .await;
+    assert_eq!(st_get, StatusCode::OK);
+    assert!(rec["track"].as_str().unwrap().contains("<trkpt"));
 }
 
 #[tokio::test]

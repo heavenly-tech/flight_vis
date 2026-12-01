@@ -46,6 +46,7 @@ fn gpx_import_max_per_ip() -> usize {
 }
 
 const HEADER_FLIGHT_UUID: &str = "x-flight-uuid";
+const HEADER_FLIGHT_TAIL: &str = "x-flight-tail";
 const HEADER_CLUB_ID: &str = "x-club-id";
 const UNAUTH_IP_KEY_PREFIX: &str = "unauth:";
 const AUTH_IP_KEY_PREFIX: &str = "auth:";
@@ -245,23 +246,44 @@ async fn import_my_flight_gpx(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
+    let explicit_tail = headers
+        .get(HEADER_FLIGHT_TAIL)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| parsed.fv_aircraft_id.clone());
+
+    let validated_tail = match explicit_tail.as_deref() {
+        Some(raw) => match normalize_free_tail(raw) {
+            Ok(norm) => Some(norm),
+            Err(_) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": "invalid_tail" })),
+                )
+                    .into_response();
+            }
+        },
+        None => None,
+    };
+
+    let library_title = parsed.track_name.as_deref();
+
     let (pilot_id, club_id, aircraft_id, personal_tail) = if let Some(club_id) = club_id_hdr {
         let Some(row) = db.active_club_pilot_for_account(&account_id, club_id).await else {
             return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
         };
-        let tail = parsed.track_name.as_deref().unwrap_or("IMPORT01");
-        let aircraft_id = if let Some(ref aid) = parsed.aircraft_id {
-            db.aircraft_id_in_club(club_id, aid).await.ok().flatten()
+        let aircraft_id = if let Some(ref hint) = explicit_tail {
+            if let Ok(Some(aid)) = db.aircraft_id_in_club(club_id, hint).await {
+                Some(aid)
+            } else if let Some(ref norm) = validated_tail {
+                db.aircraft_id_for_tail(club_id, norm).await.ok().flatten()
+            } else {
+                None
+            }
         } else {
             None
-        };
-        let aircraft_id = if let Some(aid) = aircraft_id {
-            Some(aid)
-        } else {
-            match super::db::normalize_free_tail(tail) {
-                Ok(norm) => db.aircraft_id_for_tail(club_id, &norm).await.ok().flatten(),
-                Err(_) => None,
-            }
         };
         let Some(aircraft_id) = aircraft_id else {
             return (
@@ -272,15 +294,7 @@ async fn import_my_flight_gpx(
         };
         (row.id, Some(club_id.to_string()), Some(aircraft_id), None)
     } else {
-        let tail = parsed.track_name.as_deref().unwrap_or("IMPORT01");
-        if normalize_free_tail(tail).is_err() {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": "invalid_gpx" })),
-            )
-                .into_response();
-        }
-        (default_pilot_id, None, None, Some(tail.to_string()))
+        (default_pilot_id, None, None, validated_tail)
     };
 
     let device_id = match db.ensure_gpx_import_device(&pilot_id).await {
@@ -305,16 +319,24 @@ async fn import_my_flight_gpx(
         club_id: club_id.as_deref(),
         aircraft_id: aircraft_id.as_deref(),
         personal_tail: personal_tail.as_deref(),
+        library_title,
         now_ms: import_now,
     };
 
     let mut attempts = 0usize;
     loop {
         match db.import_gpx_flight_atomic(&commit).await {
-            Ok(GpxImportResult::Created { flight_id }) => {
+            Ok(GpxImportResult::Created {
+                flight_id,
+                duplicates_dropped,
+            }) => {
                 return (
                     StatusCode::CREATED,
-                    Json(json!({ "flightId": flight_id, "created": true })),
+                    Json(json!({
+                        "flightId": flight_id,
+                        "created": true,
+                        "duplicatesDropped": duplicates_dropped,
+                    })),
                 )
                     .into_response();
             }
@@ -356,7 +378,7 @@ async fn import_my_flight_gpx(
             Err(GpxImportError::InvalidTail) => {
                 return (
                     StatusCode::BAD_REQUEST,
-                    Json(json!({ "error": "invalid_gpx" })),
+                    Json(json!({ "error": "invalid_tail" })),
                 )
                     .into_response();
             }
