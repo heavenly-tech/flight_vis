@@ -366,7 +366,11 @@ impl ClubDb {
         let expires_at: i64 = row.try_get(1).unwrap_or(0);
         let used_at: Option<i64> = row.try_get(2).ok().flatten();
         let purpose: String = row.try_get(3).unwrap_or_else(|_| "login".to_string());
-        if purpose != "login" {
+        let ok_purpose = matches!(
+            purpose.as_str(),
+            "login" | "verify_email" | crate::club::db_club_lifecycle::CLUB_SIGNUP_PURPOSE
+        );
+        if !ok_purpose {
             return crate::club::magic_web::MagicTokenView {
                 email,
                 purpose,

@@ -864,12 +864,6 @@ async fn post_account_magic(
     if token.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, "missing token").into_response();
     }
-    if let Some(db) = club_db(&state) {
-        let view = db.peek_account_magic_web(token.trim(), now_ms()).await;
-        if let Some(resp) = super::magic_web::account_app_path_html_response(&view) {
-            return resp;
-        }
-    }
     let purpose = if let Some(db) = club_db(&state) {
         db.peek_magic_token_purpose(token.trim())
             .await
@@ -898,10 +892,6 @@ async fn account_magic_consume(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let now = now_ms();
-    let view = db.peek_account_magic_web(token.trim(), now).await;
-    if let Some(resp) = super::magic_web::account_app_path_html_response(&view) {
-        return resp;
-    }
     if matches!(
         purpose,
         crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE

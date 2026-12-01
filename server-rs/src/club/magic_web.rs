@@ -5,7 +5,7 @@ use crate::club::{
     db::{now_ms, MagicConsumeError},
     routes::{club_db, is_secure},
 };
-use crate::html_csp::{strict_csp_with_script_nonce, SENSITIVE_REFERRER_POLICY};
+use crate::html_csp::{strict_csp_with_script_nonce, HTML_STRICT_CSP, SENSITIVE_REFERRER_POLICY};
 use crate::{AppState, ClientIp, MAGIC_REDEEM_MAX_ATTEMPTS};
 use axum::{
     extract::{Query, State},
@@ -259,8 +259,7 @@ async fn magic_web_get(
 ) -> Response {
     let token = token.trim().to_string();
     if token.is_empty() {
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_invalid_magic()).into_response(), &csp);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     let Some(db) = club_db(&state) else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -271,12 +270,10 @@ async fn magic_web_get(
         MagicWebKind::Club => peek_club_token(db, &token, now).await,
     };
     if view.app_bound {
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_app_bound()).into_response(), &csp);
+        return attach_headers(Html(page_app_bound()).into_response(), HTML_STRICT_CSP);
     }
     if view.invalid || view.used || view.expired {
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_invalid_magic()).into_response(), &csp);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     let presession = new_presession();
     let csrf = mint_magic_web_csrf(&presession);
@@ -371,12 +368,10 @@ async fn post_account_web_magic(
 ) -> impl IntoResponse {
     let token = form.token.trim();
     if token.is_empty() {
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_invalid_magic()).into_response(), &csp);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     if !magic_web_csrf_ok(&headers, form.csrf.trim()) {
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_invalid_magic()).into_response(), &csp);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     let Some(db) = club_db(&state) else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -392,13 +387,11 @@ async fn post_account_web_magic(
     let view = peek_account_token(db, token, now).await;
     if view.app_bound {
         magic_redeem_record(&state.account_magic_redeem_throttle, ip, token, now_sec);
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_app_bound()).into_response(), &csp);
+        return attach_headers(Html(page_app_bound()).into_response(), HTML_STRICT_CSP);
     }
     if view.invalid || view.used || view.expired {
         magic_redeem_record(&state.account_magic_redeem_throttle, ip, token, now_sec);
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_invalid_magic()).into_response(), &csp);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     let signup_nonce = auth::parse_signup_nonce_cookie(&headers);
     match db
@@ -436,8 +429,7 @@ async fn post_account_web_magic(
         }
         Err(_) => {
             magic_redeem_record(&state.account_magic_redeem_throttle, ip, token, now_sec);
-            let csp = csp_for_nonce(&auth::new_session_id());
-            attach_headers(Html(page_invalid_magic()).into_response(), &csp)
+            attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP)
         }
     }
 }
@@ -450,8 +442,7 @@ async fn post_club_web_magic(
 ) -> impl IntoResponse {
     let token = form.token.trim();
     if token.is_empty() || !magic_web_csrf_ok(&headers, form.csrf.trim()) {
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_invalid_magic()).into_response(), &csp);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     let Some(db) = club_db(&state) else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -467,15 +458,13 @@ async fn post_club_web_magic(
     let view = peek_club_token(db, token, now).await;
     if view.invalid || view.used || view.expired {
         magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_invalid_magic()).into_response(), &csp);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     if db.try_consume_magic_club_verify(token, now).await.is_ok()
         || db.try_consume_magic_verify(token, now).await.is_ok()
     {
         magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return attach_headers(Html(page_invalid_magic()).into_response(), &csp);
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     let club_id = db.default_club_id().await.unwrap_or_default();
     match db.consume_magic_login(token, &club_id, now).await {
@@ -496,8 +485,7 @@ async fn post_club_web_magic(
         | Err(MagicConsumeError::Invalid)
         | Err(MagicConsumeError::Used) => {
             magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
-            let csp = csp_for_nonce(&auth::new_session_id());
-            attach_headers(Html(page_invalid_magic()).into_response(), &csp)
+            attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP)
         }
         Err(MagicConsumeError::ClubUnavailable) => {
             (StatusCode::FORBIDDEN, Html("Club no disponible")).into_response()
@@ -508,14 +496,15 @@ async fn post_club_web_magic(
 /// Friendly HTML pages for the legacy App Link path (`/api/account/auth/magic`).
 pub(crate) fn account_app_path_html_response(view: &MagicTokenView) -> Option<Response> {
     if view.app_bound {
-        let csp = csp_for_nonce(&auth::new_session_id());
-        return Some(attach_headers(Html(page_app_bound()).into_response(), &csp));
+        return Some(attach_headers(
+            Html(page_app_bound()).into_response(),
+            HTML_STRICT_CSP,
+        ));
     }
     if view.invalid || view.used || view.expired {
-        let csp = csp_for_nonce(&auth::new_session_id());
         return Some(attach_headers(
             Html(page_invalid_magic()).into_response(),
-            &csp,
+            HTML_STRICT_CSP,
         ));
     }
     None

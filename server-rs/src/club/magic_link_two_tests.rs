@@ -411,10 +411,20 @@ async fn confirm_page_shows_email_and_security_headers() {
         .get_all(header::SET_COOKIE)
         .iter()
         .any(|c| c.to_str().unwrap_or("").contains(MAGIC_WEB_SESSION_COOKIE));
+    let csp = res
+        .headers()
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
     let html = String::from_utf8_lossy(&body);
     assert!(html.contains(email));
-    assert!(html.contains("nonce-"));
+    assert!(
+        csp.contains("'nonce-"),
+        "CSP must carry a script nonce: {csp}"
+    );
+    assert!(html.contains("<script nonce="));
     assert!(has_presession);
 }
 

@@ -456,7 +456,13 @@ impl ClubDb {
         let used_at: Option<i64> = row.try_get(2).ok().flatten();
         let purpose: String = row.try_get(3).unwrap_or_default();
         let request_nonce_hash: Option<String> = row.try_get(4).ok().flatten();
-        if purpose != "account_signup" && purpose != "account_login" {
+        let browser_account = matches!(purpose.as_str(), "account_signup" | "account_login");
+        let membership_invite = matches!(
+            purpose.as_str(),
+            crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE
+                | crate::club::db_memberships_admin::PILOT_INVITE_PURPOSE
+        );
+        if !browser_account && !membership_invite {
             return crate::club::magic_web::MagicTokenView {
                 email,
                 purpose,
@@ -472,7 +478,8 @@ impl ClubDb {
             invalid: false,
             expired: now > expires_at,
             used: used_at.is_some(),
-            app_bound: request_nonce_hash.as_deref().is_some_and(|s| !s.is_empty()),
+            app_bound: browser_account
+                && request_nonce_hash.as_deref().is_some_and(|s| !s.is_empty()),
         }
     }
 
