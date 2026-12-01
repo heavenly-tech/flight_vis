@@ -662,12 +662,12 @@ async fn kiosk_layout_patch_rejects_non_admin_and_invalid_body() {
     let admin_cookie = login_cookie(&mut fx.router, "a@test").await;
 
     sqlx::query("UPDATE pilots SET role = 'pilot' WHERE id = $1")
-        .bind(&fx.pilot_b)
+        .bind(&fx._pilot_b)
         .execute(&fx.club.pool)
         .await
         .unwrap();
     fx.club
-        .ensure_membership_row(&fx.pilot_b, &club_id, "pilot", "approved")
+        .ensure_membership_row(&fx._pilot_b, &club_id, "pilot", "approved")
         .await
         .unwrap();
     let pilot_cookie = login_cookie(&mut fx.router, "b@test").await;

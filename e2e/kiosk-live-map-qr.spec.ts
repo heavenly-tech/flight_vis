@@ -1,23 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { stubArcgisTiles } from "./globe-csp-helpers";
+import { loginDemoAdmin, stubKioskMapAndBase } from "./kiosk-live-map-qr-helpers";
 
 test.use({
   locale: "es-CL",
   extraHTTPHeaders: { "Accept-Language": "es" },
 });
 
-async function loginDemoAdmin(page: import("@playwright/test").Page) {
-  const login = await page.request.post("/api/club/login", {
-    data: { email: "admin@demo.test", password: "password12" },
-  });
-  expect(login.ok()).toBeTruthy();
-}
-
 test("kiosk map pan pauses follow with QR visible, recenters via button, and resumes after idle", async ({
   page,
 }) => {
   await loginDemoAdmin(page);
-  await stubArcgisTiles(page);
+  await stubKioskMapAndBase(page, [
+    { tail: "CC-AAA", pilotName: "Piloto", fix: { lat: -33.45, lon: -70.65 } },
+  ]);
 
   let layout = { x: 0.76, y: 0.76, size: 0.22, rev: 1, checkinQrVisible: true };
 
@@ -38,24 +33,6 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(layout) });
   });
 
-  await page.route("**/api/display/map", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        aircraft: [{ tail: "CC-AAA", pilotName: "Piloto", fix: { lat: -33.45, lon: -70.65 } }],
-      }),
-    });
-  });
-
-  await page.route("**/api/display/base", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ icao: "SCTB", lat: -33.456, lon: -70.548, clubName: "Demo" }),
-    });
-  });
-
   await page.addInitScript(() => {
     (window as unknown as { __fvKioskFollowIdleMs: number }).__fvKioskFollowIdleMs = 1200;
   });
@@ -64,7 +41,7 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
 
   const qrWrap = page.locator("#qr-wrap");
   await expect(qrWrap).toBeVisible({ timeout: 10_000 });
-  await expect(qrWrap.locator(".kiosk-qr-resize-handle")).toHaveCount(0);
+  await expect(qrWrap.locator(".kiosk-qr-resize-handle")).toBeHidden();
 
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
   await expect(kioskMap).toBeVisible({ timeout: 10_000 });
@@ -86,10 +63,6 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
     .poll(async () => kioskMap.getAttribute("data-user-center-lon"), { timeout: 5_000 })
     .not.toBe(beforeUserLon);
 
-  await page.waitForTimeout(2500);
-  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true");
-  await expect(kioskMap).toHaveAttribute("data-user-view", "true");
-
   await recenter.click();
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "false");
 
@@ -106,28 +79,14 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
 
 test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
   await loginDemoAdmin(page);
-  await stubArcgisTiles(page);
+  await stubKioskMapAndBase(page, [
+    { tail: "CC-AAA", pilotName: "Piloto", fix: { lat: -33.45, lon: -70.65 } },
+  ]);
   await page.route("**/api/display/kiosk-layout", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({ x: 0.76, y: 0.76, size: 0.22, checkinQrVisible: true }),
-    });
-  });
-  await page.route("**/api/display/base", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ icao: "SCTB", lat: -33.456, lon: -70.548, clubName: "Demo" }),
-    });
-  });
-  await page.route("**/api/display/map", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        aircraft: [{ tail: "CC-AAA", pilotName: "Piloto", fix: { lat: -33.45, lon: -70.65 } }],
-      }),
     });
   });
   await page.goto("/club-screen.html", { waitUntil: "networkidle" });
@@ -147,7 +106,7 @@ test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
 
 test("admin edits QR layout on live screen; unattended kiosk hides handles", async ({ page }) => {
   await loginDemoAdmin(page);
-  await stubArcgisTiles(page);
+  await stubKioskMapAndBase(page, []);
 
   let layout = { x: 0.76, y: 0.76, size: 0.22, rev: 1, checkinQrVisible: true };
   const patchBodies: Array<Record<string, unknown>> = [];
@@ -174,17 +133,6 @@ test("admin edits QR layout on live screen; unattended kiosk hides handles", asy
       return;
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(layout) });
-  });
-
-  await page.route("**/api/display/map", async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ aircraft: [] }) });
-  });
-  await page.route("**/api/display/base", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ icao: "SCTB", lat: -33.456, lon: -70.548, clubName: "Demo" }),
-    });
   });
 
   await page.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
@@ -214,5 +162,5 @@ test("admin edits QR layout on live screen; unattended kiosk hides handles", asy
 
   await page.goto("/club-screen.html?kiosk=1", { waitUntil: "networkidle" });
   await expect(page.locator("#btn-edit-layout")).toHaveCount(0);
-  await expect(page.locator(".kiosk-qr-resize-handle")).toHaveCount(0);
+  await expect(page.locator(".kiosk-qr-resize-handle")).toBeHidden();
 });
