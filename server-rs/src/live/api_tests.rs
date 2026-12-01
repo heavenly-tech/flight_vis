@@ -48,6 +48,12 @@ mod tests {
             public_live_trails_throttle: crate::LoginThrottle::with_policy(
                 crate::OverflowPolicy::RejectNew,
             ),
+            gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            gpx_import_ip_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
             mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
             webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),

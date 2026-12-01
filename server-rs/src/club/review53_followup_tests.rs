@@ -77,6 +77,10 @@ async fn setup_fx() -> Fixture {
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
         public_live_trails_throttle: crate::LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),

@@ -4824,4 +4824,5 @@ pub fn router() -> Router<AppState> {
         .merge(crate::club::signup_routes::routes())
         .merge(crate::club::superadmin_routes::routes())
         .merge(crate::club::share_routes::routes())
+        .merge(crate::club::gpx_import_routes::routes())
 }

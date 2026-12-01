@@ -1,0 +1,444 @@
+//! Security and contract tests for `POST /api/me/flights/import`.
+
+use crate::{
+    auth::Auth,
+    build_router,
+    club::{
+        auth::{hash_password, new_id},
+        db::now_ms,
+        db_account::ACCOUNT_SESSION_AUTH_MAGIC,
+        gpx_import_routes::GPX_IMPORT_MAX_PER_ACCOUNT,
+        mail::{MailOutbox, Mailer},
+        sse_limit::SseLimiter,
+        ClubDb,
+    },
+    device_auth::DeviceAuth,
+    live::LiveEngine,
+    store::Store,
+    AppState, LoginThrottle, OverflowPolicy,
+};
+use axum::{
+    body::{to_bytes, Body},
+    extract::ConnectInfo,
+    http::{header, Request, StatusCode},
+};
+use futures_util::future::join;
+use serde_json::json;
+use serial_test::serial;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tower::Service;
+use uuid::Uuid;
+
+const ACCOUNT_COOKIE: &str = "fv_account_session";
+
+fn sample_gpx(name: &str, points: &[(f64, f64, &str)]) -> String {
+    let pts = points
+        .iter()
+        .map(|(lat, lon, t)| {
+            format!(
+                r#"<trkpt lat="{lat}" lon="{lon}"><ele>100</ele><time>{t}</time><speed>10.0</speed></trkpt>"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="http://flight_vis.local/gpx/1">
+  <trk><name>{name}</name><trkseg>{pts}</trkseg></trk>
+</gpx>"#
+    )
+}
+
+struct Harness {
+    _dir: tempfile::TempDir,
+    db: ClubDb,
+    router: axum::Router,
+}
+
+async fn setup() -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let dist = dir.path().join("dist");
+    std::fs::create_dir_all(&dist).unwrap();
+    let _ = crate::i18n::init_global(&crate::i18n::Catalogs::resolve_dir(std::path::Path::new(
+        "dist",
+    )));
+    let db = ClubDb::open_test().await.expect("db");
+    let live = Arc::new(LiveEngine::new(dir.path()));
+    let state = AppState {
+        dist_dir: dist,
+        auth: Auth::with_password("x"),
+        device_auth: DeviceAuth::empty(),
+        live,
+        store: Store::new(dir.path()),
+        club: Some(db.clone()),
+        video_queue: tokio::sync::mpsc::channel(1).0,
+        login_throttle: LoginThrottle::default(),
+        device_register_throttle: LoginThrottle::default(),
+        share_lookup_throttle: LoginThrottle::default(),
+        account_password_throttle: LoginThrottle::default(),
+        account_password_account_throttle: LoginThrottle::default(),
+        public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        mailer: Mailer::from_env(MailOutbox::default()),
+        webauthn: None,
+        sse_limiter: Arc::new(SseLimiter::default()),
+        superadmin_emails: Default::default(),
+    };
+    Harness {
+        _dir: dir,
+        db,
+        router: build_router(state),
+    }
+}
+
+async fn account_session(db: &ClubDb, email: &str) -> String {
+    let now = now_ms();
+    let aid = new_id();
+    let hash = hash_password("ValidPassword123!").expect("hash");
+    sqlx::query(
+        "INSERT INTO accounts (id, email, password_hash, created_at, email_verified_at)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(&aid)
+    .bind(email)
+    .bind(&hash)
+    .bind(now)
+    .bind(Some(now))
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let sess = db
+        .create_account_session_auth(&aid, None, now, ACCOUNT_SESSION_AUTH_MAGIC)
+        .await
+        .unwrap();
+    format!("{ACCOUNT_COOKIE}={sess}")
+}
+
+async fn post_import(
+    router: &mut axum::Router,
+    cookie: Option<&str>,
+    uuid: &str,
+    body: &[u8],
+    club: Option<&str>,
+) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/me/flights/import")
+        .header(header::CONTENT_TYPE, "application/gpx+xml")
+        .header("X-Flight-Uuid", uuid);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+        req = req.header("sec-fetch-site", "same-origin");
+    }
+    if let Some(club_id) = club {
+        req = req.header("X-Club-Id", club_id);
+    }
+    let mut req = req.body(Body::from(body.to_vec())).unwrap();
+    req.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+    let res = router.call(req).await.unwrap();
+    let st = res.status();
+    let hdrs = res.headers().clone();
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = if bytes.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(json!({ "raw": String::from_utf8_lossy(&bytes) }))
+    };
+    (st, hdrs, body)
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_happy_path_lists_and_gpx_roundtrip() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-happy@test.example").await;
+    let uuid = Uuid::new_v4().to_string();
+    let gpx = sample_gpx(
+        "CC-HAPPY1",
+        &[
+            (-33.45, -70.55, "2024-06-01T12:00:00Z"),
+            (-33.44, -70.54, "2024-06-01T12:01:00Z"),
+        ],
+    );
+    let (st, _, b) = post_import(&mut fx.router, Some(&cookie), &uuid, gpx.as_bytes(), None).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(b["created"], json!(true));
+    let fid = b["flightId"].as_str().unwrap().to_string();
+
+    let (st2, _, list) = send_json(&mut fx.router, Some(&cookie), "/api/me/flights").await;
+    assert_eq!(st2, StatusCode::OK);
+    assert!(list["flights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["id"] == fid));
+
+    let (st3, _, fixes) = send_json(
+        &mut fx.router,
+        Some(&cookie),
+        &format!("/api/flights/{fid}/fixes"),
+    )
+    .await;
+    assert_eq!(st3, StatusCode::OK);
+    assert_eq!(fixes["fixes"].as_array().unwrap().len(), 2);
+
+    let gpx_res = fx
+        .router
+        .call(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/flights/{fid}/gpx"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let gpx_out = String::from_utf8(
+        to_bytes(gpx_res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(gpx_out.contains("lat=\"-33.45\""));
+    assert!(gpx_out.contains("lat=\"-33.44\""));
+}
+
+async fn send_json(
+    router: &mut axum::Router,
+    cookie: Option<&str>,
+    path: &str,
+) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
+    let mut req = Request::builder().method("GET").uri(path);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+    }
+    let res = router.call(req.body(Body::empty()).unwrap()).await.unwrap();
+    let st = res.status();
+    let hdrs = res.headers().clone();
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    (st, hdrs, serde_json::from_slice(&bytes).unwrap())
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_retry_and_uuid_conflict() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-retry@test.example").await;
+    let uuid = Uuid::new_v4().to_string();
+    let gpx_a = sample_gpx("CC-RETRY1", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st1, _, b1) =
+        post_import(&mut fx.router, Some(&cookie), &uuid, gpx_a.as_bytes(), None).await;
+    assert_eq!(st1, StatusCode::CREATED);
+    let fid = b1["flightId"].as_str().unwrap();
+    let (st2, _, b2) =
+        post_import(&mut fx.router, Some(&cookie), &uuid, gpx_a.as_bytes(), None).await;
+    assert_eq!(st2, StatusCode::OK);
+    assert_eq!(b2["created"], json!(false));
+    assert_eq!(b2["flightId"], json!(fid));
+
+    let gpx_b = sample_gpx("CC-OTHER1", &[(-33.5, -70.7, "2024-06-01T12:00:00Z")]);
+    let (st3, _, b3) =
+        post_import(&mut fx.router, Some(&cookie), &uuid, gpx_b.as_bytes(), None).await;
+    assert_eq!(st3, StatusCode::CONFLICT);
+    assert_eq!(b3["error"], json!("uuid_conflict"));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_security_rejections() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-sec@test.example").await;
+    let uuid = Uuid::new_v4().to_string();
+
+    let (st, _, _) = post_import(&mut fx.router, None, &uuid, b"<gpx></gpx>", None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    let doctype = b"<?xml version=\"1.0\"?><!DOCTYPE lol [<!ENTITY x \"1\">]><gpx></gpx>";
+    let (st2, _, b2) = post_import(&mut fx.router, Some(&cookie), &uuid, doctype, None).await;
+    assert_eq!(st2, StatusCode::BAD_REQUEST);
+    assert_eq!(b2["error"], json!("invalid_gpx"));
+
+    let xxe = b"<?xml version=\"1.0\"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><gpx></gpx>";
+    let (st3, _, b3) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        xxe,
+        None,
+    )
+    .await;
+    assert_eq!(st3, StatusCode::BAD_REQUEST);
+    assert_eq!(b3["error"], json!("invalid_gpx"));
+
+    let no_time = sample_gpx("CC-NOTIME", &[(-33.4, -70.6, "")]).replace("<time></time>", "");
+    let (st4, _, b4) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        no_time.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st4, StatusCode::BAD_REQUEST);
+    assert_eq!(b4["error"], json!("invalid_gpx"));
+
+    let bad_lat = sample_gpx("CC-BAD1", &[(95.0, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st5, _, _) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        bad_lat.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st5, StatusCode::BAD_REQUEST);
+
+    let (_, other_cookie) = {
+        let c = account_session(&fx.db, "gpx-other@test.example").await;
+        (c.clone(), c)
+    };
+    let happy = sample_gpx("CC-ISO1", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st6, _, b6) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        happy.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st6, StatusCode::CREATED);
+    let fid = b6["flightId"].as_str().unwrap();
+    let (st7, _, _) = send_json(
+        &mut fx.router,
+        Some(&other_cookie),
+        &format!("/api/flights/{fid}/fixes"),
+    )
+    .await;
+    assert_eq!(st7, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_foreign_club_forbidden() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-club@test.example").await;
+    let now = now_ms();
+    let club = new_id();
+    let slug = format!("gpx-forbid-{}", &club[..8]);
+    sqlx::query("INSERT INTO clubs (id, name, created_at, slug) VALUES ($1, 'C', $2, $3)")
+        .bind(&club)
+        .bind(now)
+        .bind(&slug)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+    let gpx = sample_gpx("CC-CLUB1", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st, _, b) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        Some(&club),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    assert_eq!(b["error"], json!("forbidden"));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_concurrent_same_uuid_single_flight() {
+    let fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-conc@test.example").await;
+    let uuid = Uuid::new_v4().to_string();
+    let body = sample_gpx("CC-CONC1", &[(-33.41, -70.61, "2024-06-01T12:00:00Z")]);
+    let router = Arc::new(tokio::sync::Mutex::new(fx.router));
+    let u1 = uuid.clone();
+    let u2 = uuid;
+    let c1 = cookie.clone();
+    let c2 = cookie;
+    let b1 = body.clone();
+    let b2 = body;
+    let r_a = router.clone();
+    let r_b = router.clone();
+    let (a, b) = join(
+        async move {
+            let mut guard = r_a.lock().await;
+            post_import(&mut guard, Some(&c1), &u1, b1.as_bytes(), None).await
+        },
+        async move {
+            let mut guard = r_b.lock().await;
+            post_import(&mut guard, Some(&c2), &u2, b2.as_bytes(), None).await
+        },
+    )
+    .await;
+    let statuses = [a.0, b.0];
+    assert!(statuses.contains(&StatusCode::CREATED));
+    assert!(statuses.contains(&StatusCode::CREATED) || statuses.contains(&StatusCode::OK));
+    let fid_a = a.2["flightId"].as_str().unwrap_or("");
+    let fid_b = b.2["flightId"].as_str().unwrap_or("");
+    assert!(!fid_a.is_empty() && !fid_b.is_empty());
+    assert_eq!(fid_a, fid_b);
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM flight_gpx_imports i
+         JOIN accounts a ON a.id = i.account_id
+         WHERE a.email = $1",
+    )
+    .bind("gpx-conc@test.example")
+    .fetch_one(&fx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_rate_limited_with_retry_after() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-rl@test.example").await;
+    let gpx = sample_gpx("CC-RL01", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let mut saw_429 = false;
+    for i in 0..=GPX_IMPORT_MAX_PER_ACCOUNT {
+        let (st, hdrs, b) = post_import(
+            &mut fx.router,
+            Some(&cookie),
+            &Uuid::new_v4().to_string(),
+            gpx.as_bytes(),
+            None,
+        )
+        .await;
+        if st == StatusCode::TOO_MANY_REQUESTS {
+            assert_eq!(b["error"], json!("rate_limited"));
+            assert!(hdrs.get(header::RETRY_AFTER).is_some());
+            saw_429 = true;
+            break;
+        }
+        assert!(
+            st == StatusCode::CREATED || st == StatusCode::OK,
+            "i={i} st={st}"
+        );
+    }
+    assert!(saw_429);
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_oversize_bytes_is_413() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-big@test.example").await;
+    let oversize = vec![b'x'; crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES + 1];
+    let (st, _, _) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        &oversize,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+}

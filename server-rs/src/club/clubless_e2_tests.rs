@@ -91,6 +91,8 @@ async fn setup_e2() -> E2Harness {
         account_password_throttle: LoginThrottle::default(),
         account_password_account_throttle: LoginThrottle::default(),
         public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer: Mailer::from_env(MailOutbox::default()),
         webauthn: None,
         sse_limiter: Arc::new(SseLimiter::default()),
