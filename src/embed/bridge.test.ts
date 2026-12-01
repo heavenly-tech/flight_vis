@@ -9,6 +9,8 @@ import {
   MAX_TAIL_LEN,
   MIN_ALT_M,
   applyFlightsUpdate,
+  bridgeInboundTypeOf,
+  buildPongReply,
   createPerfEmitter,
   emitBridgeEvent,
   parseBridgeMessage,
@@ -119,6 +121,60 @@ describe("parseBridgeMessage", () => {
       { type: "eval", code: "alert(1)" },
     ]) {
       expect(parseBridgeMessage(bad)).toEqual({ ok: false, code: "bad_message" });
+    }
+  });
+
+  it("accepts valid ping and echoes optional id/ts in pong", () => {
+    const base = parseBridgeMessage({ type: "ping", protocol: 1 });
+    expect(base).toEqual({ ok: true, message: { type: "ping", protocol: 1 } });
+    expect(buildPongReply((base as { ok: true; message: { type: "ping"; protocol: 1 } }).message)).toEqual({
+      type: "pong",
+      protocol: 1,
+    });
+
+    const withEcho = parseBridgeMessage({
+      type: "ping",
+      protocol: 1,
+      id: "probe-7",
+      ts: 1_700_000_000_000,
+    });
+    expect(withEcho).toEqual({
+      ok: true,
+      message: {
+        type: "ping",
+        protocol: 1,
+        id: "probe-7",
+        ts: 1_700_000_000_000,
+      },
+    });
+    expect(
+      buildPongReply(
+        (withEcho as { ok: true; message: { type: "ping"; protocol: 1; id: string; ts: number } })
+          .message,
+      ),
+    ).toEqual({
+      type: "pong",
+      protocol: 1,
+      id: "probe-7",
+      ts: 1_700_000_000_000,
+    });
+
+    expect(parseBridgeMessage(JSON.stringify({ type: "ping", protocol: 1 }))).toEqual({
+      ok: true,
+      message: { type: "ping", protocol: 1 },
+    });
+  });
+
+  it("rejects malformed ping shapes without treating them as generic bad messages", () => {
+    for (const bad of [
+      { type: "ping" },
+      { type: "ping", protocol: 2 },
+      { type: "ping", protocol: "1" },
+      { type: "ping", protocol: 1, id: "" },
+      { type: "ping", protocol: 1, ts: Number.NaN },
+    ]) {
+      expect(parseBridgeMessage(bad)).toEqual({ ok: false, code: "bad_message" });
+      expect(bridgeInboundTypeOf(bad)).toBe("ping");
     }
   });
 
@@ -418,6 +474,7 @@ describe("outbound bridge events and perf emitter", () => {
       { type: "followChanged", on: false, reason: "gesture" },
       { type: "error", code: "bad_message" },
       { type: "perf", quality: 1 },
+      { type: "pong", protocol: BRIDGE_PROTOCOL_VERSION },
     ];
     for (const ev of events) {
       emitBridgeEvent(ev, host);

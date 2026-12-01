@@ -61,6 +61,10 @@ pub(super) async fn http_stack_with_throttle(
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
         public_live_trails_throttle,
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),

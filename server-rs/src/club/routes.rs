@@ -2318,49 +2318,13 @@ async fn club_flight_gpx(
         return (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response();
     };
     let fixes = db.fixes_for_flight(&flight_id).await;
-    let gpx = fixes_to_gpx(&flight.tail, &fixes);
+    let gpx = super::gpx_track::fixes_to_gpx(&flight.tail, &fixes);
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "application/gpx+xml")],
         gpx,
     )
         .into_response()
-}
-
-fn xml_escape_attr(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-fn fixes_to_gpx(name: &str, fixes: &[crate::live::LiveFix]) -> String {
-    let safe_name = xml_escape_attr(name);
-    let mut out = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"flight_vis\"><trk><name>{safe_name}</name><trkseg>\n"
-    );
-    for f in fixes {
-        out.push_str(&format!("<trkpt lat=\"{}\" lon=\"{}\">", f.lat, f.lon));
-        if let Some(alt) = f.alt {
-            out.push_str(&format!("<ele>{alt}</ele>"));
-        }
-        out.push_str(&format!(
-            "<time>{}</time></trkpt>\n",
-            unix_ms_to_rfc3339(f.t)
-        ));
-    }
-    out.push_str("</trkseg></trk></gpx>");
-    out
-}
-
-fn unix_ms_to_rfc3339(ms: i64) -> String {
-    let sec = ms.div_euclid(1000);
-    match time::OffsetDateTime::from_unix_timestamp(sec) {
-        Ok(dt) => dt
-            .format(&time::format_description::well_known::Rfc3339)
-            .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string()),
-        Err(_) => "1970-01-01T00:00:00Z".to_string(),
-    }
 }
 
 async fn club_flight_stream(
@@ -4848,4 +4812,5 @@ pub fn router() -> Router<AppState> {
         .merge(crate::club::superadmin_routes::routes())
         .merge(crate::club::share_routes::routes())
         .merge(crate::club::distress_routes::routes())
+        .merge(crate::club::gpx_import_routes::routes())
 }
