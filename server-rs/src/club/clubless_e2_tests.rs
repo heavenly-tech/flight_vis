@@ -93,6 +93,12 @@ async fn setup_e2() -> E2Harness {
         public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: Mailer::from_env(MailOutbox::default()),
         webauthn: None,
         sse_limiter: Arc::new(SseLimiter::default()),

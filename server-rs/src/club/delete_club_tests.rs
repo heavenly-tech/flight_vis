@@ -46,6 +46,12 @@ async fn http_stack_with_superadmins(
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),

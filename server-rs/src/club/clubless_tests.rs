@@ -83,6 +83,12 @@ async fn setup_harness() -> TestHarness {
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: mailer.clone(),
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
@@ -2500,6 +2506,12 @@ async fn m29_login_adjacent_throttles_evict_at_cap_while_public_live_trails_reje
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: Mailer::from_env(MailOutbox::default()),
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),

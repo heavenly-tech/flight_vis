@@ -186,6 +186,12 @@ async fn pending_club_rejects_pilot_register_slug() {
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
@@ -251,6 +257,12 @@ async fn suspended_club_register_returns_suspended() {
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
@@ -274,4 +286,146 @@ async fn suspended_club_register_returns_suspended() {
     let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
     let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(v["error"], "club suspended");
+}
+
+#[tokio::test]
+#[serial]
+async fn club_register_verify_email_link_api_path_signs_in() {
+    use crate::{
+        auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
+    };
+    use axum::{
+        body::Body,
+        http::{header, Request, StatusCode},
+    };
+    use std::sync::Arc;
+    use tower::Service;
+    let data_dir = tempfile::tempdir().unwrap();
+    let db = ClubDb::open_test().await.unwrap();
+    let slug = format!("reg-{}", &crate::club::auth::new_id()[..8]);
+    let now = now_ms();
+    let (club_id, club_tok) = db
+        .signup_club("Reg Club", &slug, "owner-reg@test", None, now)
+        .await
+        .unwrap();
+    db.try_consume_magic_club_verify(&club_tok, now)
+        .await
+        .unwrap();
+    let mailer = crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default());
+    let (video_queue, _) = tokio::sync::mpsc::channel(4);
+    let state = AppState {
+        dist_dir: data_dir.path().join("dist"),
+        auth: Auth::with_password("x"),
+        device_auth: DeviceAuth::empty(),
+        live: Arc::new(LiveEngine::new(data_dir.path())),
+        store: Store::new(data_dir.path()),
+        club: Some(db.clone()),
+        video_queue,
+        login_throttle: crate::LoginThrottle::default(),
+        device_register_throttle: crate::LoginThrottle::default(),
+        share_lookup_throttle: crate::LoginThrottle::default(),
+        account_password_throttle: crate::LoginThrottle::default(),
+        account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        mailer: mailer.clone(),
+        webauthn: None,
+        sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
+        superadmin_emails: Default::default(),
+    };
+    let mut router = build_router(state);
+    let email = "new-pilot-reg@test";
+    let reg = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/club/register")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(format!(
+                    r#"{{"name":"NP","email":"{email}","password":"password12","slug":"{slug}"}}"#
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reg.status(), StatusCode::CREATED);
+    let mail = mailer
+        .captured()
+        .into_iter()
+        .rev()
+        .find(|m| m.to == email)
+        .expect("verify email");
+    assert!(
+        mail.body.contains("/api/club/auth/magic?token="),
+        "club register must use API magic path"
+    );
+    assert!(
+        !mail.body.contains("/auth/web/club-magic"),
+        "verify_email must not use browser web path"
+    );
+    let token = {
+        let marker = "token=";
+        let start = mail.body.find(marker).unwrap() + marker.len();
+        mail.body[start..]
+            .chars()
+            .take_while(|c| !c.is_whitespace() && *c != '"' && *c != '<' && *c != '&')
+            .collect::<String>()
+    };
+    let get = router
+        .call(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/club/auth/magic?token={token}"))
+                .header(header::ACCEPT, "text/html")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get.status(), StatusCode::OK);
+    let post = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/club/auth/magic")
+                .header(header::ACCEPT, "text/html")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::ACCEPT, "text/html")
+                .body(Body::from(format!("token={token}")))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(post.status(), StatusCode::FOUND);
+    assert!(post
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .any(|c| c.to_str().unwrap_or("").contains(crate::club::auth::COOKIE)));
+    let pid: String = sqlx::query_scalar("SELECT id FROM pilots WHERE lower(email) = lower($1)")
+        .bind(email)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    let verified: Option<i64> =
+        sqlx::query_scalar("SELECT email_verified_at FROM pilots WHERE id = $1")
+            .bind(&pid)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(verified.is_some());
+    let _ = club_id;
 }
