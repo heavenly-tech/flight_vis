@@ -51,7 +51,7 @@ test("password mode account login reaches admin next", async ({ page }) => {
   await page.locator("#login-form input[name=email]").fill("admin@demo.test");
   await page.locator("#login-form input[name=password]").fill("password12");
   await Promise.all([
-    page.waitForURL(/\/club-admin-kiosk-layout\.html/, { timeout: 25_000 }),
+    page.waitForURL(/\/club-screen\.html\?layoutEdit=1/, { timeout: 25_000 }),
     page.locator("#submit-password").click(),
   ]);
 });

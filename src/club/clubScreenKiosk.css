@@ -1,0 +1,48 @@
+#qr-wrap {
+  pointer-events: none;
+}
+#qr-wrap.is-layout-editing {
+  cursor: move;
+  touch-action: none;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.85), 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+#qr-wrap img {
+  pointer-events: auto;
+}
+#qr-wrap.is-layout-editing img {
+  pointer-events: none;
+}
+.kiosk-qr-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #3b82f6;
+  cursor: nwse-resize;
+  touch-action: none;
+  pointer-events: auto;
+  z-index: 2;
+}
+.kiosk-edit-layout-btn {
+  display: none;
+}
+#toolbar-local.kiosk-toolbar-can-edit:hover .kiosk-edit-layout-btn,
+#toolbar-local.kiosk-toolbar-can-edit:focus-within .kiosk-edit-layout-btn {
+  display: inline-flex;
+}
+.kiosk-edit-layout-btn[aria-pressed="true"] {
+  border-color: #67e8f9;
+  color: #e0f2fe;
+}
+#btn-recenter-map[hidden] {
+  display: none;
+}
+[data-testid="kiosk-map"] {
+  touch-action: none;
+  cursor: grab;
+}
+[data-testid="kiosk-map"][data-follow-paused="true"] {
+  cursor: grabbing;
+}

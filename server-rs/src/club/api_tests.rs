@@ -644,6 +644,69 @@ async fn kiosk_layout_admin_clamps_and_display_sse_rev() {
     assert_eq!(disp_layout.get("rev").and_then(|v| v.as_i64()), Some(rev1));
 }
 
+#[tokio::test]
+#[serial]
+async fn kiosk_layout_patch_rejects_non_admin_and_invalid_body() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    fx.club.ensure_kiosk_qr_defaults(&club_id).await.unwrap();
+    sqlx::query("UPDATE pilots SET role = 'admin' WHERE id = $1")
+        .bind(&fx.pilot_a)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    fx.club
+        .ensure_membership_row(&fx.pilot_a, &club_id, "admin", "approved")
+        .await
+        .unwrap();
+    let admin_cookie = login_cookie(&mut fx.router, "a@test").await;
+
+    sqlx::query("UPDATE pilots SET role = 'pilot' WHERE id = $1")
+        .bind(&fx.pilot_b)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    fx.club
+        .ensure_membership_row(&fx.pilot_b, &club_id, "pilot", "approved")
+        .await
+        .unwrap();
+    let pilot_cookie = login_cookie(&mut fx.router, "b@test").await;
+
+    let forbidden = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, pilot_cookie)
+                .body(Body::from(
+                    r#"{"x":0.5,"y":0.5,"size":0.22,"aspect":1.7777777778}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+    let bad = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::from(
+                    r#"{"x":null,"y":0.5,"size":0.22,"aspect":1.7777777778}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(bad.status().is_client_error());
+}
+
 async fn seed_second_club(db: &ClubDb, slug: &str) -> String {
     let id = crate::club::auth::new_id();
     let now = now_ms();

@@ -21,7 +21,6 @@ const pages = [
   { name: "club-admin-pilots-es", url: "/club-admin-pilots.html", locale: "es" },
   { name: "club-admin-checkouts-es", url: "/club-admin-checkouts.html", locale: "es" },
   { name: "club-admin-map-es", url: "/club-admin-map.html", locale: "es" },
-  { name: "club-admin-kiosk-layout-es", url: "/club-admin-kiosk-layout.html", locale: "es" },
   { name: "club-screen-es", url: "/club-screen.html", locale: "es" },
   { name: "club-checkin-expired-es", url: "/club-checkin-expired.html", locale: "es" },
   { name: "app-es", url: "/app.html", locale: "es" },

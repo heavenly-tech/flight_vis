@@ -20,22 +20,6 @@ describe("admin map page without display activation token card", () => {
   });
 });
 
-describe("kiosk layout decorative QR placeholder", () => {
-  it("uses an inline decorative aria-hidden SVG and never references /api/club/screen/qr.svg", () => {
-    const html = fs.readFileSync(path.join(root, "club-admin-kiosk-layout.html"), "utf8");
-    expect(html).not.toContain("/api/club/screen/qr.svg");
-    const container = document.createElement("div");
-    container.innerHTML = html;
-    const previewQr = container.querySelector("#preview-qr");
-    expect(previewQr).not.toBeNull();
-    expect(previewQr?.querySelector("img")).toBeNull();
-    const svg = previewQr?.querySelector("svg.qr-placeholder");
-    expect(svg).not.toBeNull();
-    expect(svg?.getAttribute("aria-hidden")).toBe("true");
-    expect(previewQr?.querySelector("#resize-handle")).not.toBeNull();
-  });
-});
-
 describe("club danger zone (delete club)", () => {
   const originalFetch = globalThis.fetch;
 

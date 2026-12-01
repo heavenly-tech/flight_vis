@@ -89,7 +89,7 @@ describe("adminCommon header and navigation helpers", () => {
 
     // No "Iniciar sesión" / login?mode=club in admin nav.
     const navLinks = [...nav.querySelectorAll<HTMLAnchorElement>("a")];
-    expect(navLinks).toHaveLength(8);
+    expect(navLinks).toHaveLength(7);
     expect(navLinks.some((a) => a.getAttribute("href")?.includes("login"))).toBe(false);
     expect(nav.textContent).not.toContain("Iniciar sesión");
 
