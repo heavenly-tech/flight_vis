@@ -343,10 +343,13 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
     );
     expect(pingOk).toBe(true);
 
-    const afterPing = await page.evaluate(() => ({
-      events: (window as unknown as { __events: BridgeEvent[] }).__events.slice(countBefore),
-      channel: (window as unknown as { __channelMessages: string[] }).__channelMessages,
-    }));
+    const afterPing = await page.evaluate(
+      (startIndex) => ({
+        events: (window as unknown as { __events: BridgeEvent[] }).__events.slice(startIndex),
+        channel: (window as unknown as { __channelMessages: string[] }).__channelMessages,
+      }),
+      countBefore,
+    );
     expect(afterPing.events).toContainEqual({
       type: "pong",
       protocol: 1,
