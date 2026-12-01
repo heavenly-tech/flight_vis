@@ -246,13 +246,26 @@ async fn import_my_flight_gpx(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    let explicit_tail = headers
-        .get(HEADER_FLIGHT_TAIL)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .or_else(|| parsed.fv_aircraft_id.clone());
+    let explicit_tail = match headers.get(HEADER_FLIGHT_TAIL) {
+        Some(value) => match value.to_str() {
+            Ok(raw) => {
+                let t = raw.trim();
+                if t.is_empty() {
+                    None
+                } else {
+                    Some(t.to_string())
+                }
+            }
+            Err(_) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": "invalid_tail" })),
+                )
+                    .into_response();
+            }
+        },
+        None => parsed.fv_aircraft_id.clone(),
+    };
 
     let validated_tail = match explicit_tail.as_deref() {
         Some(raw) => match normalize_free_tail(raw) {

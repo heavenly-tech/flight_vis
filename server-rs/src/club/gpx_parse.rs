@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::io::Cursor;
 use time::OffsetDateTime;
 
-use super::gpx_track::{cap_library_title, FV_GPX_NS};
+use super::gpx_track::{cap_library_title, FV_GPX_NS, FV_GPX_NS_LEGACY};
 
 pub const GPX_IMPORT_MAX_BYTES: usize = 10 * 1024 * 1024;
 pub const GPX_IMPORT_MAX_POINTS: usize = 200_000;
@@ -45,10 +45,10 @@ pub fn gpx_body_has_dangerous_markup(body: &[u8]) -> bool {
     lower.contains("<!doctype") || lower.contains("<!entity")
 }
 
-fn fv_ns(ns: &ResolveResult<'_>) -> bool {
+pub(crate) fn fv_ns(ns: &ResolveResult<'_>) -> bool {
     matches!(
         ns,
-        ResolveResult::Bound(Namespace(b)) if *b == FV_GPX_NS.as_bytes()
+        ResolveResult::Bound(Namespace(b)) if *b == FV_GPX_NS.as_bytes() || *b == FV_GPX_NS_LEGACY.as_bytes()
     )
 }
 
@@ -114,6 +114,24 @@ impl TrkptScratch {
         self.alt_ref = None;
     }
 
+    fn apply_lat_lon(e: &quick_xml::events::BytesStart<'_>) -> (Option<f64>, Option<f64>) {
+        let mut lat = None;
+        let mut lon = None;
+        for attr in e.attributes().flatten() {
+            let key = attr.key.local_name().into_inner().to_vec();
+            if key.as_slice() == b"lat" {
+                lat = std::str::from_utf8(&attr.value)
+                    .ok()
+                    .and_then(|s| s.parse().ok());
+            } else if key.as_slice() == b"lon" {
+                lon = std::str::from_utf8(&attr.value)
+                    .ok()
+                    .and_then(|s| s.parse().ok());
+            }
+        }
+        (lat, lon)
+    }
+
     fn try_finish(&self) -> Result<Option<LiveFix>, GpxParseError> {
         if self.lat.is_none() && self.lon.is_none() && self.t_ms.is_none() {
             return Ok(None);
@@ -149,6 +167,8 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
     let mut buf = Vec::new();
     let mut depth: u32 = 0;
     let mut in_trkpt = false;
+    let mut inside_trk = false;
+    let mut inside_metadata = false;
     let mut trkpt = TrkptScratch {
         lat: None,
         lon: None,
@@ -178,24 +198,19 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                     return Err(GpxParseError::TooDeep);
                 }
                 let lname = e.local_name().as_ref().to_vec();
-                if lname.as_slice() == b"trkpt" || lname.as_slice() == b"rtept" {
+                if lname.as_slice() == b"trk" {
+                    inside_trk = true;
+                } else if lname.as_slice() == b"metadata" {
+                    inside_metadata = true;
+                } else if lname.as_slice() == b"trkpt" || lname.as_slice() == b"rtept" {
                     in_trkpt = true;
                     trkpt.clear();
-                    for attr in e.attributes().flatten() {
-                        let key = attr.key.local_name().into_inner().to_vec();
-                        if key.as_slice() == b"lat" {
-                            trkpt.lat = std::str::from_utf8(&attr.value)
-                                .ok()
-                                .and_then(|s| s.parse().ok());
-                        } else if key.as_slice() == b"lon" {
-                            trkpt.lon = std::str::from_utf8(&attr.value)
-                                .ok()
-                                .and_then(|s| s.parse().ok());
-                        }
-                    }
+                    let (lat, lon) = TrkptScratch::apply_lat_lon(&e);
+                    trkpt.lat = lat;
+                    trkpt.lon = lon;
                 } else if lname.as_slice() == b"name" {
-                    capture_trk_name = depth == 3;
-                    capture_meta_name = depth == 3;
+                    capture_trk_name = inside_trk && !in_trkpt;
+                    capture_meta_name = inside_metadata;
                     name_buf.clear();
                 } else if in_trkpt {
                     match lname.as_slice() {
@@ -211,33 +226,26 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                     pending_text = Some("aircraftId");
                 }
             }
-            Ok((_, Event::Empty(e))) => {
-                depth += 1;
-                if depth > GPX_MAX_XML_DEPTH {
-                    return Err(GpxParseError::TooDeep);
-                }
+            Ok((ns, Event::Empty(e))) => {
+                // Self-closing elements do not affect document depth.
                 let lname = e.local_name().as_ref().to_vec();
                 if lname.as_slice() == b"trkpt" || lname.as_slice() == b"rtept" {
                     trkpt.clear();
-                    for attr in e.attributes().flatten() {
-                        let key = attr.key.local_name().into_inner().to_vec();
-                        if key.as_slice() == b"lat" {
-                            trkpt.lat = std::str::from_utf8(&attr.value)
-                                .ok()
-                                .and_then(|s| s.parse().ok());
-                        } else if key.as_slice() == b"lon" {
-                            trkpt.lon = std::str::from_utf8(&attr.value)
-                                .ok()
-                                .and_then(|s| s.parse().ok());
-                        }
-                    }
+                    let (lat, lon) = TrkptScratch::apply_lat_lon(&e);
+                    trkpt.lat = lat;
+                    trkpt.lon = lon;
                     if let Some(fix) = trkpt.try_finish()? {
                         fixes.push(fix);
                         if fixes.len() > GPX_IMPORT_MAX_POINTS {
                             return Err(GpxParseError::TooManyPoints);
                         }
                     }
-                    depth = depth.saturating_sub(1);
+                } else if in_trkpt {
+                    if lname.as_slice() == b"speed" {
+                        // empty speed element — ignore
+                    } else if lname.as_slice() == b"accuracy" && fv_ns(&ns) {
+                        // empty
+                    }
                 }
             }
             Ok((_, Event::Text(t))) => {
@@ -274,7 +282,11 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
             }
             Ok((_, Event::End(e))) => {
                 let lname = e.local_name().as_ref().to_vec();
-                if lname.as_slice() == b"trkpt" || lname.as_slice() == b"rtept" {
+                if lname.as_slice() == b"trk" {
+                    inside_trk = false;
+                } else if lname.as_slice() == b"metadata" {
+                    inside_metadata = false;
+                } else if lname.as_slice() == b"trkpt" || lname.as_slice() == b"rtept" {
                     if let Some(fix) = trkpt.try_finish()? {
                         fixes.push(fix);
                     }
@@ -359,23 +371,56 @@ mod tests {
     }
 
     #[test]
-    fn reads_fv_prefix_alias_namespace() {
+    fn reads_canonical_fv_namespace_client_shape() {
         let body = r#"<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:flightvis="http://flight_vis.local/gpx/1">
-  <trk><flightvis:aircraftId>CC-ALIAS</flightvis:aircraftId><trkseg>
-    <trkpt lat="-33.4" lon="-70.6"><time>2024-06-01T12:00:00Z</time>
-      <flightvis:altRef>wgs84_ellipsoid</flightvis:altRef>
-      <ele>100</ele><flightvis:accuracy>3</flightvis:accuracy><speed>8</speed>
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="https://flight.heavenly.cl/xmlns/gpx/1">
+  <metadata><extensions><fv:aircraftId>CC-APP01</fv:aircraftId></extensions></metadata>
+  <trk><name>Track 1</name><trkseg>
+    <trkpt lat="-33.4" lon="-70.6">
+      <ele>100</ele>
+      <time>2024-06-01T12:00:00.000Z</time>
+      <extensions>
+        <fv:speed>15.2</fv:speed>
+        <fv:course>180</fv:course>
+        <fv:altRef>wgs84_ellipsoid</fv:altRef>
+      </extensions>
     </trkpt>
   </trkseg></trk>
 </gpx>"#;
         let parsed = parse_gpx_document(body.as_bytes()).unwrap();
-        assert_eq!(parsed.fv_aircraft_id.as_deref(), Some("CC-ALIAS"));
-        assert_eq!(
-            parsed.fixes[0].alt_ref.as_deref(),
-            Some(ALT_REF_WGS84_ELLIPSOID)
+        assert_eq!(parsed.fv_aircraft_id.as_deref(), Some("CC-APP01"));
+        assert_eq!(parsed.fixes[0].speed, Some(15.2));
+        assert_eq!(parsed.fixes[0].course, Some(180.0));
+    }
+
+    #[test]
+    fn captures_track_name_with_bounds_before_trk() {
+        let body = r#"<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><bounds minlat="0" maxlat="1" minlon="0" maxlon="1"/></metadata>
+  <trk><name>My Flight Title</name><trkseg>
+    <trkpt lat="-33.0" lon="-70.0"><time>2024-06-01T12:00:00Z</time></trkpt>
+  </trkseg></trk>
+</gpx>"#;
+        let parsed = parse_gpx_document(body.as_bytes()).unwrap();
+        assert_eq!(parsed.track_name.as_deref(), Some("My Flight Title"));
+    }
+
+    #[test]
+    fn many_self_closing_fv_fix_elements_do_not_exceed_depth() {
+        let pts: String = (0..70)
+            .map(|i| {
+                format!(
+                    r#"<trkpt lat="-33.{i}" lon="-70.{i}"><time>2024-06-01T12:{i:02}:00Z</time><fv:fix/></trkpt>"#,
+                    i = i % 60
+                )
+            })
+            .collect();
+        let body = format!(
+            r#"<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="{FV_GPX_NS}">
+  <trk><name>deep</name><trkseg>{pts}</trkseg></trk></gpx>"#
         );
-        assert_eq!(parsed.fixes[0].speed, Some(8.0));
+        let parsed = parse_gpx_document(body.as_bytes()).unwrap();
+        assert_eq!(parsed.fixes.len(), 70);
     }
 
     #[test]

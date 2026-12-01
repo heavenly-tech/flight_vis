@@ -523,6 +523,135 @@ async fn gpx_import_arbitrary_track_names_succeed() {
 
 #[tokio::test]
 #[serial]
+async fn gpx_import_canonical_client_aircraft_id_sets_tail() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-canonical@test.example").await;
+    let body = r#"<?xml version="1.0"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="https://flight.heavenly.cl/xmlns/gpx/1">
+  <metadata><extensions><fv:aircraftId>cc-app99</fv:aircraftId></extensions></metadata>
+  <trk><name>client track</name><trkseg>
+    <trkpt lat="-33.4" lon="-70.6"><time>2024-06-01T12:00:00Z</time></trkpt>
+  </trkseg></trk>
+</gpx>"#;
+    let (st, _, b) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        body.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let fid = b["flightId"].as_str().unwrap();
+    let tail: String = sqlx::query_scalar("SELECT tail_text FROM flights WHERE id = $1")
+        .bind(fid)
+        .fetch_one(&fx.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(tail, "CC-APP99");
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_bounds_before_trk_preserves_library_title() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-bounds@test.example").await;
+    let title = "Track 20260918-115715";
+    let gpx = format!(
+        r#"<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="https://flight.heavenly.cl/xmlns/gpx/1">
+  <metadata><bounds minlat="-34" maxlat="-33" minlon="-71" maxlon="-70"/></metadata>
+  <trk><name>{title}</name><trkseg>
+    <trkpt lat="-33.4" lon="-70.6"><time>2024-06-01T12:00:00Z</time><fv:fix/></trkpt>
+  </trkseg></trk></gpx>"#
+    );
+    let (st, _, b) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    let fid = b["flightId"].as_str().unwrap();
+    let stored: String =
+        sqlx::query_scalar("SELECT COALESCE(library_title, '') FROM flights WHERE id = $1")
+            .bind(fid)
+            .fetch_one(&fx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, title);
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_many_fv_fix_self_closing_points_succeed() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-manyfix@test.example").await;
+    let pts: String = (0..70)
+        .map(|i| {
+            format!(
+                r#"<trkpt lat="-33.{lat}" lon="-70.{lon}"><time>2024-06-01T12:{min:02}:{sec:02}Z</time><fv:fix/></trkpt>"#,
+                lat = i % 10,
+                lon = i % 10,
+                min = (i / 60) % 60,
+                sec = i % 60,
+            )
+        })
+        .collect();
+    let gpx = format!(
+        r#"<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="https://flight.heavenly.cl/xmlns/gpx/1">
+  <trk><name>many</name><trkseg>{pts}</trkseg></trk></gpx>"#
+    );
+    let (st, _, b) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM fixes WHERE flight_id = $1")
+            .bind(b["flightId"].as_str().unwrap())
+            .fetch_one(&fx.db.pool)
+            .await
+            .unwrap(),
+        70
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_non_ascii_x_flight_tail_is_invalid_tail() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-badhdr@test.example").await;
+    let gpx = sample_gpx("x", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/me/flights/import")
+        .header(header::CONTENT_TYPE, "application/gpx+xml")
+        .header(header::COOKIE, &cookie)
+        .header("sec-fetch-site", "same-origin")
+        .header("X-Flight-Uuid", Uuid::new_v4().to_string())
+        .header(
+            "X-Flight-Tail",
+            header::HeaderValue::from_bytes(b"CC-\xFF\xFE").unwrap(),
+        )
+        .body(Body::from(gpx.clone().into_bytes()))
+        .unwrap();
+    req.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+    let res = fx.router.call(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["error"], json!("invalid_tail"));
+}
+
+#[tokio::test]
+#[serial]
 async fn gpx_import_fv_aircraft_id_sets_tail_and_invalid_header_rejected() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-fvtail@test.example").await;
