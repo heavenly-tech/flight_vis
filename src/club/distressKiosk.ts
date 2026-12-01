@@ -56,6 +56,24 @@ function formatAgeMs(ageMs: number): string {
   return `hace ${min} min`;
 }
 
+function setText(el: HTMLElement, text: string): void {
+  el.textContent = text;
+}
+
+function buildSoundButton(onEnableSound: () => void): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "distress-sound-btn";
+  setText(btn, "Activar sonido");
+  btn.addEventListener("click", () => {
+    enableDistressSound();
+    onEnableSound();
+    playDistressBeep();
+    btn.remove();
+  });
+  return btn;
+}
+
 export type DistressKioskUi = {
   mount: (parent: HTMLElement) => void;
   update: (alerts: DistressAlertFeed[]) => void;
@@ -105,26 +123,37 @@ export function createDistressKioskUi(onEnableSound: () => void): DistressKioskU
         lastStatuses.set(a.alertId, a.status);
       }
 
+      while (el.firstChild) el.removeChild(el.firstChild);
+
       if (active.length > 0) {
         el.classList.remove("is-calm");
-        const lines = active.map((a) => {
-          const reg = a.aircraftRegistration?.trim() || "aeronave";
+
+        const title = document.createElement("strong");
+        setText(title, "Alerta de auxilio");
+        el.appendChild(title);
+
+        const lines = document.createElement("div");
+        for (const a of active) {
+          const reg = (a.aircraftRegistration?.trim() || "aeronave");
           const age = formatAgeMs(now - a.lastTMs);
-          return `${reg} · última posición ${age}`;
-        });
+          const line = document.createElement("div");
+          setText(line, `${reg} · última posición ${age}`);
+          lines.appendChild(line);
+        }
+        el.appendChild(lines);
+
         const disclaimer = active[0]?.backupDisclaimer ?? "";
-        const soundBtn =
-          distressSoundEnabled()
-            ? ""
-            : `<button type="button" class="distress-sound-btn" data-distress-sound>Activar sonido</button>`;
-        el.innerHTML = `<strong>Alerta de auxilio</strong><div>${lines.join("<br>")}</div><p class="distress-disclaimer">${disclaimer}</p>${soundBtn}`;
-        const btn = el.querySelector<HTMLButtonElement>("[data-distress-sound]");
-        btn?.addEventListener("click", () => {
-          enableDistressSound();
-          onEnableSound();
-          playDistressBeep();
-          btn.remove();
-        });
+        if (disclaimer) {
+          const p = document.createElement("p");
+          p.className = "distress-disclaimer";
+          setText(p, disclaimer);
+          el.appendChild(p);
+        }
+
+        if (!distressSoundEnabled()) {
+          el.appendChild(buildSoundButton(onEnableSound));
+        }
+
         el.hidden = false;
         window.clearTimeout(clearTimer);
         return;
@@ -135,7 +164,9 @@ export function createDistressKioskUi(onEnableSound: () => void): DistressKioskU
         const msg =
           t.status === "resolved" ? "Alerta resuelta" : "Alerta cancelada";
         el.classList.add("is-calm");
-        el.innerHTML = `<strong>${msg}</strong>`;
+        const title = document.createElement("strong");
+        setText(title, msg);
+        el.appendChild(title);
         el.hidden = false;
         window.clearTimeout(clearTimer);
         clearTimer = window.setTimeout(() => {

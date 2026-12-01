@@ -1,4 +1,11 @@
 /* Service worker: distress Web Push for club ops. Same-origin only. */
+function safeRelativePath(raw) {
+  if (typeof raw !== "string") return "/";
+  const t = raw.trim();
+  if (!t.startsWith("/") || t.startsWith("//")) return "/";
+  return t;
+}
+
 self.addEventListener("push", (event) => {
   let data = { title: "Alerta de auxilio", body: "", tag: "distress", url: "/club-admin-map.html" };
   try {
@@ -14,7 +21,7 @@ self.addEventListener("push", (event) => {
   const tag = typeof data.tag === "string" ? data.tag : "distress";
   const title = typeof data.title === "string" ? data.title : "Alerta de auxilio";
   const body = typeof data.body === "string" ? data.body : "";
-  const url = typeof data.url === "string" ? data.url : "/club-admin-map.html";
+  const url = safeRelativePath(data.url);
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
@@ -28,7 +35,8 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "/club-admin-map.html";
+  const raw = event.notification.data && event.notification.data.url;
+  const url = safeRelativePath(raw || "/club-admin-map.html");
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const client of list) {

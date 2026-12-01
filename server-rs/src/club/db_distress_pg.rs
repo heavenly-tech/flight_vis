@@ -1,6 +1,13 @@
 use super::auth::new_id;
 use super::db::{now_ms, ClubDb, DbError};
 
+#[derive(Debug, Clone)]
+pub struct DistressStatusChange {
+    pub id: String,
+    pub status: String,
+    pub transitioned: bool,
+}
+
 #[derive(Debug)]
 #[allow(dead_code)]
 pub enum DistressStoreError {
@@ -351,18 +358,19 @@ impl ClubDb {
         &self,
         account_id: &str,
         alert_uuid: &str,
-    ) -> Result<(String, String), DistressStoreError> {
+    ) -> Result<DistressStatusChange, DistressStoreError> {
         let Some(row) = self
             .distress_by_uuid_for_account(account_id, alert_uuid)
             .await
         else {
             return Err(DistressStoreError::NotFound);
         };
-        if row.status == "cancelled" {
-            return Ok((row.id, row.status));
-        }
-        if row.status == "resolved" {
-            return Ok((row.id, row.status));
+        if row.status == "cancelled" || row.status == "resolved" {
+            return Ok(DistressStatusChange {
+                id: row.id,
+                status: row.status,
+                transitioned: false,
+            });
         }
         let now = now_ms();
         sqlx::query(
@@ -382,7 +390,11 @@ impl ClubDb {
         .execute(&self.pool)
         .await
         .map_err(DistressStoreError::Db)?;
-        Ok((row.id, "cancelled".to_string()))
+        Ok(DistressStatusChange {
+            id: row.id,
+            status: "cancelled".to_string(),
+            transitioned: true,
+        })
     }
 
     pub async fn distress_acknowledge(
@@ -419,12 +431,16 @@ impl ClubDb {
         alert_id: &str,
         pilot_id: &str,
         note: Option<&str>,
-    ) -> Result<String, DistressStoreError> {
+    ) -> Result<DistressStatusChange, DistressStoreError> {
         let Some(row) = self.distress_alert_by_id(alert_id).await else {
             return Err(DistressStoreError::NotFound);
         };
         if row.status == "resolved" {
-            return Ok(row.status);
+            return Ok(DistressStatusChange {
+                id: row.id,
+                status: row.status,
+                transitioned: false,
+            });
         }
         if row.status == "cancelled" {
             return Err(DistressStoreError::Terminal);
@@ -449,7 +465,11 @@ impl ClubDb {
         .execute(&self.pool)
         .await
         .map_err(DistressStoreError::Db)?;
-        Ok("resolved".to_string())
+        Ok(DistressStatusChange {
+            id: alert_id.to_string(),
+            status: "resolved".to_string(),
+            transitioned: true,
+        })
     }
 }
 

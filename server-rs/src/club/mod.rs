@@ -30,6 +30,7 @@ mod dem;
 mod device_tokens_import;
 mod distress_feed;
 mod distress_routes;
+mod distress_text;
 mod emergency_numbers;
 mod geo;
 mod kiosk_qr;

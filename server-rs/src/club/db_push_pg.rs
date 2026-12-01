@@ -1,6 +1,9 @@
 use super::auth::new_id;
 use super::db::{now_ms, ClubDb, DbError};
-use super::web_push::{PushSendError, WebPushService, MAX_PUSH_SUBSCRIPTIONS_PER_USER};
+use super::web_push::{
+    endpoint_log_host, validate_subscription_keys, PushSendError, WebPushService,
+    MAX_PUSH_SUBSCRIPTIONS_PER_USER,
+};
 
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
@@ -9,6 +12,15 @@ pub struct PushSubscriptionRow {
     pub endpoint: String,
     pub p256dh: String,
     pub auth: String,
+}
+
+#[derive(Debug)]
+pub enum PushInsertError {
+    Limit,
+    InvalidKeys,
+    EndpointOwned,
+    #[allow(dead_code)]
+    Db(DbError),
 }
 
 impl ClubDb {
@@ -30,21 +42,23 @@ impl ClubDb {
         endpoint: &str,
         p256dh: &str,
         auth: &str,
-    ) -> Result<String, DbError> {
+    ) -> Result<String, PushInsertError> {
+        validate_subscription_keys(p256dh, auth).map_err(|()| PushInsertError::InvalidKeys)?;
         let count = self.push_subscription_count(account_id, club_id).await;
         if count as usize >= MAX_PUSH_SUBSCRIPTIONS_PER_USER {
-            return Err(sqlx::Error::RowNotFound);
+            return Err(PushInsertError::Limit);
         }
         let id = new_id();
         let now = now_ms();
-        sqlx::query(
+        let inserted = sqlx::query_scalar::<_, String>(
             "INSERT INTO web_push_subscriptions (id, account_id, club_id, endpoint, p256dh, auth, created_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (endpoint) DO UPDATE SET
-               account_id = excluded.account_id,
-               club_id = excluded.club_id,
-               p256dh = excluded.p256dh,
-               auth = excluded.auth",
+               p256dh = EXCLUDED.p256dh,
+               auth = EXCLUDED.auth,
+               club_id = EXCLUDED.club_id
+             WHERE web_push_subscriptions.account_id = EXCLUDED.account_id
+             RETURNING id",
         )
         .bind(&id)
         .bind(account_id)
@@ -53,9 +67,24 @@ impl ClubDb {
         .bind(p256dh)
         .bind(auth)
         .bind(now)
-        .execute(&self.pool)
-        .await?;
-        Ok(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(PushInsertError::Db)?;
+
+        if let Some(row_id) = inserted {
+            return Ok(row_id);
+        }
+        let owner: Option<String> =
+            sqlx::query_scalar("SELECT account_id FROM web_push_subscriptions WHERE endpoint = $1")
+                .bind(endpoint)
+                .fetch_optional(&self.pool)
+                .await
+                .ok()
+                .flatten();
+        if owner.as_deref() == Some(account_id) {
+            return Ok(id);
+        }
+        Err(PushInsertError::EndpointOwned)
     }
 
     pub async fn delete_push_subscription(
@@ -145,6 +174,7 @@ pub async fn fanout_account_test_push(
     };
     let mut sent = 0u32;
     for sub in subs {
+        let host = endpoint_log_host(&sub.endpoint);
         match push
             .send_json(&sub.endpoint, &sub.p256dh, &sub.auth, &payload, &options)
             .await
@@ -153,7 +183,7 @@ pub async fn fanout_account_test_push(
             Err(PushSendError::Gone) => {
                 let _ = db.delete_push_subscription_by_endpoint(&sub.endpoint).await;
             }
-            Err(e) => eprintln!("warn: test push failed: {e:?}"),
+            Err(e) => eprintln!("warn: test push failed (host {host}): {e:?}"),
         }
     }
     sent

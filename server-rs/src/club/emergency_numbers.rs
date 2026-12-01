@@ -14,13 +14,16 @@ pub const MAX_EMERGENCY_NUMBERS: usize = 5;
 pub const MAX_EMERGENCY_LABEL_LEN: usize = 64;
 
 fn valid_number(s: &str) -> bool {
-    let t = s.trim();
-    !t.is_empty() && t.len() <= 24 && t.bytes().all(|b| b.is_ascii_digit() || b == b'+')
+    super::distress_text::sanitize_emergency_number_digits(s)
+        .map(|v| v.len() <= 24)
+        .unwrap_or(false)
 }
 
 fn valid_label(s: &str) -> bool {
-    let t = s.trim();
-    !t.is_empty() && t.len() <= MAX_EMERGENCY_LABEL_LEN
+    let Some(t) = super::distress_text::sanitize_emergency_label(s) else {
+        return false;
+    };
+    t.chars().count() <= MAX_EMERGENCY_LABEL_LEN
 }
 
 /// Parse and validate a JSON array of `{number, label}`; `None` / empty uses defaults.
@@ -50,10 +53,9 @@ pub fn parse_emergency_numbers_json(raw: &serde_json::Value) -> Result<Vec<Emerg
         if !valid_number(number) || !valid_label(label) {
             return Err(());
         }
-        out.push(EmergencyNumber {
-            number: number.trim().to_string(),
-            label: label.trim().to_string(),
-        });
+        let number = super::distress_text::sanitize_emergency_number_digits(number).ok_or(())?;
+        let label = super::distress_text::sanitize_emergency_label(label).ok_or(())?;
+        out.push(EmergencyNumber { number, label });
     }
     if out.is_empty() {
         return Ok(default_emergency_numbers());
@@ -125,6 +127,12 @@ mod tests {
     #[test]
     fn rejects_invalid_number_chars() {
         let raw = json!([{"number": "12a", "label": "x"}]);
+        assert!(parse_emergency_numbers_json(&raw).is_err());
+    }
+
+    #[test]
+    fn rejects_label_with_crlf() {
+        let raw = json!([{"number": "133", "label": "Carabineros\n"}]);
         assert!(parse_emergency_numbers_json(&raw).is_err());
     }
 

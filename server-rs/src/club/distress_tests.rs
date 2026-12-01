@@ -42,6 +42,12 @@ async fn setup() -> (axum::Router, ClubDb, crate::club::mail::Mailer) {
         public_live_trails_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: mailer.clone(),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
@@ -237,4 +243,192 @@ async fn kiosk_cannot_acknowledge_distress() {
     )
     .await;
     assert!(st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND);
+}
+
+async fn pilot_session_cookie(router: &mut axum::Router, email: &str) -> String {
+    let res = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/club/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(format!(
+                    r#"{{"email":"{email}","password":"password12"}}"#
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    res.headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from)
+        .expect("set-cookie")
+}
+
+#[tokio::test]
+#[serial]
+async fn raise_rejects_without_club_ops_recipients() {
+    let (mut router, db, _) = setup().await;
+    let club_id = db.default_club_id().await.unwrap();
+    db.set_club_ops_contact_emails(&club_id, &[]).await.unwrap();
+
+    let pilot = db
+        .register(&club_id, "Pilot", "pilot-raise-ops@test", "", "password12")
+        .await
+        .unwrap();
+    db.mark_email_verified(&pilot, now_ms()).await.unwrap();
+    db.approve_pilot(&pilot).await.unwrap();
+    db.ensure_membership_row(&pilot, &club_id, "pilot", "approved")
+        .await
+        .unwrap();
+
+    let cookie = pilot_session_cookie(&mut router, "pilot-raise-ops@test").await;
+    let uuid = uuid::Uuid::new_v4().hyphenated().to_string();
+    let now = now_ms();
+    let body = json!({
+        "action": "raise",
+        "alertUuid": uuid,
+        "clubId": club_id,
+        "fix": { "t": now, "lat": -33.45, "lon": -70.66, "altM": 1200 },
+        "track": [],
+    });
+    let (st, resp) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &body.to_string(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        resp.get("error").and_then(|v| v.as_str()),
+        Some("raise_no_recipients")
+    );
+
+    db.set_club_ops_contact_emails(&club_id, &["ops@raise.test".to_string()])
+        .await
+        .unwrap();
+    let (st2, resp2) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &body.to_string(),
+    )
+    .await;
+    assert!(
+        st2.is_success() || st2 == StatusCode::CREATED,
+        "raise with ops contacts should succeed: {st2} {:?}",
+        resp2
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn raise_rejects_without_club_id_cancel_still_works() {
+    let (mut router, db, _) = setup().await;
+    let club_id = db.default_club_id().await.unwrap();
+    db.set_club_ops_contact_emails(&club_id, &["ops@cancel.test".to_string()])
+        .await
+        .unwrap();
+
+    let pilot = db
+        .register(
+            &club_id,
+            "Pilot2",
+            "pilot-cancel-ops@test",
+            "",
+            "password12",
+        )
+        .await
+        .unwrap();
+    db.mark_email_verified(&pilot, now_ms()).await.unwrap();
+    db.approve_pilot(&pilot).await.unwrap();
+    db.ensure_membership_row(&pilot, &club_id, "pilot", "approved")
+        .await
+        .unwrap();
+
+    let cookie = pilot_session_cookie(&mut router, "pilot-cancel-ops@test").await;
+    let uuid = uuid::Uuid::new_v4().hyphenated().to_string();
+    let now = now_ms();
+
+    let no_club = json!({
+        "action": "raise",
+        "alertUuid": uuid::Uuid::new_v4().hyphenated().to_string(),
+        "fix": { "t": now, "lat": -33.45, "lon": -70.66 },
+        "track": [],
+    });
+    let (st, resp) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &no_club.to_string(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        resp.get("error").and_then(|v| v.as_str()),
+        Some("raise_no_club")
+    );
+
+    let raise_ok = json!({
+        "action": "raise",
+        "alertUuid": uuid,
+        "clubId": club_id,
+        "fix": { "t": now, "lat": -33.45, "lon": -70.66 },
+        "track": [],
+    });
+    let (st_raise, _) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &raise_ok.to_string(),
+    )
+    .await;
+    assert!(st_raise.is_success() || st_raise == StatusCode::CREATED);
+
+    db.set_club_ops_contact_emails(&club_id, &[]).await.unwrap();
+
+    let update = json!({
+        "action": "update",
+        "alertUuid": uuid,
+        "fix": { "t": now + 1, "lat": -33.46, "lon": -70.67 },
+        "track": [[now, -33.45, -70.66, null]],
+    });
+    let (st_update, resp_update) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &update.to_string(),
+    )
+    .await;
+    assert!(
+        st_update.is_success(),
+        "update: {st_update} {resp_update:?}"
+    );
+
+    let cancel = json!({
+        "action": "cancel",
+        "alertUuid": uuid,
+        "fix": { "t": now + 2, "lat": -33.45, "lon": -70.66 },
+        "track": [],
+    });
+    let (st_cancel, resp_cancel) = call(
+        &mut router,
+        "POST",
+        "/api/me/distress",
+        Some(&cookie),
+        &cancel.to_string(),
+    )
+    .await;
+    assert_eq!(st_cancel, StatusCode::OK);
+    assert_eq!(
+        resp_cancel.get("status").and_then(|v| v.as_str()),
+        Some("cancelled")
+    );
 }

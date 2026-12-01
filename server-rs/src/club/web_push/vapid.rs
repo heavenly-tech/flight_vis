@@ -67,7 +67,13 @@ pub fn vapid_expiration_secs(now: SystemTime) -> Result<u64, VapidError> {
 pub fn push_audience_from_endpoint(endpoint: &str) -> Option<String> {
     let url = url::Url::parse(endpoint.trim()).ok()?;
     let host = url.host_str()?;
-    Some(format!("{}://{}", url.scheme(), host))
+    let default_port = if url.scheme() == "https" { 443 } else { 80 };
+    let port = url.port().unwrap_or(default_port);
+    if port == default_port {
+        Some(format!("{}://{}", url.scheme(), host))
+    } else {
+        Some(format!("{}://{}:{}", url.scheme(), host, port))
+    }
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -124,6 +130,15 @@ fn base64_decode_url(s: &str) -> Result<Vec<u8>, VapidError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn push_audience_includes_non_default_port() {
+        let aud = push_audience_from_endpoint(
+            "https://updates.push.services.mozilla.com:8443/wpush/v2/x",
+        )
+        .expect("aud");
+        assert_eq!(aud, "https://updates.push.services.mozilla.com:8443");
+    }
 
     #[test]
     fn vapid_jwt_verifies_with_public_key() {

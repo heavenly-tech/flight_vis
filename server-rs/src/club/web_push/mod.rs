@@ -25,6 +25,7 @@ use vapid::{
 };
 
 pub const MAX_PUSH_SUBSCRIPTIONS_PER_USER: usize = 10;
+pub const MAX_PUSH_SUBSCRIBE_BODY: usize = 4096;
 const PUSH_HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const FANOUT_CONCURRENCY: usize = 8;
 const DEFAULT_TTL: u32 = 86400;
@@ -37,6 +38,19 @@ pub(crate) fn b64url_decode(s: &str) -> Result<Vec<u8>, ()> {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(s.trim().as_bytes())
         .map_err(|_| ())
+}
+
+/// Validate Web Push subscription `p256dh` (65-byte uncompressed point) and `auth` (16 bytes).
+pub fn validate_subscription_keys(p256dh_b64: &str, auth_b64: &str) -> Result<(), ()> {
+    let p256dh = b64url_decode(p256dh_b64)?;
+    if p256dh.len() != 65 || p256dh[0] != 0x04 {
+        return Err(());
+    }
+    let auth = b64url_decode(auth_b64)?;
+    if auth.len() != 16 {
+        return Err(());
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -65,21 +79,28 @@ impl WebPushConfig {
 }
 
 fn read_vapid_private_key() -> Option<String> {
-    if let Ok(path) = std::env::var("FLIGHT_VAPID_PRIVATE_KEY_FILE") {
-        let path = path.trim();
-        if !path.is_empty() {
-            if let Ok(raw) = std::fs::read_to_string(path) {
-                let t = raw.trim();
-                if !t.is_empty() {
-                    return Some(t.to_string());
-                }
-            }
+    let path = std::env::var("FLIGHT_VAPID_PRIVATE_KEY_FILE")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())?;
+    let meta = std::fs::metadata(&path).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            eprintln!(
+                "warn: Web Push disabled: VAPID private key file {path} is group/world accessible"
+            );
+            return None;
         }
     }
-    std::env::var("FLIGHT_VAPID_PRIVATE_KEY")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| s.trim().to_string())
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let t = raw.trim();
+    if t.is_empty() {
+        eprintln!("warn: Web Push disabled: VAPID private key file {path} is empty");
+        return None;
+    }
+    Some(t.to_string())
 }
 
 #[derive(Clone, Debug, Default)]
@@ -146,26 +167,14 @@ impl WebPushService {
         if url.scheme() != "https" {
             return false;
         }
-        let host = match url.host_str() {
-            Some(h) => h.to_ascii_lowercase(),
-            None => return false,
+        let Some(host) = url.host_str() else {
+            return false;
         };
-        if is_blocked_push_host(&host) {
+        if host_is_ip_literal(host) {
             return false;
         }
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            return !is_private_ip(ip);
-        }
-        const ALLOWED: &[&str] = &[
-            "fcm.googleapis.com",
-            "notify.windows.com",
-            "push.apple.com",
-            "updates.push.services.mozilla.com",
-            "web.push.apple.com",
-        ];
-        ALLOWED
-            .iter()
-            .any(|s| host == *s || host.ends_with(&format!(".{s}")))
+        let host = host.to_ascii_lowercase();
+        push_hostname_allowed(&host)
     }
 
     pub async fn send_json(
@@ -236,6 +245,13 @@ impl WebPushService {
     }
 }
 
+pub fn endpoint_log_host(endpoint: &str) -> String {
+    Url::parse(endpoint.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| "unknown".into())
+}
+
 pub async fn fanout_club_push(
     db: &super::ClubDb,
     push: Option<&WebPushService>,
@@ -258,21 +274,22 @@ pub async fn fanout_club_push(
         let options = options.clone();
         let payload = payload.clone();
         let ep_for_delete = endpoint.clone();
+        let host = endpoint_log_host(&endpoint);
         tasks.push(async move {
             let _permit = permit;
             let result = svc
                 .send_json(&endpoint, &p256dh, &auth, &payload, &options)
                 .await;
-            (ep_for_delete, result)
+            (ep_for_delete, host, result)
         });
     }
-    for (endpoint, result) in join_all(tasks).await {
+    for (endpoint, host, result) in join_all(tasks).await {
         match result {
             Ok(()) => {}
             Err(PushSendError::Gone) => {
                 let _ = db.delete_push_subscription_by_endpoint(&endpoint).await;
             }
-            Err(e) => eprintln!("warn: web push failed ({endpoint}): {e:?}"),
+            Err(e) => eprintln!("warn: web push failed (host {host}): {e:?}"),
         }
     }
 }
@@ -286,17 +303,93 @@ pub enum PushSendError {
     Transport(String),
 }
 
-fn is_private_ip(ip: IpAddr) -> bool {
+fn host_is_ip_literal(host: &str) -> bool {
+    if host.starts_with('[') && host.ends_with(']') {
+        return host[1..host.len() - 1].parse::<IpAddr>().is_ok();
+    }
+    host.parse::<IpAddr>().is_ok()
+}
+
+fn push_hostname_allowed(host: &str) -> bool {
+    if is_blocked_push_host(host) {
+        return false;
+    }
+    if host == "fcm.googleapis.com" {
+        return true;
+    }
+    if host == "notify.windows.com" || host.ends_with(".notify.windows.com") {
+        return true;
+    }
+    if host == "updates.push.services.mozilla.com" || host.ends_with(".push.services.mozilla.com") {
+        return true;
+    }
+    if host == "web.push.apple.com" {
+        return true;
+    }
+    if host == "push.apple.com" || host.ends_with(".push.apple.com") {
+        return true;
+    }
+    false
+}
+
+/// Defence in depth if an IP is ever parsed (not used for hostname allowlist).
+#[allow(dead_code)]
+pub(crate) fn is_private_or_non_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let o = v4.octets();
-            o[0] == 10
-                || (o[0] == 172 && (16..=31).contains(&o[1]))
-                || (o[0] == 192 && o[1] == 168)
-                || o[0] == 127
-                || o[0] == 0
+            if o[0] == 0 {
+                return true;
+            }
+            if o[0] == 127 {
+                return true;
+            }
+            if o[0] == 10 {
+                return true;
+            }
+            if o[0] == 172 && (16..=31).contains(&o[1]) {
+                return true;
+            }
+            if o[0] == 192 && o[1] == 168 {
+                return true;
+            }
+            if o[0] == 169 && o[1] == 254 {
+                return true;
+            }
+            if o[0] == 100 && (64..=128).contains(&o[1]) {
+                return true;
+            }
+            false
         }
-        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
+        IpAddr::V6(v6) => {
+            if v6.is_unspecified() || v6.is_loopback() {
+                return true;
+            }
+            let o = v6.octets();
+            if (o[0] & 0xfe) == 0xfc {
+                return true;
+            }
+            if o[0] == 0xfe && (o[1] & 0xc0) == 0x80 {
+                return true;
+            }
+            if o[0] == 0
+                && o[1] == 0
+                && o[2] == 0
+                && o[3] == 0
+                && o[4] == 0
+                && o[5] == 0
+                && o[6] == 0
+                && o[7] == 0
+                && o[8] == 0
+                && o[9] == 0
+                && o[10] == 0xff
+                && o[11] == 0xff
+            {
+                let v4 = u32::from_be_bytes([o[12], o[13], o[14], o[15]]);
+                return is_private_or_non_public_ip(IpAddr::from(std::net::Ipv4Addr::from(v4)));
+            }
+            false
+        }
     }
 }
 
@@ -310,10 +403,13 @@ fn is_blocked_push_host(host: &str) -> bool {
 mod tests {
     use super::*;
     use crate::club::web_push::vapid::verifying_key_from_vapid_public;
+    use std::net::Ipv4Addr;
 
     #[test]
-    fn rejects_private_endpoints() {
+    fn rejects_ip_literal_endpoints() {
         assert!(!WebPushService::endpoint_allowed("https://127.0.0.1/push"));
+        assert!(!WebPushService::endpoint_allowed("https://8.8.8.8/push"));
+        assert!(!WebPushService::endpoint_allowed("https://[::1]/push"));
     }
 
     #[test]
@@ -321,22 +417,55 @@ mod tests {
         assert!(WebPushService::endpoint_allowed(
             "https://updates.push.services.mozilla.com/wpush/v2/gAAAA"
         ));
+        assert!(WebPushService::endpoint_allowed(
+            "https://foo.push.services.mozilla.com/wpush/v2/gAAAA"
+        ));
+    }
+
+    #[test]
+    fn rejects_ssrf_style_hostnames() {
+        assert!(!WebPushService::endpoint_allowed(
+            "https://evil.example.com/push"
+        ));
+        assert!(!WebPushService::endpoint_allowed(
+            "https://127.0.0.1.nip.io/push"
+        ));
+    }
+
+    #[test]
+    fn private_ip_ranges_for_defence_in_depth() {
+        assert!(is_private_or_non_public_ip(IpAddr::V4(Ipv4Addr::new(
+            10, 1, 2, 3
+        ))));
+        assert!(is_private_or_non_public_ip(IpAddr::V4(Ipv4Addr::new(
+            127, 0, 0, 1
+        ))));
+        assert!(is_private_or_non_public_ip(IpAddr::V4(Ipv4Addr::new(
+            0, 0, 0, 1
+        ))));
+        assert!(is_private_or_non_public_ip(IpAddr::V4(Ipv4Addr::new(
+            169, 254, 1, 1
+        ))));
+        assert!(is_private_or_non_public_ip(IpAddr::V4(Ipv4Addr::new(
+            100, 64, 1, 1
+        ))));
+        assert!(is_private_or_non_public_ip("::1".parse().unwrap()));
+        assert!(is_private_or_non_public_ip("fc00::1".parse().unwrap()));
+        assert!(is_private_or_non_public_ip("fe80::1".parse().unwrap()));
+        assert!(is_private_or_non_public_ip(
+            "::ffff:127.0.0.1".parse().unwrap()
+        ));
     }
 
     #[test]
     fn vapid_missing_means_disabled() {
         let saved_pub = std::env::var("FLIGHT_VAPID_PUBLIC_KEY").ok();
         std::env::remove_var("FLIGHT_VAPID_PUBLIC_KEY");
-        std::env::remove_var("FLIGHT_VAPID_PRIVATE_KEY");
+        std::env::remove_var("FLIGHT_VAPID_PRIVATE_KEY_FILE");
         assert!(WebPushService::from_env().is_none());
         if let Some(v) = saved_pub {
             std::env::set_var("FLIGHT_VAPID_PUBLIC_KEY", v);
         }
-    }
-
-    #[test]
-    fn status_gone_maps_subscription_expired() {
-        assert_eq!(PushSendError::Gone, PushSendError::Gone);
     }
 
     #[test]
@@ -360,5 +489,13 @@ mod tests {
             "mailto:noreply@test",
         )
         .expect("verify");
+    }
+
+    #[test]
+    fn subscription_keys_validation() {
+        const UA: &str = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+        const AUTH: &str = "BTBZMqHH6r4Tts7J_aSIgg";
+        assert!(validate_subscription_keys(UA, AUTH).is_ok());
+        assert!(validate_subscription_keys("short", AUTH).is_err());
     }
 }
