@@ -7,6 +7,8 @@ import type { MultiSceneHandle } from "../viz/multiScene";
 import {
   BRIDGE_PROTOCOL_VERSION,
   PERF_EMIT_INTERVAL_MS,
+  bridgeInboundTypeOf,
+  buildPongReply,
   createPerfEmitter,
   emitBridgeEvent,
   parseBridgeMessage,
@@ -142,8 +144,15 @@ async function boot(): Promise<void> {
   function receive(raw: unknown): boolean {
     const parsed = parseBridgeMessage(raw);
     if (!parsed.ok) {
+      if (bridgeInboundTypeOf(raw) === "ping") {
+        return false;
+      }
       emitBridgeEvent({ type: "error", code: parsed.code });
       return false;
+    }
+    if (parsed.message.type === "ping") {
+      emitBridgeEvent(buildPongReply(parsed.message));
+      return true;
     }
     if (!scene && !webglFailed) {
       if (parsed.message.type === "init") {
