@@ -188,6 +188,7 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
 
     let mut capture_trk_name = false;
     let mut capture_meta_name = false;
+    let mut inside_author = false;
     let mut name_buf = String::new();
 
     loop {
@@ -202,6 +203,8 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                     inside_trk = true;
                 } else if lname.as_slice() == b"metadata" {
                     inside_metadata = true;
+                } else if lname.as_slice() == b"author" && inside_metadata {
+                    inside_author = true;
                 } else if lname.as_slice() == b"trkpt" || lname.as_slice() == b"rtept" {
                     in_trkpt = true;
                     trkpt.clear();
@@ -210,14 +213,14 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                     trkpt.lon = lon;
                 } else if lname.as_slice() == b"name" {
                     capture_trk_name = inside_trk && !in_trkpt;
-                    capture_meta_name = inside_metadata;
+                    capture_meta_name = inside_metadata && !inside_author;
                     name_buf.clear();
                 } else if in_trkpt {
                     match lname.as_slice() {
                         b"ele" => pending_text = Some("ele"),
                         b"time" => pending_text = Some("time"),
-                        b"speed" => pending_text = Some("speed"),
-                        b"course" => pending_text = Some("course"),
+                        b"speed" if fv_ns(&ns) => pending_text = Some("speed"),
+                        b"course" if fv_ns(&ns) => pending_text = Some("course"),
                         b"accuracy" if fv_ns(&ns) => pending_text = Some("accuracy"),
                         b"altRef" if fv_ns(&ns) => pending_text = Some("altRef"),
                         _ => {}
@@ -240,12 +243,8 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                             return Err(GpxParseError::TooManyPoints);
                         }
                     }
-                } else if in_trkpt {
-                    if lname.as_slice() == b"speed" {
-                        // empty speed element — ignore
-                    } else if lname.as_slice() == b"accuracy" && fv_ns(&ns) {
-                        // empty
-                    }
+                } else if in_trkpt && lname.as_slice() == b"accuracy" && fv_ns(&ns) {
+                    // empty fv:accuracy — ignore
                 }
             }
             Ok((_, Event::Text(t))) => {
@@ -286,6 +285,8 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                     inside_trk = false;
                 } else if lname.as_slice() == b"metadata" {
                     inside_metadata = false;
+                } else if lname.as_slice() == b"author" {
+                    inside_author = false;
                 } else if lname.as_slice() == b"trkpt" || lname.as_slice() == b"rtept" {
                     if let Some(fix) = trkpt.try_finish()? {
                         fixes.push(fix);
@@ -350,9 +351,11 @@ mod tests {
     <trkpt lat="-33.45" lon="-70.55">
       <ele>900</ele>
       <time>2024-06-01T12:00:00.000Z</time>
-      <speed>12.5</speed>
-      <fv:accuracy>4.0</fv:accuracy>
-      <fv:altRef>wgs84_ellipsoid</fv:altRef>
+      <extensions>
+        <fv:speed>12.5</fv:speed>
+        <fv:accuracy>4.0</fv:accuracy>
+        <fv:altRef>wgs84_ellipsoid</fv:altRef>
+      </extensions>
     </trkpt>
   </trkseg></trk>
 </gpx>"#;
@@ -442,5 +445,20 @@ mod tests {
             parse_gpx_document(body.as_bytes()),
             Err(GpxParseError::DoctypeOrEntity)
         ));
+    }
+
+    #[test]
+    fn metadata_author_name_does_not_set_library_title() {
+        let body = r#"<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <author><name>Pilot Author</name></author>
+    <name>Wrong metadata direct</name>
+  </metadata>
+  <trk><name>Track Title</name><trkseg>
+    <trkpt lat="-33.0" lon="-70.0"><time>2024-06-01T12:00:00Z</time></trkpt>
+  </trkseg></trk>
+</gpx>"#;
+        let parsed = parse_gpx_document(body.as_bytes()).unwrap();
+        assert_eq!(parsed.track_name.as_deref(), Some("Track Title"));
     }
 }

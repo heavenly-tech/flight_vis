@@ -38,7 +38,7 @@ fn sample_gpx(name: &str, points: &[(f64, f64, &str)]) -> String {
         .iter()
         .map(|(lat, lon, t)| {
             format!(
-                r#"<trkpt lat="{lat}" lon="{lon}"><ele>100</ele><time>{t}</time><speed>10.0</speed></trkpt>"#
+                r#"<trkpt lat="{lat}" lon="{lon}"><ele>100</ele><time>{t}</time><extensions><fv:speed>10.0</fv:speed></extensions></trkpt>"#
             )
         })
         .collect::<Vec<_>>()
