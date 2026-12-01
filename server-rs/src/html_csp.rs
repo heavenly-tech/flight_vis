@@ -39,7 +39,7 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     // Map: 2D ArcGIS tile-map pages (kiosk, public map, admin live map)
     ("/club-admin-map.html", HtmlCspKind::Map),
     ("/public-map.html", HtmlCspKind::Map),
-    ("/club-screen.html", HtmlCspKind::Map),
+    ("/club-screen.html", HtmlCspKind::Globe),
     // Strict: auth, account, admin, lists, club registration, QR / check-in, e2e fixtures
     ("/login", HtmlCspKind::Strict),
     ("/login.html", HtmlCspKind::Strict),
@@ -283,6 +283,7 @@ mod tests {
             "/__spa_index__",
             "/embed/3d",
             "/embed-3d.html",
+            "/club-screen.html",
         ] {
             assert_eq!(policy_for_route(path), Some(HtmlCspKind::Globe));
         }
@@ -291,11 +292,7 @@ mod tests {
 
     #[test]
     fn tile_map_pages_use_map_policy_exclusively() {
-        let expected_map = [
-            "/club-admin-map.html",
-            "/public-map.html",
-            "/club-screen.html",
-        ];
+        let expected_map = ["/club-admin-map.html", "/public-map.html"];
         for path in expected_map {
             assert_eq!(
                 policy_for_route(path),

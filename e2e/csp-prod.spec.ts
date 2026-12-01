@@ -96,7 +96,7 @@ test.describe("production CSP (release server)", () => {
       expect(policyKindForPath(path), path).toBeDefined();
       expectedCspForPath(path);
     }
-    expect(policyKindForPath("/club-screen.html")).toBe("map");
+    expect(policyKindForPath("/club-screen.html")).toBe("globe");
     expect(policyKindForPath("/public-map.html")).toBe("map");
     expect(policyKindForPath("/club-admin-map.html")).toBe("map");
     expect(policyKindForPath("/vuelo-5")).toBe("globe");
@@ -152,12 +152,17 @@ test.describe("production CSP (release server)", () => {
     });
     expect(login.ok(), "POST /api/club/login").toBeTruthy();
 
-    for (const mapPath of ["/club-admin-map.html", "/club-screen.html"]) {
+    for (const mapPath of ["/club-admin-map.html"]) {
       const res = await page.request.get(mapPath, { maxRedirects: 0 });
       expect(res.status(), mapPath).toBe(200);
       expect(res.headers()["location"], `${mapPath} must not redirect`).toBeUndefined();
       assertMapCsp(res.headers()["content-security-policy"] ?? "", mapPath);
     }
+
+    const kioskRes = await page.request.get("/club-screen.html", { maxRedirects: 0 });
+    expect(kioskRes.status(), "/club-screen.html").toBe(200);
+    expect(kioskRes.headers()["location"], "/club-screen.html must not redirect").toBeUndefined();
+    assertGlobeCsp(kioskRes.headers()["content-security-policy"] ?? "", "/club-screen.html");
 
     const adminPilotsRes = await page.request.get("/club-admin-pilots.html", { maxRedirects: 0 });
     expect(adminPilotsRes.status(), "/club-admin-pilots.html").toBe(200);

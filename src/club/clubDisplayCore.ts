@@ -40,6 +40,8 @@ import {
 } from "./tileMapRenderer";
 import { t } from "../i18n/index";
 import { createDistressKioskUi, type DistressAlertFeed } from "./distressKiosk";
+import type { KioskGlobeSceneHandle } from "./kioskGlobeScene";
+import { probeWebGlAvailable } from "./kioskGlobeScene";
 
 export type ClubDisplayOpts = {
   statusEl: HTMLParagraphElement;
@@ -128,6 +130,11 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
   let base: BaseAerodrome | null = null;
   let mapContainer: HTMLElement | null = null;
   let mapRenderRaf: number | undefined;
+  let mapBackend: "pending" | "cesium" | "2d" = "pending";
+  let globeHandle: KioskGlobeSceneHandle | null = null;
+  let globeInitStarted = false;
+  let creditsEl: HTMLElement | null = null;
+  let pan2dReady = false;
   const tileImageCache = new Map<string, HTMLImageElement>();
   let lastAircraft: AircraftPosition[] = [];
   let lastTrails: FlightTrail[] = [];
@@ -163,6 +170,8 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     layoutEditor = null;
     mapPanController?.unbind();
     mapPanController = null;
+    globeHandle?.destroy();
+    globeHandle = null;
     onRedirectToLogin(kioskLoginUrl);
   }
 
@@ -247,7 +256,9 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
   function clearFocus(): void {
     const hadFocus = focusedKey !== null;
     focusedKey = null;
-    if (hadFocus || mapPanController?.isFollowPaused()) {
+    if (globeHandle) {
+      globeHandle.resumeFollow();
+    } else if (hadFocus || mapPanController?.isFollowPaused()) {
       mapPanController?.resumeFollow();
     }
     renderCurrentState();
@@ -258,7 +269,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (mapRenderRaf !== undefined) return;
     mapRenderRaf = window.requestAnimationFrame(() => {
       mapRenderRaf = undefined;
-      renderTileMap(lastAircraft);
+      renderKioskMap(lastAircraft);
     });
   }
 
@@ -313,7 +324,12 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       recenterBtn.hidden = true;
       recenterBtn.textContent = t("kiosk.recenter");
       recenterBtn.addEventListener("click", () => {
-        mapPanController?.resumeFollow();
+        focusedKey = null;
+        if (globeHandle) {
+          globeHandle.resumeFollow();
+        } else {
+          mapPanController?.resumeFollow();
+        }
         scheduleMapRender();
       });
       toolbarLocal.appendChild(recenterBtn);
@@ -526,7 +542,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     renderAircraftList(lastAircraft);
     renderFocusDetail(lastAircraft);
     syncViewAllButton();
-    renderTileMap(lastAircraft);
+    renderKioskMap(lastAircraft);
   }
 
   async function refreshMap(): Promise<void> {
@@ -611,53 +627,249 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     return { top: topSafe, right: sideSafe, bottom: bottomSafe, left: sideSafe };
   }
 
-  function renderTileMap(aircraft: AircraftPosition[]): void {
-    if (!mapContainer) {
-      mapContainer = document.createElement("div");
-      mapContainer.id = "kiosk-map";
-      mapContainer.setAttribute("data-testid", "kiosk-map");
-      mapContainer.style.cssText = `
-        position: absolute;
-        inset: 0;
-        overflow: hidden;
-        z-index: 1;
-      `;
-      mapLayer.prepend(mapContainer);
+  function kioskFollowIdleMs(): number | undefined {
+    const ms = (window as unknown as { __fvKioskFollowIdleMs?: number }).__fvKioskFollowIdleMs;
+    return typeof ms === "number" ? ms : undefined;
+  }
 
-      mapPanController = createKioskMapPanController({
-        followIdleMs:
-          typeof (window as unknown as { __fvKioskFollowIdleMs?: number })
-            .__fvKioskFollowIdleMs === "number"
-            ? (window as unknown as { __fvKioskFollowIdleMs: number }).__fvKioskFollowIdleMs
-            : undefined,
-        onFollowPausedChange: (paused) => {
-          if (recenterBtn) recenterBtn.hidden = !paused;
-          mapContainer?.setAttribute("data-user-view", paused ? "true" : "false");
-          if (!paused && !sessionEnded) scheduleMapRender();
-        },
-        onManualViewChange: () => {
-          if (!sessionEnded) scheduleMapRender();
-        },
+  function ensureMapContainer(): void {
+    if (mapContainer) return;
+    mapContainer = document.createElement("div");
+    mapContainer.id = "kiosk-map";
+    mapContainer.setAttribute("data-testid", "kiosk-map");
+    mapContainer.style.cssText = `
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      z-index: 1;
+    `;
+    mapLayer.prepend(mapContainer);
+    startMapBackend();
+  }
+
+  function ensure2dPanController(): void {
+    if (pan2dReady || !mapContainer) return;
+    pan2dReady = true;
+    mapPanController = createKioskMapPanController({
+      followIdleMs: kioskFollowIdleMs(),
+      onFollowPausedChange: (paused) => {
+        if (recenterBtn) recenterBtn.hidden = !paused;
+        mapContainer?.setAttribute("data-user-view", paused ? "true" : "false");
+        if (!paused && !sessionEnded) scheduleMapRender();
+      },
+      onManualViewChange: () => {
+        if (!sessionEnded) scheduleMapRender();
+      },
+    });
+    mapPanController.bind(mapContainer);
+    const attribution = document.createElement("div");
+    attribution.style.cssText = `
+      position: absolute;
+      bottom: 0.5rem;
+      right: 0.5rem;
+      font-size: 0.75rem;
+      opacity: 0.7;
+      background: rgba(0, 0, 0, 0.5);
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      pointer-events: none;
+      z-index: 4;
+    `;
+    attribution.textContent = "Esri";
+    attribution.setAttribute("data-2d-attribution", "true");
+    mapContainer.appendChild(attribution);
+  }
+
+  function startMapBackend(): void {
+    if (globeInitStarted || !mapContainer) return;
+    globeInitStarted = true;
+    const failTo2d = () => {
+      mapBackend = "2d";
+      mapContainer?.setAttribute("data-map-renderer", "2d");
+      ensure2dPanController();
+      if (!sessionEnded) render2dTileMap(lastAircraft);
+    };
+    if (!probeWebGlAvailable()) {
+      failTo2d();
+      return;
+    }
+    void (async () => {
+      try {
+        creditsEl = document.createElement("div");
+        creditsEl.className = "kiosk-cesium-credits";
+        creditsEl.style.cssText = `
+          position: absolute;
+          bottom: 0.35rem;
+          left: 0.35rem;
+          max-width: 45%;
+          font-size: 0.68rem;
+          opacity: 0.78;
+          pointer-events: none;
+          z-index: 2;
+        `;
+        mapContainer?.appendChild(creditsEl);
+        const mod = await import("./kioskGlobeScene");
+        globeHandle = await mod.createKioskGlobeScene(mapContainer!, creditsEl, {
+          followIdleMs: kioskFollowIdleMs(),
+          onAircraftPick: (key) => toggleFocusAircraft(key),
+          onBasePick: () => {
+            focusedKey = null;
+            globeHandle?.resumeFollow();
+            renderCurrentState();
+          },
+          onFollowPausedChange: (paused) => {
+            if (recenterBtn) recenterBtn.hidden = !paused;
+          },
+        });
+        mapBackend = "cesium";
+        if (!sessionEnded) renderKioskMap(lastAircraft);
+      } catch {
+        creditsEl?.remove();
+        creditsEl = null;
+        globeHandle?.destroy();
+        globeHandle = null;
+        failTo2d();
+      }
+    })();
+  }
+
+  type PositionedAircraft = {
+    lat: number;
+    lon: number;
+    t?: number;
+    tail: string;
+    tailSource?: TailSource;
+    flightId?: string;
+    focusKey: string;
+    trailMinutes?: number;
+    nonClub: boolean;
+    otherClub: boolean;
+    pilotName: string | null;
+    fix?: { alt?: number | null };
+  };
+
+  function collectPositionedAircraft(aircraft: AircraftPosition[]): PositionedAircraft[] {
+    return (aircraft ?? [])
+      .filter(
+        (a): a is AircraftPosition & {
+          fix: { lat: number; lon: number; alt?: number | null; speed?: number | null; t?: number };
+        } => a.fix != null && Number.isFinite(a.fix.lat) && Number.isFinite(a.fix.lon),
+      )
+      .map((a) => ({
+        lat: a.fix.lat,
+        lon: a.fix.lon,
+        t: a.fix.t,
+        tail: a.tail,
+        tailSource: parseTailSource(a.tailSource),
+        flightId: a.flightId,
+        focusKey: aircraftFocusKey(a),
+        trailMinutes: a.trailMinutes,
+        nonClub: a.nonClub === true,
+        otherClub: a.otherClub === true,
+        pilotName: a.pilotName ?? null,
+        fix: a.fix,
+      }));
+  }
+
+  function buildKioskTrailItems(
+    aircraftPositions: PositionedAircraft[],
+  ): RenderTrailItem[] {
+    if (lastTrails.length === 0 || aircraftPositions.length === 0) return [];
+    const trailItems: RenderTrailItem[] = [];
+    for (const ac of aircraftPositions) {
+      const matched = matchTrailForAircraft(lastTrails, ac);
+      if (!matched) continue;
+      const effectiveMinutes = parseTrailMinutes(
+        ac.trailMinutes ?? matched.trailMinutes,
+        DEFAULT_TRAIL_MINUTES,
+      );
+      const pts = prepareTrailPoints(matched.points, effectiveMinutes, {
+        t: ac.t,
+        lat: ac.lat,
+        lon: ac.lon,
       });
-      mapPanController.bind(mapContainer);
+      if (pts.length < 2) continue;
+      const tailSource = ac.tailSource ?? matched.tailSource;
+      const isOtherClub = ac.otherClub || matched.otherClub === true;
+      const isNonClub = ac.nonClub || matched.nonClub === true || tailSource === "pilot";
+      const isSecondary = isNonClub || isOtherClub;
+      trailItems.push({
+        flightId: matched.flightId || ac.flightId || "",
+        tail: ac.tail,
+        tailSource,
+        trailMinutes: effectiveMinutes,
+        nonClub: isNonClub || undefined,
+        otherClub: isOtherClub || undefined,
+        points: pts,
+        rgb:
+          focusedKey === ac.focusKey
+            ? FOCUSED_TRAIL_RGB
+            : isSecondary
+              ? NON_CLUB_TRAIL_RGB
+              : DEFAULT_TRAIL_RGB,
+      });
+    }
+    return trailItems;
+  }
 
-      const attribution = document.createElement("div");
-      attribution.style.cssText = `
-        position: absolute;
-        bottom: 0.5rem;
-        right: 0.5rem;
-        font-size: 0.75rem;
-        opacity: 0.7;
-        background: rgba(0, 0, 0, 0.5);
-        padding: 0.25rem 0.5rem;
-        border-radius: 4px;
-        pointer-events: none;
-        z-index: 4;
-      `;
-      attribution.textContent = "Esri";
-      mapContainer.appendChild(attribution);
+  function renderKioskMap(aircraft: AircraftPosition[]): void {
+    if (sessionEnded) return;
+    ensureMapContainer();
+    if (!mapContainer) return;
+
+    const mapPx = getMapViewportPx();
+    const padding = getMapPadding(mapPx);
+    const aircraftPositions = collectPositionedAircraft(aircraft);
+    const baseCoords =
+      base && base.lat !== null && base.lon !== null
+        ? { lat: base.lat, lon: base.lon }
+        : null;
+    const focusedPos = focusedKey
+      ? aircraftPositions.find((a) => a.focusKey === focusedKey) ?? null
+      : null;
+
+    const autoView = computeKioskView(baseCoords, aircraftPositions, mapPx, {
+      focus: focusedPos ? { lat: focusedPos.lat, lon: focusedPos.lon } : null,
+      padding,
+    });
+    stampAutoMapView(mapContainer, autoView);
+    mapContainer.setAttribute("data-view", autoView.viewType);
+    if (focusedPos) {
+      mapContainer.setAttribute("data-focused-tail", focusedPos.tail);
+    } else {
+      mapContainer.removeAttribute("data-focused-tail");
     }
 
+    if (mapBackend === "cesium" && globeHandle) {
+      globeHandle.sync({
+        aircraft: aircraftPositions.map((ac) => ({
+          focusKey: ac.focusKey,
+          tail: ac.tail,
+          lat: ac.lat,
+          lon: ac.lon,
+          alt: ac.fix?.alt,
+          tailSource: ac.tailSource,
+          nonClub: ac.nonClub,
+          otherClub: ac.otherClub,
+        })),
+        trails: buildKioskTrailItems(aircraftPositions),
+        base:
+          base && base.icao && base.lat !== null && base.lon !== null
+            ? { icao: base.icao, lat: base.lat, lon: base.lon }
+            : null,
+        focusedKey,
+        view: autoView,
+      });
+      return;
+    }
+    if (mapBackend === "2d") {
+      render2dTileMap(aircraft);
+    }
+  }
+
+  function render2dTileMap(aircraft: AircraftPosition[]): void {
+    if (!mapContainer) return;
+    ensure2dPanController();
     const existingMarkers = mapContainer.querySelectorAll("[data-marker]");
     existingMarkers.forEach((m) => m.remove());
     const existingTrails = mapContainer.querySelectorAll("[data-trails-canvas], [data-trails-layer]");
@@ -1075,7 +1287,8 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (sessionEnded) return;
     paintQr();
     if (mapContainer) {
-      renderTileMap(lastAircraft);
+      renderKioskMap(lastAircraft);
+      globeHandle?.resize();
     }
   });
 

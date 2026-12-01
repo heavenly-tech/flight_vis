@@ -1,5 +1,6 @@
 export {};
 
+import "cesium/Build/Cesium/Widgets/widgets.css";
 import { mountClubDisplayScreen } from "./clubDisplayCore";
 
 mountClubDisplayScreen({

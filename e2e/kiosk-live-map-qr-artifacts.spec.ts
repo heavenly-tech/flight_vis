@@ -50,8 +50,12 @@ test("writes kiosk PR screenshots to artifact dir", async ({ page }) => {
     });
   });
 
-  await page.goto("/club-screen.html?kiosk=1", { waitUntil: "networkidle" });
+  await page.goto("/club-screen.html?kiosk=1&e2eGlobeHooks=1", { waitUntil: "networkidle" });
   await expect(page.locator("#qr-wrap")).toBeVisible({ timeout: 10_000 });
+  const kioskMap = page.locator('[data-testid="kiosk-map"]');
+  await expect
+    .poll(() => kioskMap.getAttribute("data-map-renderer"), { timeout: 20_000 })
+    .toBe("cesium");
   await expect(page.locator(".kiosk-qr-resize-handle")).toBeHidden();
   await saveKioskArtifactShot(page, "kiosk-01-unattended-kiosk.png");
 
@@ -70,8 +74,7 @@ test("writes kiosk PR screenshots to artifact dir", async ({ page }) => {
   await page.waitForTimeout(500);
   await saveKioskArtifactShot(page, "kiosk-03-after-qr-resize.png");
 
-  await page.goto("/club-screen.html", { waitUntil: "networkidle" });
-  const kioskMap = page.locator('[data-testid="kiosk-map"]');
+  await page.goto("/club-screen.html?e2eGlobeHooks=1", { waitUntil: "networkidle" });
   await expect(kioskMap).toBeVisible({ timeout: 10_000 });
   const mapBox = (await kioskMap.boundingBox())!;
   await page.mouse.move(mapBox.x + mapBox.width * 0.55, mapBox.y + mapBox.height * 0.72);

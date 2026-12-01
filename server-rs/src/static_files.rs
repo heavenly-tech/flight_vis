@@ -585,7 +585,7 @@ mod tests {
     #[tokio::test]
     async fn serve_tile_map_html_uses_map_csp() {
         let dir = temp_dist();
-        for file in ["club-admin-map.html", "club-screen.html", "public-map.html"] {
+        for file in ["club-admin-map.html", "public-map.html"] {
             std::fs::write(dir.join(file), "<!doctype html>").unwrap();
             let res = serve(&dir, &format!("/{file}"), &HeaderMap::new())
                 .await
@@ -599,6 +599,19 @@ mod tests {
                 "{file} must use HTML_MAP_CSP"
             );
         }
+        std::fs::write(dir.join("club-screen.html"), "<!doctype html>").unwrap();
+        let kiosk = serve(&dir, "/club-screen.html", &HeaderMap::new())
+            .await
+            .expect("club-screen.html");
+        assert_eq!(kiosk.status(), StatusCode::OK);
+        assert_eq!(
+            kiosk
+                .headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some(HTML_GLOBE_CSP),
+            "club-screen.html must use HTML_GLOBE_CSP"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

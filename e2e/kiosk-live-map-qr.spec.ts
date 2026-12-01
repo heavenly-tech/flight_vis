@@ -46,7 +46,9 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
   await expect(kioskMap).toBeVisible({ timeout: 10_000 });
 
-  const beforeUserLon = await kioskMap.getAttribute("data-user-center-lon");
+  const renderer = await kioskMap.getAttribute("data-map-renderer");
+  const beforeUserLon =
+    renderer === "2d" ? await kioskMap.getAttribute("data-user-center-lon") : null;
   const mapBox = (await kioskMap.boundingBox())!;
   await page.mouse.move(mapBox.x + mapBox.width * 0.5, mapBox.y + mapBox.height * 0.7);
   await page.mouse.down();
@@ -59,9 +61,11 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
   const recenter = page.locator("#btn-recenter-map");
   await expect(recenter).toBeVisible();
 
-  await expect
-    .poll(async () => kioskMap.getAttribute("data-user-center-lon"), { timeout: 5_000 })
-    .not.toBe(beforeUserLon);
+  if (renderer === "2d") {
+    await expect
+      .poll(async () => kioskMap.getAttribute("data-user-center-lon"), { timeout: 5_000 })
+      .not.toBe(beforeUserLon);
+  }
 
   await recenter.click();
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "false");
@@ -94,15 +98,19 @@ test("double-click on map zooms in and pauses follow", async ({ page }) => {
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
   await expect(kioskMap).toBeVisible({ timeout: 10_000 });
 
-  const beforeZoom = await kioskMap.getAttribute("data-user-zoom");
+  const renderer = await kioskMap.getAttribute("data-map-renderer");
+  const beforeZoom =
+    renderer === "2d" ? await kioskMap.getAttribute("data-user-zoom") : null;
   const mapBox = (await kioskMap.boundingBox())!;
   await page.mouse.dblclick(mapBox.x + mapBox.width * 0.52, mapBox.y + mapBox.height * 0.62);
 
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "true");
   await expect(page.locator("#btn-recenter-map")).toBeVisible();
-  await expect
-    .poll(async () => kioskMap.getAttribute("data-user-zoom"), { timeout: 5_000 })
-    .not.toBe(beforeZoom);
+  if (renderer === "2d") {
+    await expect
+      .poll(async () => kioskMap.getAttribute("data-user-zoom"), { timeout: 5_000 })
+      .not.toBe(beforeZoom);
+  }
 });
 
 test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
