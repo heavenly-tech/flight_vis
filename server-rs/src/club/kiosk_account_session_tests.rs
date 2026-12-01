@@ -263,8 +263,8 @@ async fn signed_in_admin_and_superadmin_can_access_kiosk_pages_and_apis() {
             assert_eq!(
                 hdrs.get(header::CONTENT_SECURITY_POLICY)
                     .and_then(|v| v.to_str().ok()),
-                Some(crate::html_csp::HTML_MAP_CSP),
-                "GET {page_uri} must send HTML_MAP_CSP"
+                Some(crate::html_csp::HTML_GLOBE_CSP),
+                "GET {page_uri} must send HTML_GLOBE_CSP"
             );
             assert_eq!(
                 hdrs.get(header::REFERRER_POLICY)

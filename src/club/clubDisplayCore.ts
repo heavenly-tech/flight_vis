@@ -689,7 +689,8 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       ensure2dPanController();
       if (!sessionEnded) render2dTileMap(lastAircraft);
     };
-    if (!probeWebGlAvailable()) {
+    const skipGlobe = import.meta.env.VITE_E2E_SKIP_GLOBE === "1";
+    if (!skipGlobe && !probeWebGlAvailable()) {
       failTo2d();
       return;
     }
@@ -708,19 +709,25 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
           z-index: 2;
         `;
         mapContainer?.appendChild(creditsEl);
-        const mod = await import("./kioskGlobeScene");
-        globeHandle = await mod.createKioskGlobeScene(mapContainer!, creditsEl, {
+        const globeCallbacks = {
           followIdleMs: kioskFollowIdleMs(),
-          onAircraftPick: (key) => toggleFocusAircraft(key),
+          onAircraftPick: (key: string) => toggleFocusAircraft(key),
           onBasePick: () => {
             focusedKey = null;
             globeHandle?.resumeFollow();
             renderCurrentState();
           },
-          onFollowPausedChange: (paused) => {
+          onFollowPausedChange: (paused: boolean) => {
             if (recenterBtn) recenterBtn.hidden = !paused;
           },
-        });
+        };
+        if (skipGlobe) {
+          const mod = await import("./kioskGlobeE2eStub");
+          globeHandle = mod.createKioskGlobeE2eStub(mapContainer!, creditsEl, globeCallbacks);
+        } else {
+          const mod = await import("./kioskGlobeScene");
+          globeHandle = await mod.createKioskGlobeScene(mapContainer!, creditsEl, globeCallbacks);
+        }
         mapBackend = "cesium";
         if (!sessionEnded) renderKioskMap(lastAircraft);
       } catch {

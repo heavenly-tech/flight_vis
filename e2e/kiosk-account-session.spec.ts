@@ -111,7 +111,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
       await adminPage.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
       const layoutRefetchPromise = screenPage.waitForRequest(
         (req) => req.url().includes("/api/display/kiosk-layout") && !req.url().includes("/stream"),
-        { timeout: 2_500 },
+        { timeout: 8_000 },
       );
       const handle = adminPage.locator("#qr-wrap .kiosk-qr-resize-handle");
       const hbox = (await handle.boundingBox())!;

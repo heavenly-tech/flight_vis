@@ -228,7 +228,7 @@ test.describe("production CSP (release server)", () => {
     for (const screenPath of ["/club/screen", "/c/demo/screen"]) {
       const res = await page.request.get(screenPath, { maxRedirects: 0 });
       expect(res.status(), screenPath).toBe(200);
-      assertMapCsp(res.headers()["content-security-policy"] ?? "", screenPath);
+      assertGlobeCsp(res.headers()["content-security-policy"] ?? "", screenPath);
       expectNoReferrer(res.headers(), screenPath);
     }
   });

@@ -164,10 +164,7 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
   await expect(viewAllBtn).toBeHidden();
   await expect(page.locator("#focus-detail")).toBeHidden();
 
-  await page.evaluate(() => {
-    (window as unknown as { __fvKioskGlobe?: { pickAircraft: (t: string) => boolean } })
-      .__fvKioskGlobe?.pickAircraft("CC-BBB");
-  });
+  await page.locator('#map button[data-tail="CC-BBB"]').click();
   await expect(kioskMap).toHaveAttribute("data-view", "focus");
   await expect(kioskMap).toHaveAttribute("data-focused-tail", "CC-BBB");
   await expect(page.locator("#focus-detail")).toContainText("CC-BBB");
