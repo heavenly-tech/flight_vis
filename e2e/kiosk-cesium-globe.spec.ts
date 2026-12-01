@@ -1,9 +1,5 @@
 import { expect, test } from "@playwright/test";
-import {
-  loginDemoAdmin,
-  saveKioskArtifactShot,
-  stubKioskMapAndBase,
-} from "./kiosk-live-map-qr-helpers";
+import { loginDemoAdmin, stubKioskMapAndBase } from "./kiosk-live-map-qr-helpers";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
@@ -51,7 +47,6 @@ test("kiosk loads Cesium globe, drag pauses follow, Recentrar returns to base", 
 
   await recenter.click();
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "false");
-  await saveKioskArtifactShot(page, "kiosk-cesium-default-base.png");
 });
 
 test("selecting an aircraft follows it on the globe", async ({ page }) => {
@@ -66,7 +61,6 @@ test("selecting an aircraft follows it on the globe", async ({ page }) => {
   await page.locator('#map button[data-tail="CC-BBB"]').click();
   await expect(kioskMap).toHaveAttribute("data-view", "focus");
   await expect(kioskMap).toHaveAttribute("data-focused-tail", "CC-BBB");
-  await saveKioskArtifactShot(page, "kiosk-cesium-aircraft-selected.png");
 });
 
 test("forcing WebGL failure falls back to 2D tiles", async ({ page }) => {
@@ -90,5 +84,4 @@ test("forcing WebGL failure falls back to 2D tiles", async ({ page }) => {
   await expect
     .poll(() => kioskMap.locator("img[data-tile]").count(), { timeout: 15_000 })
     .toBeGreaterThan(0);
-  await saveKioskArtifactShot(page, "kiosk-2d-fallback-webgl-failed.png");
 });

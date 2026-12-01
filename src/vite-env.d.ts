@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 declare const CESIUM_BASE_URL: string;
+/** True only when built with VITE_E2E_SKIP_GLOBE=1 (Playwright dev-ui). */
+declare const __FV_KIOSK_E2E_STUB__: boolean;
 
 interface ImportMetaEnv {
   readonly VITE_CESIUM_ION_TOKEN?: string;

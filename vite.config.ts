@@ -211,6 +211,7 @@ export default defineConfig({
     "import.meta.env.VITE_E2E_SKIP_GLOBE": JSON.stringify(
       process.env.VITE_E2E_SKIP_GLOBE ?? "",
     ),
+    __FV_KIOSK_E2E_STUB__: JSON.stringify(process.env.VITE_E2E_SKIP_GLOBE === "1"),
   },
   plugins: [
     liveSpaFallback(),

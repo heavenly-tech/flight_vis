@@ -41,7 +41,7 @@ import {
 import { t } from "../i18n/index";
 import { createDistressKioskUi, type DistressAlertFeed } from "./distressKiosk";
 import type { KioskGlobeSceneHandle } from "./kioskGlobeScene";
-import { probeWebGlAvailable } from "./kioskGlobeScene";
+import { probeWebGlAvailable } from "./kioskGlobeProbe";
 
 export type ClubDisplayOpts = {
   statusEl: HTMLParagraphElement;
@@ -689,8 +689,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       ensure2dPanController();
       if (!sessionEnded) render2dTileMap(lastAircraft);
     };
-    const skipGlobe = import.meta.env.VITE_E2E_SKIP_GLOBE === "1";
-    if (!skipGlobe && !probeWebGlAvailable()) {
+    if (!__FV_KIOSK_E2E_STUB__ && !probeWebGlAvailable()) {
       failTo2d();
       return;
     }
@@ -721,7 +720,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
             if (recenterBtn) recenterBtn.hidden = !paused;
           },
         };
-        if (skipGlobe) {
+        if (__FV_KIOSK_E2E_STUB__) {
           const mod = await import("./kioskGlobeE2eStub");
           globeHandle = mod.createKioskGlobeE2eStub(mapContainer!, creditsEl, globeCallbacks);
         } else {
@@ -730,7 +729,8 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
         }
         mapBackend = "cesium";
         if (!sessionEnded) renderKioskMap(lastAircraft);
-      } catch {
+      } catch (err) {
+        console.error("[clubDisplayCore] kiosk globe init failed:", err);
         creditsEl?.remove();
         creditsEl = null;
         globeHandle?.destroy();

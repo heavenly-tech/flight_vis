@@ -79,6 +79,9 @@ jobs:
       - name: frontend
         run: npm ci && npm run build
 
+      - name: prod dist excludes kiosk globe e2e stub
+        run: node scripts/verify-prod-no-kiosk-globe-stub.mjs
+
       - name: dist has no inline scripts
         run: node scripts/check-dist-inline.mjs
 

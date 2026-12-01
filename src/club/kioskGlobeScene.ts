@@ -136,35 +136,10 @@ export async function createKioskGlobeScene(
   let baseEntity: Entity | null = null;
   const aircraftEntities = new Map<string, Entity>();
   const trailPrimitives = new Map<string, Primitive>();
-
-  const followCtrl: KioskGlobeFollowController = createKioskGlobeFollowController({
-    followIdleMs: callbacks.followIdleMs,
-    onFollowPausedChange: (paused) => {
-      callbacks.onFollowPausedChange?.(paused);
-      if (!paused) {
-        followingAircraft = false;
-        followFocusKey = null;
-        unlockCamera();
-        applyCamera(
-          lastView ?? { centerLat: 0, centerLon: 0, zoom: 10, viewType: "base" },
-          lastAircraft,
-          lastBase ? { lat: lastBase.lat, lon: lastBase.lon } : null,
-          lastFocusedKey,
-        );
-      }
-    },
-    onIdleResume: () => {
-      if (lastView) {
-        applyCamera(
-          lastView,
-          lastAircraft,
-          lastBase ? { lat: lastBase.lat, lon: lastBase.lon } : null,
-          lastFocusedKey,
-        );
-      }
-    },
-  });
-  followCtrl.attach(container);
+  let lastView: KioskViewResult | null = null;
+  let lastFocusedKey: string | null = null;
+  let lastAircraft: KioskGlobeAircraft[] = [];
+  let lastBase: { icao: string; lat: number; lon: number } | null = null;
 
   const unlockCamera = () => {
     widget.camera.lookAtTransform(Matrix4.IDENTITY);
@@ -309,11 +284,6 @@ export async function createKioskGlobeScene(
     }
   }
 
-  let lastView: KioskViewResult | null = null;
-  let lastFocusedKey: string | null = null;
-  let lastAircraft: KioskGlobeAircraft[] = [];
-  let lastBase: { icao: string; lat: number; lon: number } | null = null;
-
   function syncAttributes(view: KioskViewResult | null, focusedKey: string | null): void {
     container.setAttribute("data-view", kioskGlobeDataView(view));
     if (focusedKey) {
@@ -381,6 +351,35 @@ export async function createKioskGlobeScene(
       flyToTarget(altToCartesian(base.lat, base.lon, 0), BASE_RANGE_M);
     }
   }
+
+  const followCtrl: KioskGlobeFollowController = createKioskGlobeFollowController({
+    followIdleMs: callbacks.followIdleMs,
+    onFollowPausedChange: (paused) => {
+      callbacks.onFollowPausedChange?.(paused);
+      if (!paused && lastView) {
+        followingAircraft = false;
+        followFocusKey = null;
+        unlockCamera();
+        applyCamera(
+          lastView,
+          lastAircraft,
+          lastBase ? { lat: lastBase.lat, lon: lastBase.lon } : null,
+          lastFocusedKey,
+        );
+      }
+    },
+    onIdleResume: () => {
+      if (lastView) {
+        applyCamera(
+          lastView,
+          lastAircraft,
+          lastBase ? { lat: lastBase.lat, lon: lastBase.lon } : null,
+          lastFocusedKey,
+        );
+      }
+    },
+  });
+  followCtrl.attach(container);
 
   const breakFollowByGesture = () => {
     if (!followingAircraft && !followFocusKey) {
@@ -509,25 +508,5 @@ declare module "cesium" {
     kioskFocusKey?: string;
     kioskTail?: string;
     kioskBase?: boolean;
-  }
-}
-
-export function probeWebGlAvailable(): boolean {
-  if (import.meta.env.VITE_E2E_FORCE_MAP_2D === "1") return false;
-  if (
-    typeof window !== "undefined" &&
-    (window as unknown as { __fvForceKiosk2d?: boolean }).__fvForceKiosk2d === true
-  ) {
-    return false;
-  }
-  try {
-    const canvas = document.createElement("canvas");
-    const gl =
-      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ??
-      canvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ??
-      canvas.getContext("experimental-webgl");
-    return gl !== null;
-  } catch {
-    return false;
   }
 }

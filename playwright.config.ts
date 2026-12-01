@@ -27,6 +27,7 @@ export default defineConfig({
         /auth-csp\.spec\.ts/,
         /embed-3d\.spec\.ts/,
         /admin-checkin-qr\.spec\.ts/,
+        /kiosk-cesium-artifacts\.spec\.ts/,
       ],
       use: {
         baseURL: "http://127.0.0.1:5173",
