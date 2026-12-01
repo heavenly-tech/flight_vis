@@ -153,7 +153,7 @@ pub fn csp_for_spa_fallback() -> &'static str {
 mod tests {
     use super::*;
 
-    const MAIN_D4281D3_STRICT: &str = "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    const MAIN_D4281D3_STRICT: &str = "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
     #[test]
     fn html_strict_matches_main_d4281d3() {
