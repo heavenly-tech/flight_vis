@@ -689,7 +689,10 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       ensure2dPanController();
       if (!sessionEnded) render2dTileMap(lastAircraft);
     };
-    if (!__FV_KIOSK_E2E_STUB__ && !probeWebGlAvailable()) {
+    const forceKiosk2d =
+      typeof window !== "undefined" &&
+      (window as unknown as { __fvForceKiosk2d?: boolean }).__fvForceKiosk2d === true;
+    if (forceKiosk2d || (!__FV_KIOSK_E2E_STUB__ && !probeWebGlAvailable())) {
       failTo2d();
       return;
     }
@@ -867,6 +870,9 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
         focusedKey,
         view: autoView,
       });
+      if (__FV_KIOSK_E2E_STUB__) {
+        paintKiosk2dMapDom(aircraft, { withPanState: false });
+      }
       return;
     }
     if (mapBackend === "2d") {
@@ -874,13 +880,16 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     }
   }
 
-  function render2dTileMap(aircraft: AircraftPosition[]): void {
+  function paintKiosk2dMapDom(
+    aircraft: AircraftPosition[],
+    opts: { withPanState: boolean },
+  ): void {
     if (!mapContainer) return;
-    ensure2dPanController();
     const existingMarkers = mapContainer.querySelectorAll("[data-marker]");
     existingMarkers.forEach((m) => m.remove());
     const existingTrails = mapContainer.querySelectorAll("[data-trails-canvas], [data-trails-layer]");
     existingTrails.forEach((el) => el.remove());
+    mapContainer.querySelectorAll("[data-tiles]").forEach((el) => el.remove());
 
     const mapPx = getMapViewportPx();
     const padding = getMapPadding(mapPx);
@@ -918,11 +927,13 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       focus: focusedPos ? { lat: focusedPos.lat, lon: focusedPos.lon } : null,
       padding,
     });
-    stampAutoMapView(mapContainer, autoView);
+    if (opts.withPanState) {
+      stampAutoMapView(mapContainer, autoView);
+    }
 
-    const manual = mapPanController?.getManualView();
+    const manual = opts.withPanState ? mapPanController?.getManualView() : null;
     const view =
-      mapPanController?.isFollowPaused() && manual
+      opts.withPanState && mapPanController?.isFollowPaused() && manual
         ? {
             ...autoView,
             centerLat: manual.centerLat,
@@ -931,17 +942,19 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
           }
         : autoView;
 
-    if (mapPanController?.isFollowPaused() && manual) {
+    if (opts.withPanState && mapPanController?.isFollowPaused() && manual) {
       mapContainer.dataset.userCenterLat = String(manual.centerLat);
       mapContainer.dataset.userCenterLon = String(manual.centerLon);
       mapContainer.dataset.userZoom = String(manual.zoom);
-    } else {
+    } else if (opts.withPanState) {
       mapContainer.removeAttribute("data-user-center-lat");
       mapContainer.removeAttribute("data-user-center-lon");
       mapContainer.removeAttribute("data-user-zoom");
     }
 
-    mapContainer.setAttribute("data-view", view.viewType);
+    if (opts.withPanState) {
+      mapContainer.setAttribute("data-view", view.viewType);
+    }
     if (focusedPos) {
       mapContainer.setAttribute("data-focused-tail", focusedPos.tail);
     } else {
@@ -1016,6 +1029,12 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (base && base.icao && base.lat !== null && base.lon !== null) {
       renderBaseMarker({ lat: base.lat, lon: base.lon, icao: base.icao }, view, mapPx);
     }
+  }
+
+  function render2dTileMap(aircraft: AircraftPosition[]): void {
+    if (!mapContainer) return;
+    ensure2dPanController();
+    paintKiosk2dMapDom(aircraft, { withPanState: true });
   }
 
   function renderTiles(

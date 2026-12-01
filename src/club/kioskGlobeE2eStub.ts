@@ -36,6 +36,12 @@ export function createKioskGlobeE2eStub(
     () => followCtrl.noteInteraction(),
   );
 
+  const onMapDblClick = (ev: MouseEvent) => {
+    ev.preventDefault();
+    followCtrl.pauseFollow();
+  };
+  container.addEventListener("dblclick", onMapDblClick);
+
   if (e2eGlobeHooksEnabled()) {
     window.__fvKioskGlobe = {
       getRenderer: () => "cesium",
@@ -78,6 +84,7 @@ export function createKioskGlobeE2eStub(
     isFollowPaused: () => followCtrl.isFollowPaused(),
     resize: () => {},
     destroy: () => {
+      container.removeEventListener("dblclick", onMapDblClick);
       detachGestures();
       followCtrl.detach();
       if (e2eGlobeHooksEnabled()) {
