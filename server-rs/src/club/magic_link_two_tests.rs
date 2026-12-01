@@ -44,6 +44,8 @@ async fn test_router(db: ClubDb, mailer: Mailer) -> axum::Router {
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     build_router(state)
 }

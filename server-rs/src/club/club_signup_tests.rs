@@ -196,6 +196,8 @@ async fn pending_club_rejects_pilot_register_slug() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -267,6 +269,8 @@ async fn suspended_club_register_returns_suspended() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -343,6 +347,8 @@ async fn club_register_verify_email_link_api_path_signs_in() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let email = "new-pilot-reg@test";

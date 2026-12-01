@@ -54,6 +54,8 @@ pub(crate) struct AppState {
     pub(crate) webauthn: Option<club::webauthn::WebauthnState>,
     pub(crate) sse_limiter: std::sync::Arc<club::sse_limit::SseLimiter>,
     pub(crate) superadmin_emails: std::collections::HashSet<String>,
+    pub(crate) distress_throttle: LoginThrottle,
+    pub(crate) web_push: Option<club::web_push::WebPushService>,
 }
 
 fn app_state(
@@ -87,6 +89,8 @@ fn app_state(
             webauthn: club::webauthn::WebauthnState::from_env(),
             sse_limiter: std::sync::Arc::new(club::sse_limit::SseLimiter::default()),
             superadmin_emails: club::superadmin::superadmin_emails_from_env(),
+            distress_throttle: LoginThrottle::with_max_keys(4096),
+            web_push: club::web_push::WebPushService::from_env(),
         },
         queue_rx,
     )
@@ -1114,6 +1118,11 @@ fn build_router(state: AppState) -> Router {
         )
         .route("/logout", get(logout).post(logout));
     if state.club.is_some() {
+        if state.web_push.is_none() {
+            eprintln!(
+                "warn: Web Push disabled (set FLIGHT_VAPID_PUBLIC_KEY and FLIGHT_VAPID_PRIVATE_KEY_FILE to enable)"
+            );
+        }
         app = app.merge(club::router()).merge(club::contract_router());
     }
     app.merge(flights::router().layer(DefaultBodyLimit::max(64 * 1024 * 1024)))

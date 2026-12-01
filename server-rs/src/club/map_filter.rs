@@ -210,6 +210,7 @@ mod tests {
                 other_club: false,
                 club_name: None,
                 club_slug: None,
+                distress_alert_id: None,
             },
             TailLivePosition {
                 tail: "NEAR".into(),
@@ -233,6 +234,7 @@ mod tests {
                 other_club: false,
                 club_name: None,
                 club_slug: None,
+                distress_alert_id: None,
             },
         ];
         let capped = apply_public_cap(pos, 1, center);

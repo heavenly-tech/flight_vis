@@ -342,6 +342,8 @@ async fn account_magic_get_does_not_consume_token() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let get_res = router
@@ -707,6 +709,8 @@ async fn webauthn_login_finish_rejects_invalid_nonce_via_http() {
         webauthn: Some(webauthn),
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -999,6 +1003,8 @@ async fn account_login_magic_http_roundtrip_sets_session_cookie() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let get_res = router
@@ -1084,6 +1090,8 @@ async fn post_account_magic_without_cookies_requires_csrf() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -1384,6 +1392,8 @@ async fn webauthn_login_begin_returns_public_key_via_http() {
         webauthn: Some(webauthn),
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -1940,6 +1950,8 @@ async fn account_signup_nonce_cookie_http_set_and_cleared() {
             webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: HashSet::new(),
+            distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+            web_push: None,
         }
     };
     let mut router = build_router(make_router(db.clone()));
@@ -2089,6 +2101,8 @@ async fn legacy_register_backfill_verify_http_approve_blocks_attacker_club_login
             webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: HashSet::new(),
+            distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+            web_push: None,
         }
     };
     let mut router = build_router(make_router(db.clone()));
@@ -2285,6 +2299,8 @@ async fn set_account_password_http_sends_notice_email() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -2571,6 +2587,8 @@ async fn http_account_me_skip_current_password_magic_vs_password() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: std::collections::HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let cookie_name = crate::club::auth::ACCOUNT_COOKIE;
     let mut router = build_router(state);
@@ -2625,6 +2643,8 @@ async fn http_account_me_skip_current_password_magic_vs_password() {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: std::collections::HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router2 = build_router(state2);
     let pass_res = router2

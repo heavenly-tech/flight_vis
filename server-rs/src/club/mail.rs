@@ -138,6 +138,20 @@ impl Mailer {
         true
     }
 
+    /// Plain-text transactional send (capture when SMTP is unset).
+    pub async fn send_plain(
+        &self,
+        to: &str,
+        subject: &str,
+        body: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if self.smtp_host.is_none() {
+            self.capture(to, subject, body);
+            return Ok(());
+        }
+        self.smtp_send_plain_only(to, subject, body).await
+    }
+
     pub fn capture(&self, to: &str, subject: &str, body: &str) {
         self.outbox.inner.lock().unwrap().push(CapturedMail {
             to: to.to_string(),
@@ -266,6 +280,41 @@ impl Mailer {
         if let Err(e) = self.smtp_send(to, &subject, &plain, &html).await {
             eprintln!("mail: smtp send failed for {to}: {e}");
         }
+    }
+
+    async fn smtp_send_plain_only(
+        &self,
+        to: &str,
+        subject: &str,
+        plain: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        use lettre::message::{header::ContentType, SinglePart};
+        use lettre::transport::smtp::authentication::Credentials;
+        use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+        let host = self.smtp_host.as_deref().ok_or("smtp host missing")?;
+        let from: lettre::message::Mailbox = self.smtp_from.parse()?;
+        let to_mail: lettre::message::Mailbox = to.parse()?;
+        let email = Message::builder()
+            .from(from)
+            .to(to_mail)
+            .subject(subject)
+            .singlepart(
+                SinglePart::builder()
+                    .header(ContentType::TEXT_PLAIN)
+                    .body(plain.to_string()),
+            )?;
+        let mut builder = if self.smtp_port == 25 {
+            AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
+        } else {
+            AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)?
+        };
+        builder = builder.port(self.smtp_port);
+        if let Some(pass) = &self.smtp_password {
+            builder = builder.credentials(Credentials::new(String::new(), pass.clone()));
+        }
+        let mailer = builder.build();
+        mailer.send(email).await?;
+        Ok(())
     }
 
     async fn smtp_send(
@@ -497,6 +546,19 @@ FdfgleEWxIJ9soS53wIDAQAB
     fn postal_verify_rejects_without_configured_key() {
         let mailer = Mailer::from_config(empty_test_config(), MailOutbox::default());
         assert!(!mailer.verify_postal_signature(b"{}", "abc"));
+    }
+
+    #[tokio::test]
+    async fn send_plain_capture_uses_plain_body_only() {
+        let mailer = Mailer::from_env(MailOutbox::default());
+        mailer
+            .send_plain("p@test", "Distress", "line one\nline two")
+            .await
+            .unwrap();
+        let cap = mailer.captured();
+        assert_eq!(cap.len(), 1);
+        assert_eq!(cap[0].body, "line one\nline two");
+        assert!(!cap[0].body.contains("<html"));
     }
 
     #[tokio::test]

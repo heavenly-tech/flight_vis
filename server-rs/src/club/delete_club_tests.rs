@@ -56,6 +56,8 @@ async fn http_stack_with_superadmins(
         webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails,
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     (build_router(state), db)
 }

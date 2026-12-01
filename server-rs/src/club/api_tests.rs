@@ -102,6 +102,8 @@ pub(crate) async fn setup_with_superadmins(emails: &[&str]) -> Fixture {
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails.iter().map(|e| e.to_string()).collect(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     Fixture {
         _dir: data_dir,

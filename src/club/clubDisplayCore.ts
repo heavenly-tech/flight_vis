@@ -29,6 +29,7 @@ import {
   type TailSource,
 } from "./tileMapRenderer";
 import { t } from "../i18n/index";
+import { createDistressKioskUi, type DistressAlertFeed } from "./distressKiosk";
 
 export type ClubDisplayOpts = {
   statusEl: HTMLParagraphElement;
@@ -110,6 +111,12 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
   let lastAircraft: AircraftPosition[] = [];
   let lastTrails: FlightTrail[] = [];
   let focusedKey: string | null = null;
+  let distressFocusAlertId: string | null = null;
+  const distressUi = createDistressKioskUi(() => playDistressBeepFromUi());
+  function playDistressBeepFromUi(): void {
+    import("./distressKiosk").then((m) => m.playDistressBeep());
+  }
+  distressUi.mount(mapLayer);
 
   function aircraftFocusKey(ac: { flightId?: string; tail: string }): string {
     return ac.flightId && ac.flightId.trim().length > 0 ? ac.flightId.trim() : ac.tail;
@@ -432,6 +439,15 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (!res.ok) return;
     const data = (await res.json()) as {
       aircraft: AircraftPosition[];
+      distressAlerts?: Array<{
+        alertId?: string;
+        status?: string;
+        aircraftRegistration?: string | null;
+        lastTMs?: number;
+        lastLat?: number;
+        lastLon?: number;
+        backupDisclaimer?: string;
+      }>;
     };
     const trailsData =
       trailsRes && trailsRes.ok
@@ -441,6 +457,34 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
 
     lastAircraft = data.aircraft ?? [];
     lastTrails = trailsData;
+    const distressFeeds: DistressAlertFeed[] = (data.distressAlerts ?? [])
+      .filter((a) => typeof a.alertId === "string")
+      .map((a) => ({
+        alertId: a.alertId as string,
+        status: a.status ?? "active",
+        aircraftRegistration: a.aircraftRegistration,
+        lastTMs: a.lastTMs ?? Date.now(),
+        lastLat: a.lastLat ?? 0,
+        lastLon: a.lastLon ?? 0,
+        backupDisclaimer: a.backupDisclaimer ?? "",
+      }));
+    distressUi.update(distressFeeds);
+    const newest = distressUi.focusNewest(distressFeeds);
+    if (newest) {
+      distressFocusAlertId = newest;
+      const focusId = distressFocusAlertId;
+      const match = lastAircraft.find(
+        (ac) =>
+          ac.flightId === focusId ||
+          distressFeeds.some(
+            (d) =>
+              d.alertId === focusId &&
+              d.aircraftRegistration &&
+              d.aircraftRegistration === ac.tail,
+          ),
+      );
+      if (match) focusedKey = aircraftFocusKey(match);
+    }
     if (focusedKey !== null && !lastAircraft.some((a) => aircraftFocusKey(a) === focusedKey)) {
       focusedKey = null;
     }

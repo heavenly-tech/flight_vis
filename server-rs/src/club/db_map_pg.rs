@@ -483,6 +483,7 @@ impl ClubDb {
                     other_club: false,
                     club_name: None,
                     club_slug: None,
+                    distress_alert_id: None,
                 });
             }
         }
@@ -772,6 +773,7 @@ impl ClubDb {
                         other_club: is_club_aircraft,
                         club_name,
                         club_slug,
+                        distress_alert_id: None,
                     },
                 ))
             })

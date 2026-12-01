@@ -28,6 +28,8 @@ pub struct TailLivePosition {
     pub club_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub club_slug: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distress_alert_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -84,6 +86,7 @@ pub fn dedupe_by_tail(inputs: Vec<DeviceFix>) -> Vec<TailLivePosition> {
                 other_club: false,
                 club_name: None,
                 club_slug: None,
+                distress_alert_id: None,
             });
         }
     }
@@ -167,6 +170,7 @@ mod tests {
                 other_club: false,
                 club_name: None,
                 club_slug: None,
+                distress_alert_id: None,
             },
             TailLivePosition {
                 tail: "B".to_string(),
@@ -181,6 +185,7 @@ mod tests {
                 other_club: false,
                 club_name: None,
                 club_slug: None,
+                distress_alert_id: None,
             },
         ];
         let filtered = filter_admin_tails(all.clone(), &["A".to_string()]);

@@ -294,6 +294,8 @@ mod tests {
             webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: Default::default(),
+            distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+            web_push: None,
         };
         let router = build_router(state);
         (router, data_dir)

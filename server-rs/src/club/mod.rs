@@ -19,14 +19,20 @@ mod db_auth_pg;
 pub(crate) mod db_club_lifecycle;
 pub(crate) mod db_club_slug;
 mod db_devices_pg;
+mod db_distress_pg;
 mod db_gpx_import;
 mod db_kiosk_pg;
 mod db_locale;
 mod db_map_pg;
 mod db_memberships_admin;
+mod db_push_pg;
 mod db_shares_pg;
 mod dem;
 mod device_tokens_import;
+mod distress_feed;
+mod distress_routes;
+mod distress_text;
+mod emergency_numbers;
 mod geo;
 mod gpx_import_routes;
 mod gpx_parse;
@@ -52,6 +58,7 @@ pub(crate) mod superadmin;
 mod superadmin_routes;
 pub(crate) mod trail;
 mod visibility;
+pub mod web_push;
 pub mod webauthn;
 
 #[cfg(test)]
@@ -80,6 +87,8 @@ mod clubless_tests;
 mod cross_site_csrf_tests;
 #[cfg(test)]
 mod delete_club_tests;
+#[cfg(test)]
+mod distress_tests;
 #[cfg(test)]
 mod gpx_import_tests;
 #[cfg(test)]
