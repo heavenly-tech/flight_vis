@@ -17,6 +17,7 @@
     "lint:i18n": "node scripts/i18n-check.mjs",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
+    "capture:kiosk-cesium": "playwright test --config playwright.kiosk-artifacts.config.ts",
     "preview": "vite preview",
     "start": "cargo run --release --manifest-path server-rs/Cargo.toml",
     "test": "cargo test --manifest-path server-rs/Cargo.toml"

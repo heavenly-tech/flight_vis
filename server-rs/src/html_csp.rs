@@ -39,7 +39,7 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     // Map: 2D ArcGIS tile-map pages (kiosk, public map, admin live map)
     ("/club-admin-map.html", HtmlCspKind::Map),
     ("/public-map.html", HtmlCspKind::Map),
-    ("/club-screen.html", HtmlCspKind::Map),
+    ("/club-screen.html", HtmlCspKind::Globe),
     // Strict: auth, account, admin, lists, club registration, QR / check-in, e2e fixtures
     ("/login", HtmlCspKind::Strict),
     ("/login.html", HtmlCspKind::Strict),
@@ -175,6 +175,23 @@ mod tests {
         assert!(HTML_GLOBE_CSP.contains("https://elevation3d.arcgis.com"));
     }
 
+    /// Cesium UrlTemplateImageryProvider fetches Esri tiles via XHR/fetch (connect-src), not only <img>.
+    #[test]
+    fn globe_policy_connect_and_img_allow_esri_imagery() {
+        assert!(
+            HTML_GLOBE_CSP.contains("connect-src 'self' https://services.arcgisonline.com"),
+            "Cesium imagery needs connect-src to services.arcgisonline.com"
+        );
+        assert!(
+            HTML_GLOBE_CSP.contains("img-src 'self' https://services.arcgisonline.com"),
+            "2D kiosk <img data-tile> needs img-src"
+        );
+        assert!(
+            HTML_GLOBE_CSP.contains("worker-src 'self' blob:"),
+            "Cesium workers need blob:"
+        );
+    }
+
     #[test]
     fn strict_policy_has_no_wasm_or_third_party_hosts() {
         assert!(!HTML_STRICT_CSP.contains("wasm-unsafe-eval"));
@@ -283,6 +300,7 @@ mod tests {
             "/__spa_index__",
             "/embed/3d",
             "/embed-3d.html",
+            "/club-screen.html",
         ] {
             assert_eq!(policy_for_route(path), Some(HtmlCspKind::Globe));
         }
@@ -291,11 +309,7 @@ mod tests {
 
     #[test]
     fn tile_map_pages_use_map_policy_exclusively() {
-        let expected_map = [
-            "/club-admin-map.html",
-            "/public-map.html",
-            "/club-screen.html",
-        ];
+        let expected_map = ["/club-admin-map.html", "/public-map.html"];
         for path in expected_map {
             assert_eq!(
                 policy_for_route(path),

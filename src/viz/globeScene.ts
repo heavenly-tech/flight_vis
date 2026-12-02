@@ -27,6 +27,8 @@ export type GlobeSceneOptions = {
   tileCacheSize?: number;
   minimumZoomDistance?: number;
   maximumZoomDistance?: number;
+  /** When `ellipsoid`, skip fetching ArcGIS/Ion terrain (lighter for kiosk). */
+  terrain?: "default" | "ellipsoid";
   onPostRender?: () => void;
 };
 
@@ -233,14 +235,16 @@ export async function createGlobeScene(
   widget.scene.screenSpaceCameraController.minimumZoomDistance = resolved.minimumZoomDistance;
   widget.scene.screenSpaceCameraController.maximumZoomDistance = resolved.maximumZoomDistance;
 
-  try {
-    if (useIonTerrain && ionToken) {
-      widget.terrainProvider = await createWorldTerrainAsync();
-    } else {
-      widget.terrainProvider = await ArcGISTiledElevationTerrainProvider.fromUrl(ESRI_TERRAIN_URL);
+  if (opts?.terrain !== "ellipsoid") {
+    try {
+      if (useIonTerrain && ionToken) {
+        widget.terrainProvider = await createWorldTerrainAsync();
+      } else {
+        widget.terrainProvider = await ArcGISTiledElevationTerrainProvider.fromUrl(ESRI_TERRAIN_URL);
+      }
+    } catch (error) {
+      console.warn("3D terrain unavailable, using ellipsoid", error);
     }
-  } catch (error) {
-    console.warn("3D terrain unavailable, using ellipsoid", error);
   }
 
   let paused = false;

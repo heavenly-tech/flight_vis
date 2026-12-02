@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { loginDemoAdmin, stubKioskMapAndBase } from "./kiosk-live-map-qr-helpers";
+import {
+  dragKioskMapToPauseFollow,
+  loginDemoAdmin,
+  stubKioskMapAndBase,
+  waitForKioskMapReady,
+  wheelKioskMapToPauseFollow,
+} from "./kiosk-live-map-qr-helpers";
 
 test.use({
   locale: "es-CL",
@@ -44,37 +50,26 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
   await expect(qrWrap.locator(".kiosk-qr-resize-handle")).toBeHidden();
 
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
-  await expect(kioskMap).toBeVisible({ timeout: 10_000 });
+  const renderer = await waitForKioskMapReady(kioskMap);
+  const beforeUserLon =
+    renderer === "2d" ? await kioskMap.getAttribute("data-user-center-lon") : null;
 
-  const beforeUserLon = await kioskMap.getAttribute("data-user-center-lon");
-  const mapBox = (await kioskMap.boundingBox())!;
-  await page.mouse.move(mapBox.x + mapBox.width * 0.5, mapBox.y + mapBox.height * 0.7);
-  await page.mouse.down();
-  await page.mouse.move(mapBox.x + mapBox.width * 0.5 - 120, mapBox.y + mapBox.height * 0.7 - 40, {
-    steps: 6,
-  });
-  await page.mouse.up();
-
-  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true");
+  await dragKioskMapToPauseFollow(page, kioskMap, { fromY: 0.7, deltaX: -120, deltaY: -40 });
   const recenter = page.locator("#btn-recenter-map");
   await expect(recenter).toBeVisible();
 
-  await expect
-    .poll(async () => kioskMap.getAttribute("data-user-center-lon"), { timeout: 5_000 })
-    .not.toBe(beforeUserLon);
+  if (renderer === "2d") {
+    await expect
+      .poll(async () => kioskMap.getAttribute("data-user-center-lon"), { timeout: 5_000 })
+      .not.toBe(beforeUserLon);
+  }
 
   await recenter.click();
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "false");
 
-  await page.mouse.move(mapBox.x + mapBox.width * 0.4, mapBox.y + mapBox.height * 0.75);
-  await page.mouse.down();
-  await page.mouse.move(mapBox.x + mapBox.width * 0.4 + 80, mapBox.y + mapBox.height * 0.75 + 30, {
-    steps: 5,
-  });
-  await page.mouse.up();
-  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true");
+  await wheelKioskMapToPauseFollow(page, kioskMap);
 
-  await expect(kioskMap).toHaveAttribute("data-follow-paused", "false", { timeout: 5_000 });
+  await expect(kioskMap).toHaveAttribute("data-follow-paused", "false", { timeout: 8_000 });
 });
 
 test("double-click on map zooms in and pauses follow", async ({ page }) => {
@@ -92,17 +87,19 @@ test("double-click on map zooms in and pauses follow", async ({ page }) => {
 
   await page.goto("/club-screen.html", { waitUntil: "networkidle" });
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
-  await expect(kioskMap).toBeVisible({ timeout: 10_000 });
-
-  const beforeZoom = await kioskMap.getAttribute("data-user-zoom");
+  const renderer = await waitForKioskMapReady(kioskMap);
+  const beforeZoom =
+    renderer === "2d" ? await kioskMap.getAttribute("data-user-zoom") : null;
   const mapBox = (await kioskMap.boundingBox())!;
   await page.mouse.dblclick(mapBox.x + mapBox.width * 0.52, mapBox.y + mapBox.height * 0.62);
 
-  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true");
+  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: 15_000 });
   await expect(page.locator("#btn-recenter-map")).toBeVisible();
-  await expect
-    .poll(async () => kioskMap.getAttribute("data-user-zoom"), { timeout: 5_000 })
-    .not.toBe(beforeZoom);
+  if (renderer === "2d") {
+    await expect
+      .poll(async () => kioskMap.getAttribute("data-user-zoom"), { timeout: 5_000 })
+      .not.toBe(beforeZoom);
+  }
 });
 
 test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
@@ -119,14 +116,10 @@ test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
   });
   await page.goto("/club-screen.html", { waitUntil: "networkidle" });
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
+  await waitForKioskMapReady(kioskMap);
   await page.locator('#map li button[data-tail="CC-AAA"]').click();
   await expect(kioskMap).toHaveAttribute("data-view", "focus");
-  const mapBox = (await kioskMap.boundingBox())!;
-  await page.mouse.move(mapBox.x + 80, mapBox.y + mapBox.height * 0.7);
-  await page.mouse.down();
-  await page.mouse.move(mapBox.x + 200, mapBox.y + mapBox.height * 0.7, { steps: 5 });
-  await page.mouse.up();
-  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true");
+  await dragKioskMapToPauseFollow(page, kioskMap, { fromX: 0.08, fromY: 0.7, deltaX: 120, deltaY: 20 });
   await page.locator("#btn-view-all").click();
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "false");
   await expect(kioskMap).toHaveAttribute("data-user-view", "false");

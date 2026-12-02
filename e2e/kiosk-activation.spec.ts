@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { installForceKiosk2d } from "./kiosk-live-map-qr-helpers";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
@@ -21,6 +22,7 @@ test("signed-in admin sees kiosk immediately, polls aircraft with no reload, and
   expect(login.ok()).toBeTruthy();
 
   await stubArcgisTiles(page);
+  await installForceKiosk2d(page);
 
   let mapPolls = 0;
   await page.route("**/api/display/map", async (route) => {

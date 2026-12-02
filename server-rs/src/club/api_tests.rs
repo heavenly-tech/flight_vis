@@ -3572,7 +3572,7 @@ async fn club_globe_screen_routes_redirect_to_club_screen() {
 
 #[tokio::test]
 #[serial]
-async fn club_screen_dynamic_routes_serve_map_csp() {
+async fn club_screen_dynamic_routes_serve_globe_csp() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
     let slug = fx.club.club_slug(&club_id).await.expect("default slug");
@@ -3622,8 +3622,8 @@ async fn club_screen_dynamic_routes_serve_map_csp() {
             res.headers()
                 .get(header::CONTENT_SECURITY_POLICY)
                 .and_then(|v| v.to_str().ok()),
-            Some(crate::html_csp::HTML_MAP_CSP),
-            "GET {uri} must serve HTML_MAP_CSP"
+            Some(crate::html_csp::HTML_GLOBE_CSP),
+            "GET {uri} must serve HTML_GLOBE_CSP"
         );
         assert_eq!(
             res.headers()

@@ -426,9 +426,7 @@ async function boot(): Promise<void> {
   const skipGlobe = import.meta.env.VITE_E2E_SKIP_GLOBE === "1";
   const viewer: FlightViewer = skipGlobe
     ? createE2eFlightViewer()
-    : await import("./viz/viewer").then((m) =>
-        m.createFlightViewer(document.getElementById("cesiumContainer")!),
-      );
+    : await import("./viz/viewer").then((m) => m.createFlightViewer(cesiumContainer));
   if (!liveRouteEarly.sessionId) {
     setStatus(null);
   }

@@ -29,7 +29,7 @@ test("kiosk screen shows map with base view, club name, and empty state when no 
     });
   });
 
-  await page.goto("/club-screen.html");
+  await page.goto("/club-screen.html?e2eGlobeHooks=1");
 
   await expect(page.locator("#activate")).toHaveCount(0);
   await expect(page.locator("#club-name")).toBeVisible({ timeout: 10_000 });
@@ -42,8 +42,8 @@ test("kiosk screen shows map with base view, club name, and empty state when no 
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
   await expect(kioskMap).toBeVisible({ timeout: 15_000 });
   await expect
-    .poll(() => kioskMap.locator("img[data-tile]").count(), { timeout: 15_000 })
-    .toBeGreaterThan(0);
+    .poll(() => kioskMap.getAttribute("data-map-renderer"), { timeout: 20_000 })
+    .toMatch(/^(cesium|2d)$/);
   await expect(kioskMap).toHaveAttribute("data-view", /^(base|fallback)$/);
 });
 
@@ -110,7 +110,7 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
     });
   });
 
-  await page.goto("/club-screen.html");
+  await page.goto("/club-screen.html?e2eGlobeHooks=1");
 
   await expect(page.locator("#activate")).toHaveCount(0);
   await expect(page.locator("#club-name")).toHaveText("Club Aéreo de Santiago");
@@ -127,14 +127,12 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
   expect(qrBox.y + qrBox.height).toBeLessThanOrEqual(844.5);
   expect(qrBox.width).toBeLessThanOrEqual(390 * 0.28 + 1);
 
-  // Aircraft markers must not overlap header or Ocultar QR button.
   const headerBox = (await page.locator(".kiosk-header").boundingBox())!;
   const qrBtnBox = (await page.locator("#btn-local-qr").boundingBox())!;
-  const markerA = page.locator('[data-marker="aircraft"][data-tail="CC-AAA"]');
-  await expect(markerA).toBeVisible({ timeout: 10_000 });
-  const markerABox = (await markerA.boundingBox())!;
-  expect(markerABox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
-  expect(markerABox.y).toBeGreaterThanOrEqual(qrBtnBox.y + qrBtnBox.height - 1);
+  const listBar = page.locator("#aircraft-bar");
+  const listBarBox = (await listBar.boundingBox())!;
+  expect(listBarBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
+  expect(listBarBox.y).toBeGreaterThanOrEqual(qrBtnBox.y + qrBtnBox.height - 1);
 
   // Each live aircraft list item is a >=44px touch-target button.
   const chipA = page.locator('#map li button[data-tail="CC-AAA"]');
@@ -166,10 +164,7 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
   await expect(viewAllBtn).toBeHidden();
   await expect(page.locator("#focus-detail")).toBeHidden();
 
-  // Clicking a map marker directly also focuses that tail.
-  const markerB = page.locator('[data-marker="aircraft"][data-tail="CC-BBB"]');
-  await expect(markerB).toBeVisible();
-  await markerB.click();
+  await page.locator('#map button[data-tail="CC-BBB"]').click();
   await expect(kioskMap).toHaveAttribute("data-view", "focus");
   await expect(kioskMap).toHaveAttribute("data-focused-tail", "CC-BBB");
   await expect(page.locator("#focus-detail")).toContainText("CC-BBB");

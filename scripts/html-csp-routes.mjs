@@ -12,7 +12,7 @@ export const HTML_CSP_ROUTE_TABLE = Object.freeze({
   "/embed-3d.html": "globe",
   "/club-admin-map.html": "map",
   "/public-map.html": "map",
-  "/club-screen.html": "map",
+  "/club-screen.html": "globe",
   "/login": "strict",
   "/login.html": "strict",
   "/login-legacy.html": "strict",
