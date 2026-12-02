@@ -32,7 +32,8 @@ struct AccountSignupBody {
     password: Option<String>,
     #[serde(default, rename = "clubSlug", alias = "club_slug")]
     club_slug: Option<String>,
-    /// Same field as `POST /api/account/auth/magic`: binds signup magic to the app when set.
+    /// Optional app request nonce. When it matches on complete, `nonceMatched` is true.
+    /// It does not stop another device from signing in with the link.
     #[serde(default)]
     nonce: Option<String>,
 }
@@ -167,8 +168,7 @@ async fn account_signup(
                     let public_url = state.mailer.public_url.trim_end_matches('/');
                     let (web_url, app_url) =
                         super::magic_web::account_magic_urls(public_url, &token);
-                    let app_only = app_request_nonce.is_some()
-                        || !super::magic_web::magic_web_browser_enabled();
+                    let app_only = !super::magic_web::magic_web_browser_enabled();
                     let _ = state
                         .mailer
                         .send_magic_link_email(email, "es", "15", &web_url, &app_url, app_only)
@@ -334,6 +334,8 @@ struct AccountMagicBody {
     locale: Option<String>,
     #[serde(default)]
     nonce: Option<String>,
+    #[serde(default)]
+    next: Option<String>,
 }
 
 struct AccountMagicFields {
@@ -353,7 +355,9 @@ fn account_magic_fields(headers: &HeaderMap, body: &[u8]) -> AccountMagicFields 
         return AccountMagicFields {
             email: body.email,
             locale: body.locale,
-            next: "/".to_string(),
+            next: crate::auth::login_destination_after_account_auth(
+                body.next.as_deref().unwrap_or("/"),
+            ),
             nonce: body.nonce,
         };
     }
@@ -361,7 +365,9 @@ fn account_magic_fields(headers: &HeaderMap, body: &[u8]) -> AccountMagicFields 
     AccountMagicFields {
         email: parsed.get("email").cloned().unwrap_or_default(),
         locale: parsed.get("locale").cloned(),
-        next: crate::auth::safe_next(parsed.get("next").map(String::as_str).unwrap_or("/")),
+        next: crate::auth::login_destination_after_account_auth(
+            parsed.get("next").map(String::as_str).unwrap_or("/"),
+        ),
         nonce: parsed.get("nonce").cloned(),
     }
 }
@@ -371,6 +377,7 @@ async fn send_account_magic_link(
     headers: &HeaderMap,
     email: &str,
     locale: Option<&str>,
+    next: &str,
     request_nonce: Option<&str>,
     ip: &str,
 ) {
@@ -387,6 +394,7 @@ async fn send_account_magic_link(
         .or_else(|| auth::parse_fv_locale_cookie(headers))
         .unwrap_or_else(|| "es".to_string());
     let request_nonce = request_nonce.map(str::to_string);
+    let next = next.to_string();
     let db = db.clone();
     tokio::spawn(async move {
         let now = now_ms();
@@ -400,8 +408,9 @@ async fn send_account_magic_link(
             return;
         };
         let _ = db.log_magic_send(&email, &ip, now).await;
-        let (web_url, app_url) = super::magic_web::account_magic_urls(&public_url, &token);
-        let app_only = request_nonce.is_some() || !super::magic_web::magic_web_browser_enabled();
+        let (web_url, app_url) =
+            super::magic_web::account_magic_urls_next(&public_url, &token, &next);
+        let app_only = !super::magic_web::magic_web_browser_enabled();
         let _ = mailer
             .send_magic_link_email(&email, &loc, "15", &web_url, &app_url, app_only)
             .await;
@@ -434,6 +443,7 @@ async fn account_magic_link(
         &headers,
         email,
         fields.locale.as_deref(),
+        &fields.next,
         fields.nonce.as_deref(),
         &client_ip.0,
     )
@@ -781,6 +791,16 @@ async fn join_club(
     }
 }
 
+fn web_magic_confirm_location(token: &str, next: Option<&str>) -> String {
+    let safe = crate::auth::login_destination_after_account_auth(next.unwrap_or("/"));
+    let token_q: String = url::form_urlencoded::byte_serialize(token.as_bytes()).collect();
+    let next_q: String = url::form_urlencoded::byte_serialize(safe.as_bytes()).collect();
+    format!(
+        "{}?token={token_q}&next={next_q}",
+        super::magic_web::ACCOUNT_WEB_MAGIC_PATH
+    )
+}
+
 fn account_magic_html_escape(raw: &str) -> String {
     raw.replace('&', "&amp;")
         .replace('"', "&quot;")
@@ -813,6 +833,12 @@ async fn get_account_magic(
     let view = db.peek_account_magic_web(token.trim(), now).await;
     if let Some(resp) = super::magic_web::account_app_path_html_response(&view) {
         return resp;
+    }
+    if super::magic_web::magic_web_browser_enabled()
+        && matches!(view.purpose.as_str(), "account_login" | "account_signup")
+    {
+        let loc = web_magic_confirm_location(token.trim(), q.get("next").map(String::as_str));
+        return (StatusCode::FOUND, [(header::LOCATION, loc)]).into_response();
     }
     let purpose = db
         .peek_magic_token_purpose(token.trim())
@@ -1426,8 +1452,9 @@ struct AccountMagicCompleteBody {
 }
 
 /// `POST /api/account/auth/magic/complete` API notes:
-/// - `400 {"error":"nonce_mismatch"}` — valid, unexpired app-bound token with a wrong `nonce` (token not consumed).
-/// - `400 {"error":"invalid"}` — unknown, used, or expired token, or missing nonce on an app-bound token.
+/// - `400 {"error":"nonce_mismatch"}` — valid, unexpired token whose stored request nonce does not match the presented `nonce` (token not consumed). Omitting `nonce` still signs in (`nonceMatched: false`).
+/// - `400 {"error":"invalid"}` — unknown or already used token.
+/// - `410 {"error":"expired"}` — token past its TTL (not consumed).
 async fn account_magic_complete(
     State(state): State<AppState>,
     headers: HeaderMap,

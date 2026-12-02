@@ -151,7 +151,7 @@ async fn web_requested_email_has_dual_urls_app_nonce_email_app_only() {
         )
         .await;
     let body = latest_mail(&mailer, "u@test");
-    assert!(body.contains("Abrir en el navegador"));
+    assert!(body.contains("Iniciar sesión en el navegador"));
     assert!(body.contains(ACCOUNT_WEB_MAGIC_PATH));
     assert!(body.contains("/api/account/auth/magic"));
     assert!(body.contains("Abrir en la app"));
@@ -247,7 +247,7 @@ async fn web_post_redeems_then_app_complete_invalid() {
 
 #[tokio::test]
 #[serial]
-async fn nonce_bound_refused_on_web_without_consume_app_still_works() {
+async fn nonce_bound_web_confirm_does_not_consume_and_app_nonce_still_matches() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
     let email = "bound-web@test";
@@ -268,7 +268,9 @@ async fn nonce_bound_refused_on_web_without_consume_app_still_works() {
         .unwrap();
     assert_eq!(get.status(), StatusCode::OK);
     let body = to_bytes(get.into_body(), usize::MAX).await.unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("para la app"));
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("Iniciar sesión en este dispositivo"));
+    assert!(!html.contains("<script"));
     let used: Option<i64> =
         sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
             .bind(auth::digest_token(&raw))
@@ -425,11 +427,19 @@ async fn confirm_page_shows_email_and_security_headers() {
     let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
     let html = String::from_utf8_lossy(&body);
     assert!(html.contains(email));
+    assert!(html.contains("Iniciar sesión"));
     assert!(
-        csp.contains("'nonce-"),
-        "CSP must carry a script nonce: {csp}"
+        !html.contains("<script"),
+        "confirm page must not ship a script"
     );
-    assert!(html.contains("<script nonce="));
+    assert!(
+        csp.contains("script-src 'self'"),
+        "CSP must keep script-src 'self': {csp}"
+    );
+    assert!(
+        !csp.contains("script-src 'self' 'unsafe-inline'") && !csp.contains("'nonce-"),
+        "confirm CSP must not allow inline scripts: {csp}"
+    );
     assert!(has_presession);
 }
 
@@ -477,8 +487,8 @@ async fn account_signup_app_nonce_complete_session_and_mismatch_keeps_token() {
     assert_eq!(signup.status(), StatusCode::CREATED);
     let mail_body = latest_mail(&mailer, email);
     assert!(
-        !mail_body.contains("/auth/web/magic"),
-        "app-bound signup must not advertise browser link"
+        mail_body.contains("/auth/web/magic"),
+        "signup link must include a browser URL any device can open"
     );
     let token = extract_token_from_captured_mail(&mailer, email);
     let bad = router
@@ -607,4 +617,465 @@ async fn account_signup_without_nonce_still_works_via_browser_magic() {
         .get_all(header::SET_COOKIE)
         .iter()
         .any(|c| c.to_str().unwrap_or("").contains(auth::ACCOUNT_COOKIE)));
+}
+
+fn cookie_pair(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
+    let prefix = format!("{name}=");
+    headers.get_all(header::SET_COOKIE).iter().find_map(|v| {
+        let s = v.to_str().ok()?;
+        let pair = s.split(';').next()?.trim();
+        pair.starts_with(&prefix).then(|| pair.to_string())
+    })
+}
+
+fn csrf_from_html(html: &str) -> String {
+    let needle = r#"name="csrf" value=""#;
+    let start = html.find(needle).expect("csrf input") + needle.len();
+    let end = html[start..].find('"').expect("csrf end");
+    html[start..start + end].to_string()
+}
+
+fn hidden_next(html: &str) -> String {
+    let needle = r#"name="next" value=""#;
+    let start = html.find(needle).expect("next input") + needle.len();
+    let end = html[start..].find('"').expect("next end");
+    html[start..start + end].to_string()
+}
+
+async fn wait_mail(mailer: &Mailer, email: &str) -> String {
+    for _ in 0..50 {
+        if let Some(body) = mailer
+            .captured()
+            .into_iter()
+            .rev()
+            .find(|m| m.to == email)
+            .map(|m| m.body)
+        {
+            return body;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("no mail for {email}");
+}
+
+fn web_token(body: &str) -> String {
+    let marker = "/auth/web/magic?token=";
+    let start = body.find(marker).expect("browser magic url") + marker.len();
+    body[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_hexdigit())
+        .collect()
+}
+
+async fn post_magic_link(
+    router: &mut axum::Router,
+    email: &str,
+    next: &str,
+    nonce: Option<&str>,
+    cookie: Option<&str>,
+) -> axum::http::Response<axum::body::Body> {
+    let mut body = serde_json::json!({ "email": email, "locale": "es", "next": next });
+    if let Some(nonce) = nonce {
+        body["nonce"] = serde_json::json!(nonce);
+    }
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/account/magic-link")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json")
+        .header("sec-fetch-site", "same-origin");
+    if let Some(cookie) = cookie {
+        req = req.header(header::COOKIE, cookie);
+    }
+    router
+        .call(req.body(axum::body::Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap()
+}
+
+struct ConfirmPage {
+    html: String,
+    presession: Option<String>,
+}
+
+fn browser_magic_path(body: &str) -> String {
+    let start = body.find(ACCOUNT_WEB_MAGIC_PATH).expect("browser path");
+    let rest = &body[start..];
+    let end = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
+    rest[..end].to_string()
+}
+
+async fn open_path(router: &mut axum::Router, path: &str) -> ConfirmPage {
+    let res = router
+        .call(
+            Request::builder()
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let presession = cookie_pair(res.headers(), MAGIC_WEB_SESSION_COOKIE);
+    let html = String::from_utf8(
+        to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    ConfirmPage { html, presession }
+}
+
+async fn open_link_without_cookies(router: &mut axum::Router, token: &str) -> ConfirmPage {
+    open_path(router, &format!("{ACCOUNT_WEB_MAGIC_PATH}?token={token}")).await
+}
+
+async fn confirm_post(
+    router: &mut axum::Router,
+    token: &str,
+    csrf: &str,
+    next: &str,
+    cookie: &str,
+) -> axum::http::Response<axum::body::Body> {
+    router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri(ACCOUNT_WEB_MAGIC_PATH)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(header::COOKIE, cookie)
+                .body(axum::body::Body::from(format!(
+                    "token={token}&csrf={csrf}&next={next}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[serial]
+async fn device_b_confirms_link_requested_with_nonce_on_device_a() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "other-device@example.com";
+    let nonce = "device-a-nonce-16";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let mut router = test_router(db.clone(), mailer.clone()).await;
+    let sent = post_magic_link(
+        &mut router,
+        email,
+        "/vuelo-5",
+        Some(nonce),
+        Some("fv_locale=es; __Host-fv_account_signup_nonce=only-on-device-a"),
+    )
+    .await;
+    assert_eq!(sent.status(), StatusCode::OK);
+    let body = wait_mail(&mailer, email).await;
+    assert!(body.contains("Iniciar sesión en el navegador"));
+    assert!(body.contains("%2Fvuelo-5"), "safe next is kept on the link");
+    let token = web_token(&body);
+    let page = open_path(&mut router, &browser_magic_path(&body)).await;
+    assert!(page.html.contains("Iniciar sesión en este dispositivo"));
+    assert!(page.html.contains(email));
+    assert!(!page.html.contains("<script"));
+    let presession = page.presession.expect("confirm sets a csrf cookie");
+    assert!(!presession.contains("only-on-device-a"));
+    let used: Option<i64> =
+        sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
+            .bind(auth::digest_token(&token))
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(used.is_none(), "GET prefetch must not consume the token");
+    let csrf = csrf_from_html(&page.html);
+    let next = hidden_next(&page.html);
+    let post = confirm_post(&mut router, &token, &csrf, &next, &presession).await;
+    assert_eq!(post.status(), StatusCode::FOUND);
+    let loc = post
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(loc, "/account-clubs.html?next=%2Fvuelo-5");
+    assert!(!loc.contains("://"));
+    let session = cookie_pair(post.headers(), auth::ACCOUNT_COOKIE).expect("session");
+    let me = router
+        .call(
+            Request::builder()
+                .uri("/api/account/me")
+                .header(header::COOKIE, &session)
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(me.status(), StatusCode::OK);
+    let me_body = to_bytes(me.into_body(), usize::MAX).await.unwrap();
+    assert!(String::from_utf8_lossy(&me_body).contains(email));
+    let again = open_link_without_cookies(&mut router, &token).await;
+    assert!(again.html.contains("no válido"));
+    let replay = confirm_post(&mut router, &token, &csrf, &next, &presession).await;
+    assert_ne!(replay.status(), StatusCode::FOUND);
+    let sessions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM account_sessions s JOIN accounts a ON a.id = s.account_id WHERE lower(a.email) = lower($1)",
+    )
+    .bind(email)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(sessions, 1);
+}
+
+#[tokio::test]
+#[serial]
+async fn same_browser_that_requested_the_link_can_still_confirm() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "same-device@example.com";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let mut router = test_router(db.clone(), mailer.clone()).await;
+    let device_a = "fv_locale=es";
+    let sent = post_magic_link(&mut router, email, "/", None, Some(device_a)).await;
+    assert_eq!(sent.status(), StatusCode::OK);
+    let token = web_token(&wait_mail(&mailer, email).await);
+    let get = router
+        .call(
+            Request::builder()
+                .uri(format!("{ACCOUNT_WEB_MAGIC_PATH}?token={token}"))
+                .header(header::COOKIE, device_a)
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get.status(), StatusCode::OK);
+    let presession = cookie_pair(get.headers(), MAGIC_WEB_SESSION_COOKIE).expect("presession");
+    let html = String::from_utf8(
+        to_bytes(get.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    let post = confirm_post(
+        &mut router,
+        &token,
+        &csrf_from_html(&html),
+        &hidden_next(&html),
+        &format!("{device_a}; {presession}"),
+    )
+    .await;
+    assert_eq!(post.status(), StatusCode::FOUND);
+    assert!(cookie_pair(post.headers(), auth::ACCOUNT_COOKIE).is_some());
+}
+
+#[tokio::test]
+#[serial]
+async fn expired_magic_link_post_does_not_consume_or_sign_in() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "expired-link@example.com";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let mut router = test_router(db.clone(), mailer.clone()).await;
+    let sent = post_magic_link(&mut router, email, "/", None, None).await;
+    assert_eq!(sent.status(), StatusCode::OK);
+    let token = web_token(&wait_mail(&mailer, email).await);
+    let page = open_link_without_cookies(&mut router, &token).await;
+    sqlx::query("UPDATE magic_login_tokens SET expires_at = $1 WHERE token_hash = $2")
+        .bind(crate::club::db::now_ms() - 1_000)
+        .bind(auth::digest_token(&token))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let post = confirm_post(
+        &mut router,
+        &token,
+        &csrf_from_html(&page.html),
+        &hidden_next(&page.html),
+        page.presession.as_deref().unwrap(),
+    )
+    .await;
+    assert_ne!(post.status(), StatusCode::FOUND);
+    assert!(cookie_pair(post.headers(), auth::ACCOUNT_COOKIE).is_none());
+    let used: Option<i64> =
+        sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
+            .bind(auth::digest_token(&token))
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(used.is_none(), "expired confirm must not consume the token");
+    let expired_get = open_link_without_cookies(&mut router, &token).await;
+    assert!(expired_get.presession.is_none());
+    assert!(expired_get.html.contains("no válido"));
+    assert!(!expired_get
+        .html
+        .contains("Iniciar sesión en este dispositivo"));
+}
+
+#[tokio::test]
+#[serial]
+async fn unsafe_next_on_magic_link_is_not_an_open_redirect() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "open-redirect@example.com";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let mut router = test_router(db, mailer.clone()).await;
+    let sent = post_magic_link(&mut router, email, "https://evil.example/phish", None, None).await;
+    assert_eq!(sent.status(), StatusCode::OK);
+    let body = wait_mail(&mailer, email).await;
+    assert!(!body.contains("evil.example"));
+    let token = web_token(&body);
+    let page = open_link_without_cookies(&mut router, &token).await;
+    let post = confirm_post(
+        &mut router,
+        &token,
+        &csrf_from_html(&page.html),
+        "https://evil.example/phish",
+        page.presession.as_deref().expect("csrf cookie"),
+    )
+    .await;
+    assert_eq!(post.status(), StatusCode::FOUND);
+    let loc = post
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(loc, "/account-clubs.html?next=%2F");
+    assert!(!loc.contains("evil.example"));
+}
+
+#[tokio::test]
+#[serial]
+async fn magic_link_send_is_rate_limited_per_email_and_ip() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "rate-limit@example.com";
+    let now = crate::club::db::now_ms();
+    db.create_account(email, None, now).await.unwrap();
+    let mut router = test_router(db.clone(), mailer.clone()).await;
+    for n in 1..=5 {
+        let res = post_magic_link(&mut router, email, "/", None, None).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let count: i64 = wait_send_count(&db, email, n as i64).await;
+        assert_eq!(count, n as i64);
+    }
+    let blocked = post_magic_link(&mut router, email, "/", None, None).await;
+    assert_eq!(blocked.status(), StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM magic_login_tokens WHERE lower(email) = lower($1)",
+    )
+    .bind(email)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        count, 5,
+        "sixth send for the same email must not mint a token"
+    );
+
+    let other = "rate-ip@example.com";
+    db.create_account(other, None, now).await.unwrap();
+    for i in 0..crate::club::db_auth_pg::MAGIC_SEND_MAX_PER_IP {
+        db.log_magic_send(&format!("seed{i}@example.com"), "unknown", now)
+            .await
+            .unwrap();
+    }
+    let ip_blocked = post_magic_link(&mut router, other, "/", None, None).await;
+    assert_eq!(ip_blocked.status(), StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    let other_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM magic_login_tokens WHERE lower(email) = lower($1)",
+    )
+    .bind(other)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(other_count, 0, "per-IP cap must block a new recipient");
+}
+
+async fn wait_send_count(db: &ClubDb, email: &str, want: i64) -> i64 {
+    let mut count = 0;
+    for _ in 0..50 {
+        count = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM magic_send_log WHERE lower(email) = lower($1)",
+        )
+        .bind(email)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        if count >= want {
+            return count;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    count
+}
+
+#[tokio::test]
+#[serial]
+async fn app_complete_without_nonce_signs_in_other_device() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "app-other-device@example.com";
+    let nonce = "requesting-device-16";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let raw = mint_account(&db, email, Some(nonce)).await;
+    let mut router = test_router(db.clone(), mailer).await;
+    let bad = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/auth/magic/complete")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    serde_json::json!({ "token": raw, "nonce": "wrong-nonce-value" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let bad_body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(bad.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(bad_body["error"], "nonce_mismatch");
+    let used: Option<i64> =
+        sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
+            .bind(auth::digest_token(&raw))
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(used.is_none());
+    let ok = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/auth/magic/complete")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    serde_json::json!({ "token": raw }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(ok.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(body["nonceMatched"], false);
+    assert_eq!(body["email"], email);
 }

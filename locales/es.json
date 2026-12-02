@@ -605,9 +605,9 @@
       "bodyHtml": "<p>Hola,</p><p><a href=\"{url}\">Ingresar a flight_vis</a> (vence en {minutes} minutos).</p><p>Si no pediste este correo, ignóralo.</p>"
     },
     "magicLinkDual": {
-      "subject": "Tu enlace de acceso a flight_vis",
-      "bodyPlain": "Hola,\n\nUsa «Abrir en el navegador» para entrar en este navegador, o «Abrir en la app» si tienes la app instalada. El enlace sirve una sola vez.\n\nAbrir en el navegador (vence en {minutes} minutos):\n{webUrl}\n\nAbrir en la app:\n{appUrl}\n\nSi no pediste este correo, ignóralo.",
-      "bodyHtml": "<p>Hola,</p><p>Usa «Abrir en el navegador» para entrar en este navegador, o «Abrir en la app» si tienes la app instalada. El enlace sirve una sola vez.</p><p><a href=\"{webUrl}\">Abrir en el navegador</a> (vence en {minutes} minutos).</p><p><a href=\"{appUrl}\">Abrir en la app</a></p><p>Si no pediste este correo, ignóralo.</p>"
+      "subject": "Tu enlace para iniciar sesión en flight_vis",
+      "bodyPlain": "Hola,\n\nTe enviamos un enlace para iniciar sesión. Ábrelo en el dispositivo donde quieras entrar: sirve en cualquier navegador, aunque no sea el que usaste para pedirlo. El enlace sirve una sola vez y vence en {minutes} minutos. Al abrirlo verás un botón «Iniciar sesión»; hasta que lo pulses no se inicia la sesión.\n\nIniciar sesión en el navegador:\n{webUrl}\n\nAbrir en la app:\n{appUrl}\n\nSi no pediste este correo, ignóralo.",
+      "bodyHtml": "<p>Hola,</p><p>Te enviamos un enlace para iniciar sesión. Ábrelo en el dispositivo donde quieras entrar: sirve en cualquier navegador, aunque no sea el que usaste para pedirlo. El enlace sirve una sola vez y vence en {minutes} minutos. Al abrirlo verás un botón «Iniciar sesión»; hasta que lo pulses no se inicia la sesión.</p><p><a href=\"{webUrl}\">Iniciar sesión en el navegador</a></p><p><a href=\"{appUrl}\">Abrir en la app</a></p><p>Si no pediste este correo, ignóralo.</p>"
     },
     "magicLinkAppOnly": {
       "subject": "Tu enlace de acceso a flight_vis",

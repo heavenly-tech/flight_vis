@@ -5,7 +5,7 @@ use crate::club::{
     db::{now_ms, MagicConsumeError},
     routes::{club_db, is_secure},
 };
-use crate::html_csp::{strict_csp_with_script_nonce, HTML_STRICT_CSP, SENSITIVE_REFERRER_POLICY};
+use crate::html_csp::{HTML_STRICT_CSP, SENSITIVE_REFERRER_POLICY};
 use crate::{AppState, ClientIp, MAGIC_REDEEM_MAX_ATTEMPTS};
 use axum::{
     extract::{Query, State},
@@ -252,12 +252,12 @@ fn page_confirm_account(
     other_session_email: Option<&str>,
     token: &str,
     csrf: &str,
-    nonce: &str,
-    _csp: &str,
+    next: &str,
 ) -> String {
     let email_e = html_escape(email);
     let token_e = html_escape(token);
     let csrf_e = html_escape(csrf);
+    let next_e = html_escape(next);
     let warn = other_session_email
         .filter(|other| !other.eq_ignore_ascii_case(email))
         .map(|other| {
@@ -269,49 +269,44 @@ fn page_confirm_account(
         })
         .unwrap_or_default();
     format!(
-        r#"<!DOCTYPE html><html lang="es-CL"><head><meta charset="utf-8"><title>Confirmar acceso</title>
-<style>body{{font-family:system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;}}
-.warn{{background:#3b1a1a;border:1px solid #7f1d1d;padding:.75rem;border-radius:8px;}}
+        r#"<!DOCTYPE html><html lang="es-CL"><head><meta charset="utf-8"><title>Iniciar sesión</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;color:#15132a;}}
+.warn{{background:#fff4f4;border:1px solid #7f1d1d;padding:.75rem;border-radius:8px;}}
 button{{margin-top:1rem;width:100%;padding:.7rem;background:#ecebff;color:#15132a;border:0;border-radius:8px;font-weight:650;cursor:pointer;}}</style></head>
-<body><h1>Confirmar acceso</h1>
-<p>Vas a entrar como <strong>{email_e}</strong></p>
+<body><h1>Iniciar sesión en este dispositivo</h1>
+<p>Vas a entrar como <strong>{email_e}</strong>. El enlace no inicia sesión hasta que pulses el botón.</p>
 {warn}
 <form id="confirm" method="post" action="{ACCOUNT_WEB_MAGIC_PATH}">
 <input type="hidden" name="token" value="{token_e}">
 <input type="hidden" name="csrf" value="{csrf_e}">
-<button type="submit">Continuar</button>
+<input type="hidden" name="next" value="{next_e}">
+<button type="submit">Iniciar sesión</button>
 </form>
-<script nonce="{nonce}">history.replaceState(null,'',location.pathname);</script>
 </body></html>"#
     )
 }
 
-fn page_confirm_club(email: &str, token: &str, csrf: &str, nonce: &str) -> String {
+fn page_confirm_club(email: &str, token: &str, csrf: &str) -> String {
     let email_e = html_escape(email);
     let token_e = html_escape(token);
     let csrf_e = html_escape(csrf);
     format!(
-        r#"<!DOCTYPE html><html lang="es-CL"><head><meta charset="utf-8"><title>Confirmar acceso</title>
-<style>body{{font-family:system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;}}
+        r#"<!DOCTYPE html><html lang="es-CL"><head><meta charset="utf-8"><title>Iniciar sesión</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;color:#15132a;}}
 button{{margin-top:1rem;width:100%;padding:.7rem;background:#ecebff;color:#15132a;border:0;border-radius:8px;font-weight:650;cursor:pointer;}}</style></head>
-<body><h1>Confirmar acceso</h1>
-<p>Vas a entrar como <strong>{email_e}</strong></p>
+<body><h1>Iniciar sesión en este dispositivo</h1>
+<p>Vas a entrar como <strong>{email_e}</strong>. El enlace no inicia sesión hasta que pulses el botón.</p>
 <form id="confirm" method="post" action="{CLUB_WEB_MAGIC_PATH}">
 <input type="hidden" name="token" value="{token_e}">
 <input type="hidden" name="csrf" value="{csrf_e}">
-<button type="submit">Continuar</button>
+<button type="submit">Iniciar sesión</button>
 </form>
-<script nonce="{nonce}">history.replaceState(null,'',location.pathname);</script>
 </body></html>"#
     )
 }
 
 fn new_presession() -> String {
     auth::new_session_id()
-}
-
-fn csp_for_nonce(nonce: &str) -> String {
-    strict_csp_with_script_nonce(nonce)
 }
 
 async fn peek_account_token(db: &crate::club::db::ClubDb, token: &str, now: i64) -> MagicTokenView {
@@ -337,6 +332,7 @@ async fn magic_web_get(
     state: AppState,
     headers: HeaderMap,
     token: String,
+    next: Option<String>,
     kind: MagicWebKind,
 ) -> Response {
     if !magic_web_browser_enabled() {
@@ -365,26 +361,27 @@ async fn magic_web_get(
     }
     let presession = new_presession();
     let csrf = mint_magic_web_csrf(&presession);
-    let nonce = auth::new_session_id();
-    let csp = csp_for_nonce(&nonce);
     let secure = is_secure(&headers);
     let cookie = set_magic_web_session_cookie(&presession, secure);
+    let next = crate::auth::login_destination_after_account_auth(next.as_deref().unwrap_or("/"));
     let html = match kind {
         MagicWebKind::Account => {
             let other = current_account_email(db, &headers, now).await;
-            page_confirm_account(&view.email, other.as_deref(), &token, &csrf, &nonce, &csp)
+            page_confirm_account(&view.email, other.as_deref(), &token, &csrf, &next)
         }
-        MagicWebKind::Club => page_confirm_club(&view.email, &token, &csrf, &nonce),
+        MagicWebKind::Club => page_confirm_club(&view.email, &token, &csrf),
     };
     let mut res = (StatusCode::OK, Html(html)).into_response();
     res.headers_mut()
         .append(header::SET_COOKIE, cookie.parse().unwrap());
-    attach_headers(res, &csp)
+    attach_headers(res, HTML_STRICT_CSP)
 }
 
 #[derive(Deserialize)]
 struct MagicWebQuery {
     token: String,
+    #[serde(default)]
+    next: Option<String>,
 }
 
 async fn get_account_web_magic(
@@ -392,7 +389,7 @@ async fn get_account_web_magic(
     headers: HeaderMap,
     Query(q): Query<MagicWebQuery>,
 ) -> impl IntoResponse {
-    magic_web_get(state, headers, q.token, MagicWebKind::Account).await
+    magic_web_get(state, headers, q.token, q.next, MagicWebKind::Account).await
 }
 
 async fn get_club_web_magic(
@@ -400,13 +397,15 @@ async fn get_club_web_magic(
     headers: HeaderMap,
     Query(q): Query<MagicWebQuery>,
 ) -> impl IntoResponse {
-    magic_web_get(state, headers, q.token, MagicWebKind::Club).await
+    magic_web_get(state, headers, q.token, q.next, MagicWebKind::Club).await
 }
 
 #[derive(Deserialize)]
 struct MagicWebForm {
     token: String,
     csrf: String,
+    #[serde(default)]
+    next: Option<String>,
 }
 
 pub(crate) fn magic_redeem_throttled(
@@ -508,9 +507,16 @@ async fn post_account_web_magic(
             let cookie = auth::set_account_session_cookie(&session_id, secure);
             let clear_nonce = auth::clear_signup_nonce_cookie(secure);
             let clear_web = clear_magic_web_session_cookie(secure);
+            let dest = crate::auth::login_destination_after_account_auth(
+                form.next.as_deref().unwrap_or("/"),
+            );
+            let next_q: String = url::form_urlencoded::byte_serialize(dest.as_bytes()).collect();
             let mut res = (
                 StatusCode::FOUND,
-                [(header::LOCATION, "/account-clubs.html".to_string())],
+                [(
+                    header::LOCATION,
+                    format!("/account-clubs.html?next={next_q}"),
+                )],
             )
                 .into_response();
             res.headers_mut()
@@ -626,13 +632,30 @@ pub(crate) fn account_app_path_html_response(view: &MagicTokenView) -> Option<Re
 }
 
 pub(crate) fn account_magic_urls(public_url: &str, token: &str) -> (String, String) {
+    account_magic_urls_next(public_url, token, "/")
+}
+
+/// Browser and app URLs for one account magic token. `next` is passed through
+/// `login_destination_after_account_auth` and omitted when it is `/`.
+pub(crate) fn account_magic_urls_next(
+    public_url: &str,
+    token: &str,
+    next: &str,
+) -> (String, String) {
     let base = public_url.trim_end_matches('/');
     let app = format!("{base}/api/account/auth/magic?token={token}");
-    if magic_web_browser_enabled() {
+    let (mut web, mut app) = if magic_web_browser_enabled() {
         (format!("{base}{ACCOUNT_WEB_MAGIC_PATH}?token={token}"), app)
     } else {
         (app.clone(), app)
+    };
+    let safe = crate::auth::login_destination_after_account_auth(next);
+    if safe != "/" {
+        let q: String = url::form_urlencoded::byte_serialize(safe.as_bytes()).collect();
+        web = format!("{web}&next={q}");
+        app = format!("{app}&next={q}");
     }
+    (web, app)
 }
 
 pub(crate) fn club_magic_urls(public_url: &str, token: &str) -> (String, String) {
