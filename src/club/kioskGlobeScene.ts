@@ -121,6 +121,9 @@ export async function createKioskGlobeScene(
   container.dataset.autoCenterLon = "";
   container.dataset.autoZoom = "";
 
+  let destroyed = false;
+  let painted = false;
+
   const globe = await createGlobeScene(container, {
     creditContainer: creditsEl,
     msaaSamples: 1,
@@ -142,9 +145,8 @@ export async function createKioskGlobeScene(
   let drawLimitCtrl: KioskDrawLimitController | null = null;
   const defaultCenter = { lat: -33.456, lon: -70.548 };
   drawLimitCtrl = attachKioskGlobeDrawLimit(widget, defaultCenter, drawLimitKm);
+  container.dataset.drawDistanceKm = String(drawLimitKm);
 
-  let destroyed = false;
-  let painted = false;
   let followingAircraft = false;
   let followFocusKey: string | null = null;
   let baseEntity: Entity | null = null;
@@ -361,7 +363,7 @@ export async function createKioskGlobeScene(
       const range = Math.max(sphere.radius * 2.4, OVERVIEW_MIN_RANGE_M);
       unlockCamera();
       widget.camera.flyToBoundingSphere(sphere, {
-        offset: new HeadingPitchRange(0, CesiumMath.toRadians(-48), range),
+        offset: new HeadingPitchRange(0, FOLLOW_PITCH_RAD, range),
         duration: 0.9,
       });
       globe.requestRender();

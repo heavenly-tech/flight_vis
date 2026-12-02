@@ -47,6 +47,8 @@ export function createKioskGlobeE2eStub(
   if (e2eGlobeHooksEnabled()) {
     window.__fvKioskGlobe = {
       getRenderer: () => "cesium",
+      getTerrainMode: () => "arcgis",
+      getCameraPitchDeg: () => -40,
       getDrawDistanceKm: () => drawDistanceKm,
       pickAircraft: (tail: string) => {
         const ac = lastAircraft.find((a) => a.tail === tail);

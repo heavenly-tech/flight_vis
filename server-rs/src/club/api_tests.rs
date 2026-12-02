@@ -710,6 +710,127 @@ async fn kiosk_layout_patch_rejects_non_admin_and_invalid_body() {
     assert!(bad.status().is_client_error());
 }
 
+#[tokio::test]
+#[serial]
+async fn kiosk_layout_draw_distance_default_clamp_and_l145() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    fx.club.ensure_kiosk_qr_defaults(&club_id).await.unwrap();
+    sqlx::query("UPDATE pilots SET role = 'admin' WHERE id = $1")
+        .bind(&fx.pilot_a)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    fx.club
+        .ensure_membership_row(&fx.pilot_a, &club_id, "admin", "approved")
+        .await
+        .unwrap();
+    let admin_cookie = login_cookie(&mut fx.router, "a@test").await;
+
+    let disp0 = fx
+        .router
+        .call(
+            Request::builder()
+                .uri("/api/display/kiosk-layout")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(disp0.status(), StatusCode::OK);
+    let disp0_body = to_bytes(disp0.into_body(), usize::MAX).await.unwrap();
+    let disp0_json: serde_json::Value = serde_json::from_slice(&disp0_body).unwrap();
+    assert_eq!(
+        disp0_json.get("drawDistanceKm").and_then(|v| v.as_i64()),
+        Some(20)
+    );
+
+    let patch = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::from(
+                    r#"{"x":0.76,"y":0.76,"size":0.22,"aspect":1.7777777778,"draw_distance_km":77}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(patch.status(), StatusCode::OK);
+    let patch_body = to_bytes(patch.into_body(), usize::MAX).await.unwrap();
+    let layout: serde_json::Value = serde_json::from_slice(&patch_body).unwrap();
+    assert_eq!(
+        layout.get("drawDistanceKm").and_then(|v| v.as_i64()),
+        Some(75)
+    );
+
+    let cross_site = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, admin_cookie.clone())
+                .header("sec-fetch-site", "cross-site")
+                .body(Body::from(
+                    r#"{"x":0.76,"y":0.76,"size":0.22,"aspect":1.7777777778}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cross_site.status(), StatusCode::FORBIDDEN);
+
+    let wrong_ct = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "text/plain")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::from(
+                    r#"{"x":0.76,"y":0.76,"size":0.22,"aspect":1.7777777778}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wrong_ct.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    let snap = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie)
+                .body(Body::from(
+                    r#"{"x":0.76,"y":0.76,"size":0.22,"aspect":1.7777777778,"draw_distance_km":22}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(snap.status(), StatusCode::OK);
+    let snap_body = to_bytes(snap.into_body(), usize::MAX).await.unwrap();
+    let snap_json: serde_json::Value = serde_json::from_slice(&snap_body).unwrap();
+    assert_eq!(
+        snap_json.get("drawDistanceKm").and_then(|v| v.as_i64()),
+        Some(20)
+    );
+}
+
 async fn seed_second_club(db: &ClubDb, slug: &str) -> String {
     let id = crate::club::auth::new_id();
     let now = now_ms();

@@ -389,6 +389,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (openInLayoutEdit && canEditKioskLayout && editLayoutBtn && layoutEditor) {
       editLayoutBtn.setAttribute("aria-pressed", "true");
       layoutEditor.setEditMode(true);
+      drawDistancePanel?.syncChrome();
     }
   }
 
@@ -753,9 +754,11 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
         if (kioskGlobeE2eStubEnabled()) {
           const mod = await import("./kioskGlobeE2eStub");
           globeHandle = mod.createKioskGlobeE2eStub(mapContainer!, creditsEl, globeCallbacks);
+          globeHandle.setDrawDistanceKm(clampKioskDrawDistanceKm(layout.drawDistanceKm));
         } else {
           const mod = await import("./kioskGlobeScene");
           globeHandle = await mod.createKioskGlobeScene(mapContainer!, creditsEl, globeCallbacks);
+          globeHandle.setDrawDistanceKm(clampKioskDrawDistanceKm(layout.drawDistanceKm));
         }
         mapBackend = "cesium";
         if (!sessionEnded) renderKioskMap(lastAircraft);

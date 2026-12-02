@@ -152,7 +152,7 @@ impl ClubDb {
         draw_distance_km: Option<i32>,
     ) -> Result<KioskQrLayoutRow, DbError> {
         let layout = clamp_kiosk_qr_layout(x, y, size, aspect);
-        let draw_km = draw_distance_km.map(clamp_kiosk_draw_distance_km);
+        let draw_km = draw_distance_km.map(|k| clamp_kiosk_draw_distance_km(Some(k)));
         if let Some(km) = draw_km {
             sqlx::query(
                 "UPDATE clubs SET kiosk_qr_x = $1, kiosk_qr_y = $2, kiosk_qr_size = $3,
