@@ -831,6 +831,72 @@ async fn kiosk_layout_draw_distance_default_clamp_and_l145() {
     );
 }
 
+#[tokio::test]
+#[serial]
+async fn kiosk_layout_reset_l145_and_admin_success() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    fx.club.ensure_kiosk_qr_defaults(&club_id).await.unwrap();
+    sqlx::query("UPDATE pilots SET role = 'admin' WHERE id = $1")
+        .bind(&fx.pilot_a)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    fx.club
+        .ensure_membership_row(&fx.pilot_a, &club_id, "admin", "approved")
+        .await
+        .unwrap();
+    let admin_cookie = login_cookie(&mut fx.router, "a@test").await;
+
+    let ok = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/kiosk-layout/reset")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+
+    let cross = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/kiosk-layout/reset")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, admin_cookie.clone())
+                .header("sec-fetch-site", "cross-site")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cross.status(), StatusCode::FORBIDDEN);
+
+    let wrong_ct = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/kiosk-layout/reset")
+                .header(header::CONTENT_TYPE, "text/plain")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie)
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wrong_ct.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
+
 async fn seed_second_club(db: &ClubDb, slug: &str) -> String {
     let id = crate::club::auth::new_id();
     let now = now_ms();
