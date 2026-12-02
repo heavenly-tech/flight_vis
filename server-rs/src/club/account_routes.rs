@@ -1193,6 +1193,11 @@ async fn account_set_password(
             Json(json!({ "error": "weak password" })),
         )
             .into_response(),
+        Err(AccountSignupError::CommonPassword) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "common password" })),
+        )
+            .into_response(),
         Err(AccountSignupError::TooLong) => (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": "password too long" })),

@@ -62,6 +62,38 @@ pub fn new_share_token() -> String {
     new_device_token()
 }
 
+/// 32 random bytes, hex-encoded (64 chars). Password-reset links store only the SHA-256.
+pub fn new_password_reset_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+/// Exact-match denylist for new passwords. Compared after trim and ASCII lowercasing.
+pub fn password_is_common(password: &str) -> bool {
+    const DENY: &[&str] = &[
+        "password",
+        "password1",
+        "password123",
+        "12345678",
+        "123456789",
+        "1234567890",
+        "qwertyui",
+        "qwerty123",
+        "welcome1",
+        "contraseña",
+        "flightvis",
+        "admin123",
+        "changeme",
+        "iloveyou",
+        "abc12345",
+        "00000000",
+        "11111111",
+    ];
+    let normalized = password.trim().to_ascii_lowercase();
+    DENY.iter().any(|item| *item == normalized)
+}
+
 pub fn new_id() -> String {
     new_session_id()
 }

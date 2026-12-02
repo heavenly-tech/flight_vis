@@ -39,6 +39,8 @@ const authProxy: Record<string, string | ProxyOptions> = {
   "/logout": api,
   "/login": api,
   "/login/legacy": api,
+  "/recuperar": api,
+  "/auth/web": api,
   "/club-login.html": api,
   "/club-globe-screen.html": api,
   "/club-admin-kiosk-layout.html": api,
