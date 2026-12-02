@@ -49,11 +49,13 @@ steps:
         exit 1
 
   - name: e2e
-    image: mcr.microsoft.com/playwright:v1.61.1-noble
+    image: mcr.microsoft.com/playwright:v1.65.1-noble
     pull: false
     environment:
+      DEBIAN_FRONTEND: noninteractive
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
+      PLAYWRIGHT_BROWSERS_PATH: ${CI_WORKSPACE}/.cache/ms-playwright
     commands:
       - apt-get update
       - apt-get install -y --no-install-recommends curl ca-certificates ffmpeg libssl-dev pkg-config
@@ -62,6 +64,7 @@ steps:
       - rustc --version
       - node scripts/e2e-seed.mjs
       - npm ci
+      - npx playwright install --with-deps chromium
       - npm run test:e2e
 
   - name: cleanup
@@ -70,4 +73,4 @@ steps:
     when:
       - status: [success, failure]
     commands:
-      - rm -rf server-rs/target node_modules
+      - rm -rf server-rs/target node_modules .cache/ms-playwright
