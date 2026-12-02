@@ -17,18 +17,43 @@ function parseImageryTile(url: string): boolean {
   return /World_Imagery\/MapServer\/tile\/\d+\/\d+\/\d+/.test(url);
 }
 
-async function countImageryRequestsDuring(
+function parseTerrainTile(url: string): boolean {
+  return /elevation3d\.arcgis\.com/i.test(url) && !/f=pjson/i.test(url);
+}
+
+const GLOBE_HAZE_RGB = { r: 163, g: 184, b: 199 };
+
+async function readKioskGlobeCenterRgb(
   page: import("@playwright/test").Page,
-  ms: number,
-): Promise<number> {
-  let count = 0;
-  const handler = (req: import("@playwright/test").Request) => {
-    if (parseImageryTile(req.url())) count += 1;
-  };
-  page.on("request", handler);
-  await page.waitForTimeout(ms);
-  page.off("request", handler);
-  return count;
+): Promise<{ r: number; g: number; b: number }> {
+  return page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="kiosk-map"] canvas') as HTMLCanvasElement | null;
+    if (!canvas) return { r: 0, g: 0, b: 0 };
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    if (!gl) return { r: 0, g: 0, b: 0 };
+    const x = (canvas.width / 2) | 0;
+    const y = (canvas.height / 2) | 0;
+    const buf = new Uint8Array(4);
+    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    return { r: buf[0], g: buf[1], b: buf[2] };
+  });
+}
+
+function isNearGlobeHaze(rgb: { r: number; g: number; b: number }): boolean {
+  return (
+    Math.abs(rgb.r - GLOBE_HAZE_RGB.r) < 10 &&
+    Math.abs(rgb.g - GLOBE_HAZE_RGB.g) < 10 &&
+    Math.abs(rgb.b - GLOBE_HAZE_RGB.b) < 10
+  );
+}
+
+async function settleGlobeAndZoom(page: import("@playwright/test").Page, kioskMap: import("@playwright/test").Locator) {
+  await page.waitForTimeout(2_000);
+  const mapBox = (await kioskMap.boundingBox())!;
+  await page.mouse.wheel(mapBox.x + mapBox.width / 2, mapBox.y + mapBox.height / 2, 0, -180);
+  await page.waitForTimeout(500);
+  await page.mouse.wheel(mapBox.x + mapBox.width / 2, mapBox.y + mapBox.height / 2, 0, 120);
+  await page.waitForTimeout(500);
 }
 
 async function stubLayoutRoutes(
@@ -171,32 +196,78 @@ test("draw distance slider persists and updates without reload", async ({ page }
     .toBe(80);
 });
 
-test("imagery tile requests at 80 km meet or exceed 20 km window", async ({ page }) => {
+test("draw window loads stubbed imagery and terrain tiles (20 km and 80 km)", async ({ page }) => {
   await loginDemoAdmin(page);
-  await stubKioskMapAndBase(page, []);
-  await stubArcgisTiles(page);
+  await stubKioskDisplayApis(page);
+  await page.route(/services\.arcgisonline\.com/i, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      body: STUB_TILE,
+    });
+  });
+  await page.route("**/api/display/map", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ aircraft: [] }),
+    });
+  });
+  await page.route("**/api/display/base", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ icao: "SCTB", lat: -33.456, lon: -70.548, clubName: "Club demo" }),
+    });
+  });
 
-  await stubLayoutRoutes(page, 20);
-  await page.goto("/club-screen.html?e2eGlobeHooks=1", { waitUntil: "networkidle" });
-  const kioskMap = page.locator('[data-testid="kiosk-map"]');
-  const renderer = await waitForKioskMapReady(kioskMap);
-  test.skip(renderer !== "cesium", "Tile draw-limit counts require the Cesium kiosk backend");
+  const measureDrawKm = async (drawKm: number) => {
+    await stubLayoutRoutes(page, drawKm);
+    let imagery = 0;
+    let terrain = 0;
+    const onReq = (req: import("@playwright/test").Request) => {
+      const url = req.url();
+      if (parseImageryTile(url)) imagery += 1;
+      if (parseTerrainTile(url)) terrain += 1;
+    };
+    page.on("request", onReq);
+    await page.goto("/club-screen.html?e2eGlobeHooks=1", { waitUntil: "networkidle" });
+    const kioskMap = page.locator('[data-testid="kiosk-map"]');
+    const renderer = await waitForKioskMapReady(kioskMap);
+    test.skip(renderer !== "cesium", "Tile draw-limit counts require the Cesium kiosk backend");
+    await expect(kioskMap).toHaveAttribute("data-draw-distance-km", String(drawKm), { timeout: 15_000 });
+    await settleGlobeAndZoom(page, kioskMap);
+    try {
+      await page.waitForResponse((r) => parseTerrainTile(r.url()) && r.status() === 200, {
+        timeout: 20_000,
+      });
+      terrain += 1;
+    } catch {
+      // counted via onReq if tile traffic already happened
+    }
+    await page.waitForTimeout(4_000);
+    page.off("request", onReq);
+    const center = await readKioskGlobeCenterRgb(page);
+    return { imagery, terrain, center, drawKm };
+  };
 
-  const mapBox = (await kioskMap.boundingBox())!;
-  await page.mouse.wheel(mapBox.x + mapBox.width / 2, mapBox.y + mapBox.height / 2, 0, -120);
-  const at20 = await countImageryRequestsDuring(page, 4_000);
+  const at20 = await measureDrawKm(20);
+  const at80 = await measureDrawKm(80);
 
-  await stubLayoutRoutes(page, 80);
-  await page.goto("/club-screen.html?e2eGlobeHooks=1", { waitUntil: "networkidle" });
-  await waitForKioskMapReady(kioskMap);
-  const mapBox2 = (await kioskMap.boundingBox())!;
-  await page.mouse.wheel(mapBox2.x + mapBox2.width / 2, mapBox2.y + mapBox2.height / 2, 0, -120);
-  const at80 = await countImageryRequestsDuring(page, 4_000);
+  console.log(
+    JSON.stringify({
+      kioskDrawLimitTileRequests: {
+        km20: { imagery: at20.imagery, terrain: at20.terrain },
+        km80: { imagery: at80.imagery, terrain: at80.terrain },
+      },
+    }),
+  );
 
-  console.log(JSON.stringify({ kioskImageryTileRequests: { km20: at20, km80: at80 } }));
-  if (at20 + at80 === 0) {
-    await expect(kioskMap).toHaveAttribute("data-draw-distance-km", "80");
-    return;
-  }
-  expect(at80).toBeGreaterThanOrEqual(at20);
+  expect(at20.imagery, "20 km imagery tile requests").toBeGreaterThan(0);
+  expect(at20.terrain, "20 km terrain tile requests").toBeGreaterThan(0);
+  expect(at80.imagery, "80 km imagery tile requests").toBeGreaterThan(0);
+  expect(at80.terrain, "80 km terrain tile requests").toBeGreaterThan(0);
+  expect(at80.imagery).toBeGreaterThanOrEqual(at20.imagery);
+  expect(isNearGlobeHaze(at20.center), "20 km globe center pixel").toBe(false);
+  expect(isNearGlobeHaze(at80.center), "80 km globe center pixel").toBe(false);
 });

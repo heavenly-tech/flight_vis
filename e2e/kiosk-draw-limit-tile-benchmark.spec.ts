@@ -35,7 +35,7 @@ function isImageryTile(url: string): boolean {
 }
 
 function isTerrainTile(url: string): boolean {
-  return /elevation3d\.arcgis\.com.*\/tile\//i.test(url);
+  return /elevation3d\.arcgis\.com/i.test(url) && !/f=pjson/i.test(url);
 }
 
 function parseResponseBytes(headers: Record<string, string>): number {

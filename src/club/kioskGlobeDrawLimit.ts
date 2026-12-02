@@ -1,15 +1,25 @@
 import {
   Cartesian3,
+  ImageryLayer,
   Math as CesiumMath,
   Rectangle,
+  UrlTemplateImageryProvider,
   type CesiumWidget,
   type TerrainProvider,
   type Request,
 } from "cesium";
-import { HAZE_COLOR_HEX } from "../viz/globeScene";
+import { ESRI_CREDIT_TEXT, ESRI_IMAGERY_URL, HAZE_COLOR_HEX } from "../viz/globeScene";
 import { drawDistanceKmToMeters } from "./kioskDrawDistance";
 
 export type DrawLimitCenter = { lat: number; lon: number };
+
+/** Below this LOD the globe needs world-spanning terrain pyramids; cull only finer tiles. */
+const TERRAIN_DRAW_CULL_MIN_LEVEL = 8;
+
+/** Overview / follow camera range (m); keep far plane beyond this plus draw window. */
+const KIOSK_OVERVIEW_CAMERA_ALTITUDE_M = 12_000;
+const FRUSTUM_FAR_MAX_M = 2_000_000;
+const FRUSTUM_FAR_SLACK_M = 8_000;
 
 export function rectangleForRadiusMeters(lat: number, lon: number, radiusM: number): Rectangle {
   const latRad = CesiumMath.toRadians(lat);
@@ -23,7 +33,50 @@ export function rectangleForRadiusMeters(lat: number, lon: number, radiusM: numb
   );
 }
 
-/** Tile center within radius? (approximate for request filtering in e2e). */
+type TileCorner = "nw" | "ne" | "sw" | "se";
+
+function tileCornerDegrees(
+  level: number,
+  x: number,
+  y: number,
+  corner: TileCorner,
+): { lat: number; lon: number } {
+  const tiles = 2 ** level;
+  const dx = corner === "ne" || corner === "se" ? 1 : 0;
+  const dy = corner === "sw" || corner === "se" ? 1 : 0;
+  const lon = ((x + dx) / tiles) * 360 - 180;
+  const latRad = Math.PI * (1 - (2 * (y + dy)) / tiles);
+  const lat = CesiumMath.toDegrees(latRad);
+  return { lat, lon };
+}
+
+function pointWithinRadius(
+  lat: number,
+  lon: number,
+  center: DrawLimitCenter,
+  radiusM: number,
+): boolean {
+  const c = Cartesian3.fromDegrees(center.lon, center.lat, 0);
+  const p = Cartesian3.fromDegrees(lon, lat, 0);
+  return Cartesian3.distance(c, p) <= radiusM;
+}
+
+/** True when every corner lies outside the draw circle (safe to skip terrain tile). */
+export function tileFullyOutsideRadius(
+  level: number,
+  x: number,
+  y: number,
+  center: DrawLimitCenter,
+  radiusM: number,
+): boolean {
+  const corners: TileCorner[] = ["nw", "ne", "sw", "se"];
+  return corners.every((corner) => {
+    const { lat, lon } = tileCornerDegrees(level, x, y, corner);
+    return !pointWithinRadius(lat, lon, center, radiusM);
+  });
+}
+
+/** Tile center within radius? (approximate for tests). */
 export function tileGeographicCenterInRadius(
   level: number,
   x: number,
@@ -35,9 +88,7 @@ export function tileGeographicCenterInRadius(
   const lon = ((x + 0.5) / tiles) * 360 - 180;
   const latRad = Math.PI * (1 - (2 * (y + 0.5)) / tiles);
   const lat = CesiumMath.toDegrees(latRad);
-  const c = Cartesian3.fromDegrees(center.lon, center.lat, 0);
-  const p = Cartesian3.fromDegrees(lon, lat, 0);
-  return Cartesian3.distance(c, p) <= radiusM * 1.05;
+  return pointWithinRadius(lat, lon, center, radiusM);
 }
 
 export function wrapTerrainWithDrawLimit(
@@ -49,7 +100,10 @@ export function wrapTerrainWithDrawLimit(
       if (prop === "requestTileGeometry") {
         return (x: number, y: number, level: number, request?: Request) => {
           const { center, radiusM } = getState();
-          if (!tileGeographicCenterInRadius(level, x, y, center, radiusM)) {
+          if (
+            level >= TERRAIN_DRAW_CULL_MIN_LEVEL &&
+            tileFullyOutsideRadius(level, x, y, center, radiusM)
+          ) {
             return undefined;
           }
           return target.requestTileGeometry(x, y, level, request);
@@ -59,6 +113,32 @@ export function wrapTerrainWithDrawLimit(
       return typeof v === "function" ? v.bind(target) : v;
     },
   });
+}
+
+function replaceImageryLayer(widget: CesiumWidget, limitRect: Rectangle): void {
+  const layers = widget.imageryLayers;
+  const existing = layers.get(0);
+  if (existing) {
+    layers.remove(existing, true);
+  }
+  const provider = new UrlTemplateImageryProvider({
+    url: ESRI_IMAGERY_URL,
+    credit: ESRI_CREDIT_TEXT,
+    maximumLevel: 18,
+    rectangle: limitRect,
+  });
+  const layer = new ImageryLayer(provider, { rectangle: limitRect });
+  layers.add(layer);
+}
+
+function setFrustumFarForDrawWindow(widget: CesiumWidget, radiusM: number): void {
+  const frustum = widget.scene.camera.frustum as { far?: number };
+  if (typeof frustum.far !== "number") return;
+  const carto = widget.camera.positionCartographic;
+  const cameraAltM =
+    carto.height > 1 ? carto.height : KIOSK_OVERVIEW_CAMERA_ALTITUDE_M;
+  const minFar = radiusM + cameraAltM + FRUSTUM_FAR_SLACK_M;
+  frustum.far = Math.min(FRUSTUM_FAR_MAX_M, Math.max(frustum.far, minFar));
 }
 
 export type KioskDrawLimitController = {
@@ -76,43 +156,73 @@ export function attachKioskGlobeDrawLimit(
   let radiusM = drawDistanceKmToMeters(initialKm);
   let center = { ...initialCenter };
   let limitRect = rectangleForRadiusMeters(center.lat, center.lon, radiusM);
+  let debounceId: ReturnType<typeof setTimeout> | undefined;
+  let destroyed = false;
+  let imageryCullingActive = false;
 
   const state = () => ({ center, radiusM });
-  widget.terrainProvider = wrapTerrainWithDrawLimit(widget.terrainProvider, state);
+  let terrainWrapped = false;
+  const ensureTerrainWrapped = () => {
+    if (terrainWrapped || widget.isDestroyed()) return;
+    const inner = widget.terrainProvider;
+    if (inner && !(inner as unknown as { __kioskDrawLimit?: boolean }).__kioskDrawLimit) {
+      const wrapped = wrapTerrainWithDrawLimit(inner, state);
+      (wrapped as unknown as { __kioskDrawLimit?: boolean }).__kioskDrawLimit = true;
+      widget.terrainProvider = wrapped;
+      terrainWrapped = true;
+    }
+  };
 
-  const imageryLayer = widget.imageryLayers.get(0);
-
-  const applyVisualCull = () => {
+  const applyVisualCull = (withImagery: boolean) => {
+    if (destroyed || widget.isDestroyed()) return;
     limitRect = rectangleForRadiusMeters(center.lat, center.lon, radiusM);
     const scene = widget.scene;
     scene.fog.enabled = true;
     scene.fog.density = Math.max(1e-6, 2.2 / radiusM);
     scene.fog.minimumBrightness = 0.35;
-    scene.globe.baseColor = scene.globe.baseColor;
-    const frustum = scene.camera.frustum as { far?: number };
-    if (typeof frustum.far === "number") {
-      frustum.far = Math.min(2_000_000, radiusM * 1.2);
+    if (withImagery) {
+      replaceImageryLayer(widget, limitRect);
+      imageryCullingActive = true;
     }
-    if (imageryLayer) {
-      // ImageryLayer.rectangle is getter-only; cull via internal _rectangle.
-      (imageryLayer as unknown as { _rectangle: Rectangle })._rectangle = limitRect;
-    }
+    setFrustumFarForDrawWindow(widget, radiusM);
     scene.requestRender();
   };
 
-  applyVisualCull();
+  const queueApply = (withImagery: boolean) => {
+    if (debounceId !== undefined) clearTimeout(debounceId);
+    debounceId = setTimeout(() => {
+      debounceId = undefined;
+      applyVisualCull(withImagery);
+    }, 120);
+  };
+
+  ensureTerrainWrapped();
+  // Fog/frustum only until the kiosk camera is anchored on the club base (no imagery cull yet).
+  applyVisualCull(false);
 
   return {
     setDrawDistanceKm: (km) => {
       radiusM = drawDistanceKmToMeters(km);
-      applyVisualCull();
+      if (imageryCullingActive) queueApply(true);
+      else applyVisualCull(false);
     },
     setCenter: (next) => {
       center = { ...next };
-      applyVisualCull();
+      if (!imageryCullingActive) {
+        if (debounceId !== undefined) clearTimeout(debounceId);
+        debounceId = setTimeout(() => {
+          debounceId = undefined;
+          applyVisualCull(true);
+        }, 1_000);
+        return;
+      }
+      queueApply(true);
     },
     getRectangle: () => limitRect,
-    destroy: () => {},
+    destroy: () => {
+      destroyed = true;
+      if (debounceId !== undefined) clearTimeout(debounceId);
+    },
   };
 }
 

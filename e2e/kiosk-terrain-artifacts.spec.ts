@@ -29,12 +29,18 @@ test("kiosk 3D terrain and visualization-edit screenshots", async ({ page }) => 
     (res) => res.url().includes("elevation3d.arcgis.com") && res.status() === 200,
     { timeout: 120_000 },
   );
+  await page.waitForResponse(
+    (res) =>
+      res.url().includes("/World_Imagery/MapServer/tile/") &&
+      res.status() === 200,
+    { timeout: 120_000 },
+  );
   await expect
     .poll(async () => page.evaluate(() => window.__fvKioskGlobe?.getTerrainMode?.() ?? ""), {
       timeout: 120_000,
     })
     .toBe("arcgis");
-  await page.waitForTimeout(2_000);
+  await page.waitForTimeout(3_000);
   await saveKioskArtifactShot(page, "kiosk-3d-terrain.png");
 
   await page.route(/elevation3d\.arcgis\.com/i, (route) => route.abort("failed"));
