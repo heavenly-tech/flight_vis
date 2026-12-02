@@ -21,6 +21,48 @@ export async function saveKioskArtifactShot(
   });
 }
 
+function imageryZoomLevel(url: string): number | null {
+  const m = url.match(/World_Imagery\/MapServer\/tile\/(\d+)\//);
+  return m ? Number(m[1]) : null;
+}
+
+/** Refine Esri imagery before artifacts; hold 2s when `globe.tilesLoaded` is reported. */
+export async function waitForKioskGlobeTilesSettled(
+  page: import("@playwright/test").Page,
+  options?: { holdMs?: number; timeoutMs?: number; minZoom?: number },
+): Promise<void> {
+  const holdMs = options?.holdMs ?? 2_000;
+  const timeoutMs = options?.timeoutMs ?? 120_000;
+  const minZoom = options?.minZoom ?? 9;
+
+  await page.evaluate(() => window.__fvKioskGlobe?.requestRender?.());
+  await page
+    .waitForResponse(
+      (res) => {
+        const level = imageryZoomLevel(res.url());
+        return level !== null && level >= minZoom && res.status() === 200;
+      },
+      { timeout: Math.min(timeoutMs, 90_000) },
+    )
+    .catch(() => undefined);
+
+  let loadedAt: number | null = null;
+  const deadline = Date.now() + Math.min(timeoutMs, 35_000);
+  while (Date.now() < deadline) {
+    await page.evaluate(() => window.__fvKioskGlobe?.requestRender?.());
+    const loaded = await page.evaluate(() => window.__fvKioskGlobe?.getTilesLoaded?.() ?? false);
+    if (loaded) {
+      if (loadedAt === null) loadedAt = Date.now();
+      if (Date.now() - loadedAt >= holdMs) return;
+    } else {
+      loadedAt = null;
+    }
+    await page.waitForTimeout(400);
+  }
+
+  await page.waitForTimeout(holdMs);
+}
+
 export async function stubKioskDisplayApis(page: import("@playwright/test").Page) {
   await page.route("**/api/club/screen/qr.svg*", async (route) => {
     await route.fulfill({

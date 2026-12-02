@@ -48,9 +48,10 @@ import type { KioskViewResult } from "./kioskMapView";
 export { KIOSK_GLOBE_FOLLOW_IDLE_MS };
 
 const FOLLOW_PITCH_RAD = CesiumMath.toRadians(-40);
-const BASE_RANGE_M = 12_000;
+/** Wider overview so club base and surrounding relief read like prod kiosk TV. */
+const BASE_RANGE_M = 24_000;
 const FOCUS_RANGE_M = 4_200;
-const OVERVIEW_MIN_RANGE_M = 8_500;
+const OVERVIEW_MIN_RANGE_M = 20_000;
 
 export type KioskGlobeAircraft = {
   focusKey: string;
@@ -90,6 +91,8 @@ export type FvKioskGlobeE2e = {
   getTerrainMode?: () => GlobeTerrainMode;
   getCameraPitchDeg?: () => number;
   getDrawDistanceKm?: () => number;
+  getTilesLoaded?: () => boolean;
+  requestRender?: () => void;
   pickAircraft: (tail: string) => boolean;
   getView: () => string;
   painted: boolean;
@@ -127,11 +130,11 @@ export async function createKioskGlobeScene(
   const globe = await createGlobeScene(container, {
     creditContainer: creditsEl,
     msaaSamples: 1,
-    maxResolutionScale: 1.25,
+    maxResolutionScale: 1.5,
     maximumRequestsPerServer: 6,
     tileCacheSize: 192,
     terrain: "default",
-    terrainMaximumScreenSpaceError: 3,
+    terrainMaximumScreenSpaceError: 2,
     depthTestAgainstTerrain: true,
     onPostRender: () => {
       painted = true;
@@ -454,6 +457,8 @@ export async function createKioskGlobeScene(
       getTerrainMode: () => globe.getTerrainMode(),
       getCameraPitchDeg: () => CesiumMath.toDegrees(widget.camera.pitch),
       getDrawDistanceKm: () => drawLimitKm,
+      getTilesLoaded: () => widget.scene.globe.tilesLoaded,
+      requestRender: () => globe.requestRender(),
       pickAircraft: (tail: string) => {
         const ac = lastAircraft.find((a) => a.tail === tail);
         if (!ac) return false;

@@ -17,7 +17,7 @@ export type DrawLimitCenter = { lat: number; lon: number };
 const TERRAIN_DRAW_CULL_MIN_LEVEL = 8;
 
 /** Overview / follow camera range (m); keep far plane beyond this plus draw window. */
-const KIOSK_OVERVIEW_CAMERA_ALTITUDE_M = 12_000;
+const KIOSK_OVERVIEW_CAMERA_ALTITUDE_M = 24_000;
 const FRUSTUM_FAR_MAX_M = 2_000_000;
 const FRUSTUM_FAR_SLACK_M = 8_000;
 
@@ -115,12 +115,18 @@ export function wrapTerrainWithDrawLimit(
   });
 }
 
+function rectanglesNear(a: Rectangle, b: Rectangle, eps = 5e-5): boolean {
+  return (
+    Math.abs(a.west - b.west) < eps &&
+    Math.abs(a.east - b.east) < eps &&
+    Math.abs(a.north - b.north) < eps &&
+    Math.abs(a.south - b.south) < eps
+  );
+}
+
 function replaceImageryLayer(widget: CesiumWidget, limitRect: Rectangle): void {
   const layers = widget.imageryLayers;
   const existing = layers.get(0);
-  if (existing) {
-    layers.remove(existing, true);
-  }
   const provider = new UrlTemplateImageryProvider({
     url: ESRI_IMAGERY_URL,
     credit: ESRI_CREDIT_TEXT,
@@ -129,6 +135,14 @@ function replaceImageryLayer(widget: CesiumWidget, limitRect: Rectangle): void {
   });
   const layer = new ImageryLayer(provider, { rectangle: limitRect });
   layers.add(layer);
+  if (!existing) return;
+  const dropOld = () => {
+    if (widget.isDestroyed()) return;
+    if (layers.contains(existing)) layers.remove(existing, true);
+    widget.scene.requestRender();
+  };
+  if (layer.ready) dropOld();
+  else layer.readyEvent.addEventListener(dropOld);
 }
 
 function setFrustumFarForDrawWindow(widget: CesiumWidget, radiusM: number): void {
@@ -159,6 +173,7 @@ export function attachKioskGlobeDrawLimit(
   let debounceId: ReturnType<typeof setTimeout> | undefined;
   let destroyed = false;
   let imageryCullingActive = false;
+  let lastImageryCullRect: Rectangle | null = null;
 
   const state = () => ({ center, radiusM });
   let terrainWrapped = false;
@@ -181,7 +196,10 @@ export function attachKioskGlobeDrawLimit(
     scene.fog.density = Math.max(1e-6, 2.2 / radiusM);
     scene.fog.minimumBrightness = 0.35;
     if (withImagery) {
-      replaceImageryLayer(widget, limitRect);
+      if (!lastImageryCullRect || !rectanglesNear(lastImageryCullRect, limitRect)) {
+        replaceImageryLayer(widget, limitRect);
+        lastImageryCullRect = Rectangle.clone(limitRect, new Rectangle());
+      }
       imageryCullingActive = true;
     }
     setFrustumFarForDrawWindow(widget, radiusM);
