@@ -88,7 +88,14 @@ async fn web_magic_get_does_not_consume() {
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.status(), StatusCode::FOUND);
+    let loc = res
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(loc, ACCOUNT_WEB_MAGIC_PATH);
+    assert!(!loc.contains(&raw));
     let used: Option<i64> =
         sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
             .bind(auth::digest_token(&raw))
@@ -188,30 +195,13 @@ async fn web_post_redeems_then_app_complete_invalid() {
         .unwrap();
     let raw = mint_account(&db, email, None).await;
     let mut router = test_router(db.clone(), mailer).await;
-    let get = router
-        .call(
-            Request::builder()
-                .uri(format!("{ACCOUNT_WEB_MAGIC_PATH}?token={raw}"))
-                .body(axum::body::Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let cookie = get
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .find_map(|v| v.to_str().ok())
-        .and_then(|s| s.split(';').next())
-        .unwrap_or("")
-        .to_string();
-    let html = to_bytes(get.into_body(), usize::MAX).await.unwrap();
-    let html = String::from_utf8_lossy(&html);
-    let csrf = html
-        .split("name=\"csrf\" value=\"")
-        .nth(1)
-        .and_then(|r| r.split('"').next())
-        .expect("csrf");
+    let page = open_path(
+        &mut router,
+        &format!("{ACCOUNT_WEB_MAGIC_PATH}?token={raw}"),
+    )
+    .await;
+    let cookie = page.presession.expect("presession");
+    let csrf = csrf_from_html(&page.html);
     let post = router
         .call(
             Request::builder()
@@ -257,20 +247,13 @@ async fn nonce_bound_web_confirm_does_not_consume_and_app_nonce_still_matches() 
         .unwrap();
     let raw = mint_account(&db, email, Some(nonce)).await;
     let mut router = test_router(db.clone(), mailer).await;
-    let get = router
-        .call(
-            Request::builder()
-                .uri(format!("{ACCOUNT_WEB_MAGIC_PATH}?token={raw}"))
-                .body(axum::body::Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(get.status(), StatusCode::OK);
-    let body = to_bytes(get.into_body(), usize::MAX).await.unwrap();
-    let html = String::from_utf8_lossy(&body);
-    assert!(html.contains("Iniciar sesión en este dispositivo"));
-    assert!(!html.contains("<script"));
+    let page = open_path(
+        &mut router,
+        &format!("{ACCOUNT_WEB_MAGIC_PATH}?token={raw}"),
+    )
+    .await;
+    assert!(page.html.contains("Iniciar sesión en este dispositivo"));
+    assert!(!page.html.contains("<script"));
     let used: Option<i64> =
         sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
             .bind(auth::digest_token(&raw))
@@ -312,17 +295,9 @@ async fn app_complete_first_then_web_post_invalid() {
         .await
         .unwrap();
     assert_eq!(complete.status(), StatusCode::OK);
-    let get = router
-        .call(
-            Request::builder()
-                .uri(format!("{ACCOUNT_WEB_MAGIC_PATH}?token={raw}"))
-                .body(axum::body::Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let body = to_bytes(get.into_body(), usize::MAX).await.unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("no válido"));
+    let page = open_link_without_cookies(&mut router, &raw).await;
+    assert!(page.html.contains("no válido"));
+    assert!(page.presession.is_none());
 }
 
 #[tokio::test]
@@ -391,7 +366,7 @@ async fn confirm_page_shows_email_and_security_headers() {
         .unwrap();
     let raw = mint_account(&db, email, None).await;
     let mut router = test_router(db, mailer).await;
-    let res = router
+    let redirect = router
         .call(
             Request::builder()
                 .uri(format!("{ACCOUNT_WEB_MAGIC_PATH}?token={raw}"))
@@ -400,6 +375,26 @@ async fn confirm_page_shows_email_and_security_headers() {
         )
         .await
         .unwrap();
+    assert_eq!(redirect.status(), StatusCode::FOUND);
+    let loc = redirect
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(loc, ACCOUNT_WEB_MAGIC_PATH);
+    assert!(!loc.contains(&raw), "token must leave the address bar");
+    let presession = cookie_pair(redirect.headers(), MAGIC_WEB_SESSION_COOKIE).expect("presession");
+    let res = router
+        .call(
+            Request::builder()
+                .uri(ACCOUNT_WEB_MAGIC_PATH)
+                .header(header::COOKIE, &presession)
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
     assert!(res.headers().contains_key(header::CONTENT_SECURITY_POLICY));
     assert_eq!(
         res.headers()
@@ -413,11 +408,7 @@ async fn confirm_page_shows_email_and_security_headers() {
             .and_then(|v| v.to_str().ok()),
         Some("no-store")
     );
-    let has_presession = res
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .any(|c| c.to_str().unwrap_or("").contains(MAGIC_WEB_SESSION_COOKIE));
+    let has_presession = !presession.is_empty();
     let csp = res
         .headers()
         .get(header::CONTENT_SECURITY_POLICY)
@@ -570,32 +561,13 @@ async fn account_signup_without_nonce_still_works_via_browser_magic() {
         .find_map(|c| c.to_str().ok())
         .map(String::from)
         .expect("signup nonce cookie");
-    let get = router
-        .call(
-            Request::builder()
-                .uri(format!("{ACCOUNT_WEB_MAGIC_PATH}?token={token}"))
-                .header(header::ACCEPT, "text/html")
-                .body(axum::body::Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(get.status(), StatusCode::OK);
-    let presession_cookie = get
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .find_map(|c| c.to_str().ok())
-        .map(String::from)
-        .expect("presession");
-    let csrf = {
-        let html = to_bytes(get.into_body(), usize::MAX).await.unwrap();
-        let text = String::from_utf8_lossy(&html);
-        let needle = r#"name="csrf" value=""#;
-        let start = text.find(needle).expect("csrf input") + needle.len();
-        let end = text[start..].find('"').expect("csrf end");
-        text[start..start + end].to_string()
-    };
+    let page = open_path(
+        &mut router,
+        &format!("{ACCOUNT_WEB_MAGIC_PATH}?token={token}"),
+    )
+    .await;
+    let presession_cookie = page.presession.expect("presession");
+    let csrf = csrf_from_html(&page.html);
     let post = router
         .call(
             Request::builder()
@@ -706,17 +678,62 @@ fn browser_magic_path(body: &str) -> String {
 }
 
 async fn open_path(router: &mut axum::Router, path: &str) -> ConfirmPage {
+    open_path_with(router, path, None).await
+}
+
+async fn open_path_with(
+    router: &mut axum::Router,
+    path: &str,
+    extra_cookie: Option<&str>,
+) -> ConfirmPage {
+    let mut req = Request::builder().uri(path);
+    if let Some(cookie) = extra_cookie {
+        req = req.header(header::COOKIE, cookie);
+    }
     let res = router
-        .call(
-            Request::builder()
-                .uri(path)
-                .body(axum::body::Body::empty())
-                .unwrap(),
-        )
+        .call(req.body(axum::body::Body::empty()).unwrap())
         .await
         .unwrap();
+    if res.status() == StatusCode::FOUND {
+        let loc = res
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        assert!(
+            !loc.contains("token="),
+            "interstitial redirect must drop the token: {loc}"
+        );
+        let presession = cookie_pair(res.headers(), MAGIC_WEB_SESSION_COOKIE)
+            .filter(|pair| !pair.ends_with('='));
+        let follow_cookie = match (extra_cookie, presession.as_deref()) {
+            (Some(extra), Some(session)) => Some(format!("{extra}; {session}")),
+            (Some(extra), None) => Some(extra.to_string()),
+            (None, Some(session)) => Some(session.to_string()),
+            (None, None) => None,
+        };
+        let mut follow = Request::builder().uri(loc);
+        if let Some(cookie) = follow_cookie.as_deref() {
+            follow = follow.header(header::COOKIE, cookie);
+        }
+        let page = router
+            .call(follow.body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            to_bytes(page.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        return ConfirmPage { html, presession };
+    }
     assert_eq!(res.status(), StatusCode::OK);
-    let presession = cookie_pair(res.headers(), MAGIC_WEB_SESSION_COOKIE);
+    let presession =
+        cookie_pair(res.headers(), MAGIC_WEB_SESSION_COOKIE).filter(|pair| !pair.ends_with('='));
     let html = String::from_utf8(
         to_bytes(res.into_body(), usize::MAX)
             .await
@@ -844,30 +861,18 @@ async fn same_browser_that_requested_the_link_can_still_confirm() {
     let sent = post_magic_link(&mut router, email, "/", None, Some(device_a)).await;
     assert_eq!(sent.status(), StatusCode::OK);
     let token = web_token(&wait_mail(&mailer, email).await);
-    let get = router
-        .call(
-            Request::builder()
-                .uri(format!("{ACCOUNT_WEB_MAGIC_PATH}?token={token}"))
-                .header(header::COOKIE, device_a)
-                .body(axum::body::Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(get.status(), StatusCode::OK);
-    let presession = cookie_pair(get.headers(), MAGIC_WEB_SESSION_COOKIE).expect("presession");
-    let html = String::from_utf8(
-        to_bytes(get.into_body(), usize::MAX)
-            .await
-            .unwrap()
-            .to_vec(),
+    let page = open_path_with(
+        &mut router,
+        &format!("{ACCOUNT_WEB_MAGIC_PATH}?token={token}"),
+        Some(device_a),
     )
-    .unwrap();
+    .await;
+    let presession = page.presession.expect("presession");
     let post = confirm_post(
         &mut router,
         &token,
-        &csrf_from_html(&html),
-        &hidden_next(&html),
+        &csrf_from_html(&page.html),
+        &hidden_next(&page.html),
         &format!("{device_a}; {presession}"),
     )
     .await;
@@ -1078,4 +1083,274 @@ async fn app_complete_without_nonce_signs_in_other_device() {
         serde_json::from_slice(&to_bytes(ok.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(body["nonceMatched"], false);
     assert_eq!(body["email"], email);
+}
+
+async fn json_magic_peek(
+    router: &mut axum::Router,
+    token: &str,
+) -> axum::http::Response<axum::body::Body> {
+    router
+        .call(
+            Request::builder()
+                .uri(format!("/api/account/auth/magic?token={token}"))
+                .header(header::ACCEPT, "application/json")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+fn assert_peek_headers(res: &axum::http::Response<axum::body::Body>) {
+    assert_eq!(
+        res.headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    assert_eq!(
+        res.headers()
+            .get("x-content-type-options")
+            .and_then(|v| v.to_str().ok()),
+        Some("nosniff")
+    );
+    assert!(res.headers().get(header::SET_COOKIE).is_none());
+}
+
+#[tokio::test]
+#[serial]
+async fn json_magic_peek_does_not_consume_and_complete_still_works() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "peek-then-complete@example.com";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let raw = mint_account(&db, email, Some("requesting-device-16")).await;
+    let mut router = test_router(db.clone(), mailer).await;
+    let peek = json_magic_peek(&mut router, &raw).await;
+    assert_eq!(peek.status(), StatusCode::OK);
+    assert_peek_headers(&peek);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(peek.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(body["email"], email);
+    let used: Option<i64> =
+        sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
+            .bind(auth::digest_token(&raw))
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(used.is_none(), "JSON peek must not consume the token");
+    let complete = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/auth/magic/complete")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    serde_json::json!({ "token": raw }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(complete.status(), StatusCode::OK);
+    let done: serde_json::Value =
+        serde_json::from_slice(&to_bytes(complete.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(done["email"], email);
+    assert_eq!(done["nonceMatched"], false);
+}
+
+#[tokio::test]
+#[serial]
+async fn magic_get_json_and_html_follow_accept() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "peek-accept@example.com";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let raw = mint_account(&db, email, None).await;
+    let mut router = test_router(db, mailer).await;
+    let html = router
+        .call(
+            Request::builder()
+                .uri(format!("/api/account/auth/magic?token={raw}"))
+                .header(header::ACCEPT, "text/html")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(html.status(), StatusCode::FOUND);
+    let loc = html
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(loc.starts_with("/auth/web/magic?"));
+    assert!(html.headers().get(header::SET_COOKIE).is_none());
+    let bare = router
+        .call(
+            Request::builder()
+                .uri(format!("/api/account/auth/magic?token={raw}"))
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bare.status(), StatusCode::FOUND);
+    let typed = router
+        .call(
+            Request::builder()
+                .uri(format!("/api/account/auth/magic?token={raw}"))
+                .header(header::ACCEPT, "application/json; charset=utf-8")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(typed.status(), StatusCode::OK);
+    assert_peek_headers(&typed);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(typed.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(body["email"], email);
+}
+
+#[tokio::test]
+#[serial]
+async fn json_magic_peek_rejects_unknown_used_and_expired() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "peek-status@example.com";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let raw = mint_account(&db, email, None).await;
+    let mut router = test_router(db.clone(), mailer).await;
+    let unknown = json_magic_peek(&mut router, "not-a-real-magic-token").await;
+    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+    assert_peek_headers(&unknown);
+    let unknown_body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(unknown.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(unknown_body["error"], "invalid");
+
+    sqlx::query("UPDATE magic_login_tokens SET expires_at = $1 WHERE token_hash = $2")
+        .bind(crate::club::db::now_ms() - 1_000)
+        .bind(auth::digest_token(&raw))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let expired = json_magic_peek(&mut router, &raw).await;
+    assert_eq!(expired.status(), StatusCode::GONE);
+    let expired_body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(expired.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(expired_body["error"], "expired");
+    let used: Option<i64> =
+        sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
+            .bind(auth::digest_token(&raw))
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(used.is_none());
+
+    let live = mint_account(&db, email, None).await;
+    let _ = db
+        .consume_account_magic(&live, None, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let again = json_magic_peek(&mut router, &live).await;
+    assert_eq!(again.status(), StatusCode::BAD_REQUEST);
+    let again_body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(again.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(again_body["error"], "invalid");
+}
+
+#[tokio::test]
+#[serial]
+async fn json_magic_peek_is_rate_limited_per_ip() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "peek-rate@example.com";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let raw = mint_account(&db, email, None).await;
+    let mut router = test_router(db.clone(), mailer).await;
+    for i in 0..MAGIC_REDEEM_MAX_ATTEMPTS {
+        let res = json_magic_peek(&mut router, &format!("guess-token-{i}-not-real")).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+    let blocked = json_magic_peek(&mut router, &raw).await;
+    assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_peek_headers(&blocked);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(blocked.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(body["error"], "too many attempts");
+    let used: Option<i64> =
+        sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
+            .bind(auth::digest_token(&raw))
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(used.is_none());
+}
+
+#[tokio::test]
+#[serial]
+async fn cross_site_magic_confirm_post_does_not_consume() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = Mailer::from_env(MailOutbox::default());
+    let email = "cross-site-confirm@example.com";
+    db.create_account(email, None, crate::club::db::now_ms())
+        .await
+        .unwrap();
+    let raw = mint_account(&db, email, None).await;
+    let mut router = test_router(db.clone(), mailer).await;
+    let page = open_link_without_cookies(&mut router, &raw).await;
+    let presession = page.presession.expect("presession");
+    let csrf = csrf_from_html(&page.html);
+    let blocked = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri(ACCOUNT_WEB_MAGIC_PATH)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(header::COOKIE, &presession)
+                .header("sec-fetch-site", "cross-site")
+                .body(axum::body::Body::from(format!(
+                    "token={raw}&csrf={csrf}&next=%2F"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), StatusCode::FORBIDDEN);
+    let blocked_body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(blocked.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(blocked_body["error"], "csrf");
+    let used: Option<i64> =
+        sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
+            .bind(auth::digest_token(&raw))
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(used.is_none());
+    let club = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/auth/web/club-magic")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("sec-fetch-site", "cross-site")
+                .body(axum::body::Body::from("token=anything&csrf=nope"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(club.status(), StatusCode::FORBIDDEN);
+    let ok = confirm_post(&mut router, &raw, &csrf, "%2F", &presession).await;
+    assert_eq!(ok.status(), StatusCode::FOUND);
 }

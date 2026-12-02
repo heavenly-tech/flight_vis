@@ -309,6 +309,79 @@ fn new_presession() -> String {
     auth::new_session_id()
 }
 
+const PRESESSION_STASH_TTL_MS: i64 = 900_000;
+const PRESESSION_STASH_CAP: usize = 1024;
+
+struct PresessionStash {
+    token: String,
+    next: String,
+    expires_ms: i64,
+}
+
+fn presession_stashes(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, PresessionStash>> {
+    static STASHES: OnceLock<std::sync::Mutex<std::collections::HashMap<String, PresessionStash>>> =
+        OnceLock::new();
+    STASHES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn remember_presession(id: &str, token: &str, next: &str, now: i64) {
+    let mut map = presession_stashes()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    map.retain(|_, stash| stash.expires_ms > now);
+    if map.len() >= PRESESSION_STASH_CAP {
+        if let Some(oldest) = map.keys().next().cloned() {
+            map.remove(&oldest);
+        }
+    }
+    map.insert(
+        id.to_string(),
+        PresessionStash {
+            token: token.to_string(),
+            next: next.to_string(),
+            expires_ms: now + PRESESSION_STASH_TTL_MS,
+        },
+    );
+}
+
+fn lookup_presession(id: &str, now: i64) -> Option<(String, String)> {
+    let mut map = presession_stashes()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    let expired = map.get(id).is_some_and(|stash| stash.expires_ms <= now);
+    if expired {
+        map.remove(id);
+        return None;
+    }
+    map.get(id)
+        .map(|stash| (stash.token.clone(), stash.next.clone()))
+}
+
+fn forget_presession(id: &str) {
+    presession_stashes()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .remove(id);
+}
+
+fn view_can_confirm(view: &MagicTokenView) -> bool {
+    !view.app_bound && !view.invalid && !view.used && !view.expired
+}
+
+fn redirect_off_token_query(kind: MagicWebKind, cookie: Option<String>) -> Response {
+    let loc = match kind {
+        MagicWebKind::Account => ACCOUNT_WEB_MAGIC_PATH,
+        MagicWebKind::Club => CLUB_WEB_MAGIC_PATH,
+    };
+    let mut res = (StatusCode::FOUND, [(header::LOCATION, loc)]).into_response();
+    if let Some(cookie) = cookie {
+        res.headers_mut()
+            .append(header::SET_COOKIE, cookie.parse().unwrap());
+    }
+    attach_headers(res, HTML_STRICT_CSP)
+}
+
 async fn peek_account_token(db: &crate::club::db::ClubDb, token: &str, now: i64) -> MagicTokenView {
     db.peek_account_magic_web(token, now).await
 }
@@ -335,15 +408,34 @@ async fn magic_web_get(
     next: Option<String>,
     kind: MagicWebKind,
 ) -> Response {
-    if !magic_web_browser_enabled() {
-        return attach_headers(
-            Html(page_temporarily_unavailable()).into_response(),
-            HTML_STRICT_CSP,
-        );
-    }
     let token = token.trim().to_string();
-    if token.is_empty() {
-        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
+    if !token.is_empty() {
+        return stash_token_and_redirect(state, &headers, token, next, kind).await;
+    }
+    render_presession_page(state, &headers, kind).await
+}
+
+/// GET with `?token=` stashes the bearer token in the presession and redirects
+/// to the same path with no query, so the address bar and history do not keep it.
+async fn stash_token_and_redirect(
+    state: AppState,
+    headers: &HeaderMap,
+    token: String,
+    next: Option<String>,
+    kind: MagicWebKind,
+) -> Response {
+    let secure = is_secure(headers);
+    let prior = parse_magic_web_session(headers);
+    let drop_prior = |prior: &Option<String>| {
+        if let Some(old) = prior {
+            forget_presession(old);
+        }
+        prior
+            .as_ref()
+            .map(|_| clear_magic_web_session_cookie(secure))
+    };
+    if !magic_web_browser_enabled() {
+        return redirect_off_token_query(kind, drop_prior(&prior));
     }
     let Some(db) = club_db(&state) else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -353,33 +445,68 @@ async fn magic_web_get(
         MagicWebKind::Account => peek_account_token(db, &token, now).await,
         MagicWebKind::Club => peek_club_token(db, &token, now).await,
     };
+    if !view_can_confirm(&view) {
+        return redirect_off_token_query(kind, drop_prior(&prior));
+    }
+    let _ = drop_prior(&prior);
+    let next = crate::auth::login_destination_after_account_auth(next.as_deref().unwrap_or("/"));
+    let presession = new_presession();
+    remember_presession(&presession, &token, &next, now);
+    let cookie = set_magic_web_session_cookie(&presession, secure);
+    redirect_off_token_query(kind, Some(cookie))
+}
+
+async fn render_presession_page(
+    state: AppState,
+    headers: &HeaderMap,
+    kind: MagicWebKind,
+) -> Response {
+    if !magic_web_browser_enabled() {
+        return attach_headers(
+            Html(page_temporarily_unavailable()).into_response(),
+            HTML_STRICT_CSP,
+        );
+    }
+    let Some(presession) = parse_magic_web_session(headers) else {
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
+    };
+    let now = now_ms();
+    let Some((token, next)) = lookup_presession(&presession, now) else {
+        return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
+    };
+    let Some(db) = club_db(&state) else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let view = match kind {
+        MagicWebKind::Account => peek_account_token(db, &token, now).await,
+        MagicWebKind::Club => peek_club_token(db, &token, now).await,
+    };
     if view.app_bound {
+        forget_presession(&presession);
         return attach_headers(Html(page_app_bound()).into_response(), HTML_STRICT_CSP);
     }
-    if view.invalid || view.used || view.expired {
+    if !view_can_confirm(&view) {
+        forget_presession(&presession);
         return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
-    let presession = new_presession();
     let csrf = mint_magic_web_csrf(&presession);
-    let secure = is_secure(&headers);
-    let cookie = set_magic_web_session_cookie(&presession, secure);
-    let next = crate::auth::login_destination_after_account_auth(next.as_deref().unwrap_or("/"));
     let html = match kind {
         MagicWebKind::Account => {
-            let other = current_account_email(db, &headers, now).await;
+            let other = current_account_email(db, headers, now).await;
             page_confirm_account(&view.email, other.as_deref(), &token, &csrf, &next)
         }
         MagicWebKind::Club => page_confirm_club(&view.email, &token, &csrf),
     };
-    let mut res = (StatusCode::OK, Html(html)).into_response();
-    res.headers_mut()
-        .append(header::SET_COOKIE, cookie.parse().unwrap());
-    attach_headers(res, HTML_STRICT_CSP)
+    attach_headers(
+        (StatusCode::OK, Html(html)).into_response(),
+        HTML_STRICT_CSP,
+    )
 }
 
 #[derive(Deserialize)]
 struct MagicWebQuery {
-    token: String,
+    #[serde(default)]
+    token: Option<String>,
     #[serde(default)]
     next: Option<String>,
 }
@@ -389,7 +516,14 @@ async fn get_account_web_magic(
     headers: HeaderMap,
     Query(q): Query<MagicWebQuery>,
 ) -> impl IntoResponse {
-    magic_web_get(state, headers, q.token, q.next, MagicWebKind::Account).await
+    magic_web_get(
+        state,
+        headers,
+        q.token.unwrap_or_default(),
+        q.next,
+        MagicWebKind::Account,
+    )
+    .await
 }
 
 async fn get_club_web_magic(
@@ -397,7 +531,14 @@ async fn get_club_web_magic(
     headers: HeaderMap,
     Query(q): Query<MagicWebQuery>,
 ) -> impl IntoResponse {
-    magic_web_get(state, headers, q.token, q.next, MagicWebKind::Club).await
+    magic_web_get(
+        state,
+        headers,
+        q.token.unwrap_or_default(),
+        q.next,
+        MagicWebKind::Club,
+    )
+    .await
 }
 
 #[derive(Deserialize)]
@@ -453,6 +594,9 @@ async fn post_account_web_magic(
     client_ip: ClientIp,
     Form(form): Form<MagicWebForm>,
 ) -> impl IntoResponse {
+    if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
+        return (status, axum::Json(json!({ "error": "csrf" }))).into_response();
+    }
     if !magic_web_browser_enabled() {
         return attach_headers(
             Html(page_temporarily_unavailable()).into_response(),
@@ -493,6 +637,9 @@ async fn post_account_web_magic(
     {
         Ok(redeem) => {
             magic_redeem_record(&state.account_magic_redeem_throttle, ip, token, now_sec);
+            if let Some(id) = parse_magic_web_session(&headers) {
+                forget_presession(&id);
+            }
             let account = &redeem.account;
             let session_id = db
                 .create_account_session_auth(
@@ -540,6 +687,9 @@ async fn post_club_web_magic(
     client_ip: ClientIp,
     Form(form): Form<MagicWebForm>,
 ) -> impl IntoResponse {
+    if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
+        return (status, axum::Json(json!({ "error": "csrf" }))).into_response();
+    }
     if !magic_web_browser_enabled() {
         return attach_headers(
             Html(page_temporarily_unavailable()).into_response(),
@@ -567,10 +717,16 @@ async fn post_club_web_magic(
         return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     if db.try_consume_magic_club_verify(token, now).await.is_ok() {
+        if let Some(id) = parse_magic_web_session(&headers) {
+            forget_presession(&id);
+        }
         magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
         return attach_headers(Html(page_invalid_magic()).into_response(), HTML_STRICT_CSP);
     }
     if let Ok(pilot_id) = db.try_consume_magic_verify(token, now).await {
+        if let Some(id) = parse_magic_web_session(&headers) {
+            forget_presession(&id);
+        }
         magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
         if let Ok(session_id) = db.create_pilot_session(&pilot_id, now).await {
             let secure = is_secure(&headers);
@@ -589,6 +745,9 @@ async fn post_club_web_magic(
     let club_id = db.default_club_id().await.unwrap_or_default();
     match db.consume_magic_login(token, &club_id, now).await {
         Ok((session_id, _pilot)) => {
+            if let Some(id) = parse_magic_web_session(&headers) {
+                forget_presession(&id);
+            }
             magic_redeem_record(&state.club_magic_redeem_throttle, ip, token, now_sec);
             let secure = is_secure(&headers);
             let cookie = set_session_cookie(&session_id, secure);

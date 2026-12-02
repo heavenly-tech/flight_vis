@@ -9,7 +9,7 @@ use axum::{
     body::Bytes,
     extract::{Path, State},
     http::{header, HeaderMap, StatusCode},
-    response::{Html, IntoResponse},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -808,11 +808,85 @@ fn account_magic_html_escape(raw: &str) -> String {
         .replace('>', "&gt;")
 }
 
+fn magic_peek_json(status: StatusCode, body: serde_json::Value) -> Response {
+    let mut res = (status, Json(body)).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().expect("cache"));
+    res.headers_mut().insert(
+        header::HeaderName::from_static("x-content-type-options"),
+        "nosniff".parse().expect("nosniff"),
+    );
+    res
+}
+
+fn accept_wants_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(crate::auth::accept_wants_json)
+}
+
+/// `GET /api/account/auth/magic` with `Accept: application/json`.
+/// Reports the account email and does not consume the token, mint a session, or set a cookie.
+/// The raw token is not logged.
+async fn account_magic_json_peek(state: &AppState, client_ip: &str, token: &str) -> Response {
+    let now_sec = (now_ms() / 1000).max(0) as u64;
+    let token = token.trim();
+    if let Err(retry) = super::magic_web::magic_redeem_throttled(
+        &state.account_magic_redeem_throttle,
+        client_ip,
+        token,
+        now_sec,
+    ) {
+        let mut res = magic_peek_json(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({ "error": "too many attempts" }),
+        );
+        res.headers_mut().insert(
+            header::RETRY_AFTER,
+            retry.to_string().parse().expect("retry"),
+        );
+        return res;
+    }
+    super::magic_web::magic_redeem_record(
+        &state.account_magic_redeem_throttle,
+        client_ip,
+        token,
+        now_sec,
+    );
+    let Some(db) = club_db(state) else {
+        return magic_peek_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({ "error": "club disabled" }),
+        );
+    };
+    if token.is_empty() {
+        return magic_peek_json(StatusCode::BAD_REQUEST, json!({ "error": "invalid" }));
+    }
+    let view = db.peek_account_magic_web(token, now_ms()).await;
+    if view.invalid || view.used {
+        return magic_peek_json(StatusCode::BAD_REQUEST, json!({ "error": "invalid" }));
+    }
+    if view.expired {
+        return magic_peek_json(StatusCode::GONE, json!({ "error": "expired" }));
+    }
+    magic_peek_json(StatusCode::OK, json!({ "email": view.email }))
+}
+
 async fn get_account_magic(
     State(state): State<AppState>,
-    _headers: HeaderMap,
+    headers: HeaderMap,
+    client_ip: crate::ClientIp,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
-) -> impl IntoResponse {
+) -> Response {
+    if accept_wants_json(&headers) {
+        return account_magic_json_peek(
+            &state,
+            &client_ip.0,
+            q.get("token").map(String::as_str).unwrap_or(""),
+        )
+        .await;
+    }
     let Some(token) = q.get("token") else {
         return super::magic_web::account_app_path_html_response(
             &super::magic_web::MagicTokenView {
