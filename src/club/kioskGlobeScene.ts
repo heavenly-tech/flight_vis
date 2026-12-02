@@ -400,6 +400,12 @@ export async function createKioskGlobeScene(
     () => followCtrl.noteInteraction(),
   );
 
+  const onDblClick = () => {
+    followCtrl.noteInteraction();
+    breakFollowByGesture();
+  };
+  container.addEventListener("dblclick", onDblClick);
+
   const pickHandler = new ScreenSpaceEventHandler(widget.scene.canvas);
   pickHandler.setInputAction((movement: { position: Cartesian2 }) => {
     const picked = widget.scene.pick(movement.position);
@@ -487,6 +493,7 @@ export async function createKioskGlobeScene(
       destroyed = true;
       pickHandler.destroy();
       detachGestures();
+      container.removeEventListener("dblclick", onDblClick);
       followCtrl.detach();
       for (const key of [...trailPrimitives.keys()]) removeTrail(key);
       for (const ent of aircraftEntities.values()) widget.entities.remove(ent);

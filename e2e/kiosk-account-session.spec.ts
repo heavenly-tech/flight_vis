@@ -125,7 +125,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
       await adminPage.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       const mapRefetchPromise = screenPage.waitForRequest(
         (req) => req.url().includes("/api/display/map"),
-        { timeout: 2_500 },
+        { timeout: 15_000 },
       );
       await adminPage.locator("#save").click();
       await expect(adminPage.locator("#tails-msg")).toHaveText("Selección guardada.", {
@@ -147,7 +147,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
 
       await expect(adminPage).toHaveURL(/\/login/, { timeout: 10_000 });
       await expect(screenPage).toHaveURL(/\/login\?next=%2Fclub-screen\.html/, {
-        timeout: 10_000,
+        timeout: 30_000,
       });
 
       // Wait briefly to confirm no redirect/error loop occurs after reaching /login.

@@ -44,6 +44,52 @@ export async function installForceKiosk2d(page: import("@playwright/test").Page)
   });
 }
 
+export async function waitForKioskMapReady(
+  kioskMap: import("@playwright/test").Locator,
+): Promise<"cesium" | "2d"> {
+  await expect(kioskMap).toBeVisible({ timeout: 30_000 });
+  let renderer = "";
+  await expect
+    .poll(async () => {
+      renderer = (await kioskMap.getAttribute("data-map-renderer")) ?? "";
+      return renderer;
+    }, { timeout: 90_000 })
+    .toMatch(/^(cesium|2d)$/);
+  if (renderer === "cesium") {
+    await expect(kioskMap.locator("canvas")).toBeVisible({ timeout: 30_000 });
+  }
+  return renderer as "cesium" | "2d";
+}
+
+/** Drags on the kiosk map until follow mode pauses (works for Cesium and 2D). */
+export async function dragKioskMapToPauseFollow(
+  page: import("@playwright/test").Page,
+  kioskMap: import("@playwright/test").Locator,
+  opts?: { fromX?: number; fromY?: number; deltaX?: number; deltaY?: number },
+): Promise<void> {
+  const mapBox = (await kioskMap.boundingBox())!;
+  const fromX = mapBox.x + mapBox.width * (opts?.fromX ?? 0.5);
+  const fromY = mapBox.y + mapBox.height * (opts?.fromY ?? 0.65);
+  const deltaX = opts?.deltaX ?? -110;
+  const deltaY = opts?.deltaY ?? 45;
+  await page.mouse.move(fromX, fromY);
+  await page.mouse.down();
+  await page.mouse.move(fromX + deltaX, fromY + deltaY, { steps: 12 });
+  await page.mouse.up();
+  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: 15_000 });
+}
+
+/** Scroll wheel on the map (reliable on SwiftShader Cesium after a recenter/flyTo). */
+export async function wheelKioskMapToPauseFollow(
+  page: import("@playwright/test").Page,
+  kioskMap: import("@playwright/test").Locator,
+): Promise<void> {
+  const mapBox = (await kioskMap.boundingBox())!;
+  await page.mouse.move(mapBox.x + mapBox.width * 0.5, mapBox.y + mapBox.height * 0.55);
+  await page.mouse.wheel(0, 160);
+  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: 15_000 });
+}
+
 export async function loginDemoAdmin(page: import("@playwright/test").Page) {
   const login = await page.request.post("/api/club/login", {
     data: { email: "admin@demo.test", password: "password12" },

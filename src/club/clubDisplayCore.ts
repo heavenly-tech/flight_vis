@@ -171,9 +171,13 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     layoutEditor = null;
     mapPanController?.unbind();
     mapPanController = null;
-    globeHandle?.destroy();
-    globeHandle = null;
     onRedirectToLogin(kioskLoginUrl);
+    try {
+      globeHandle?.destroy();
+    } catch {
+      /* page is navigating away */
+    }
+    globeHandle = null;
   }
 
   function isAuthFailure(status: number): boolean {
