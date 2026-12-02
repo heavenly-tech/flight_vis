@@ -9,6 +9,76 @@ use sqlx::Row;
 
 pub const ACCOUNT_MAGIC_TTL_MS: i64 = 15 * 60 * 1000;
 
+pub const PASSWORD_RESET_PURPOSE: &str = "password_reset";
+pub const PASSWORD_RESET_TTL_MS: i64 = 30 * 60 * 1000;
+pub const PASSWORD_RESET_WINDOW_MS: i64 = 60 * 60 * 1000;
+pub const PASSWORD_RESET_MAX_PER_EMAIL: i64 = 5;
+pub const PASSWORD_RESET_MAX_PER_IP: i64 = 20;
+/// Hard cap on rows kept in `password_reset_send_log` after pruning expired ones.
+pub const PASSWORD_RESET_LOG_CAP: i64 = 4096;
+
+#[derive(Debug, Clone)]
+pub struct PasswordResetIssued {
+    pub raw_token: String,
+    pub email: String,
+    pub locale: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PasswordResetView {
+    #[allow(dead_code)]
+    pub account_id: String,
+    #[allow(dead_code)]
+    pub email: String,
+    pub invalid: bool,
+    pub expired: bool,
+    pub used: bool,
+}
+
+impl PasswordResetView {
+    fn invalid() -> Self {
+        Self {
+            account_id: String::new(),
+            email: String::new(),
+            invalid: true,
+            expired: false,
+            used: false,
+        }
+    }
+
+    pub fn can_confirm(&self) -> bool {
+        !self.invalid && !self.expired && !self.used
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordResetError {
+    Invalid,
+    Expired,
+    Used,
+    WeakPassword,
+    CommonPassword,
+    TooLong,
+    Db,
+}
+
+pub(crate) fn normalize_reset_email(email: &str) -> String {
+    let mut out = email.trim().to_ascii_lowercase();
+    if out.len() > 254 {
+        out.truncate(254);
+        while !out.is_char_boundary(out.len()) {
+            out.pop();
+        }
+    }
+    out
+}
+
+fn reset_retry_after(oldest_ts_ms: i64, now: i64) -> u64 {
+    let retry_at = oldest_ts_ms.saturating_add(PASSWORD_RESET_WINDOW_MS);
+    let delta_ms = retry_at.saturating_sub(now).max(1);
+    ((delta_ms + 999) / 1000) as u64
+}
+
 #[derive(Debug, Clone)]
 pub struct AccountRow {
     pub id: String,
@@ -35,6 +105,7 @@ pub struct MembershipRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountSignupError {
     WeakPassword,
+    CommonPassword,
     TooLong,
     WrongPassword,
     AuthRequired,
@@ -715,6 +786,9 @@ impl ClubDb {
         if password.as_bytes().len() > auth::ACCOUNT_PASSWORD_MAX_BYTES {
             return Err(AccountSignupError::TooLong);
         }
+        if auth::password_is_common(password) {
+            return Err(AccountSignupError::CommonPassword);
+        }
         Ok(())
     }
 
@@ -844,6 +918,279 @@ impl ClubDb {
         .map_err(|_| AccountSignupError::Db)?;
         tx.commit().await.map_err(|_| AccountSignupError::Db)?;
         Ok(())
+    }
+
+    /// Reserve one password-reset request. `Ok(None)` means the caller may continue.
+    /// `Ok(Some(retry_after_secs))` means the email or IP window, or the table cap, is full.
+    /// Rows older than the window are deleted first so the table stays bounded.
+    pub async fn reserve_password_reset_send(
+        &self,
+        email: &str,
+        ip: &str,
+        now: i64,
+    ) -> Result<Option<u64>, DbError> {
+        let email = normalize_reset_email(email);
+        let cutoff = now - PASSWORD_RESET_WINDOW_MS;
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM password_reset_send_log WHERE ts <= $1")
+            .bind(cutoff)
+            .execute(&mut *tx)
+            .await?;
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*)::bigint FROM password_reset_send_log")
+            .fetch_one(&mut *tx)
+            .await?;
+        if total >= PASSWORD_RESET_LOG_CAP {
+            let oldest: Option<i64> =
+                sqlx::query_scalar("SELECT MIN(ts) FROM password_reset_send_log")
+                    .fetch_one(&mut *tx)
+                    .await?;
+            tx.rollback().await.ok();
+            return Ok(Some(reset_retry_after(oldest.unwrap_or(now), now)));
+        }
+        let email_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM password_reset_send_log WHERE email = $1",
+        )
+        .bind(&email)
+        .fetch_one(&mut *tx)
+        .await?;
+        if email_count >= PASSWORD_RESET_MAX_PER_EMAIL {
+            let oldest: Option<i64> =
+                sqlx::query_scalar("SELECT MIN(ts) FROM password_reset_send_log WHERE email = $1")
+                    .bind(&email)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            tx.rollback().await.ok();
+            return Ok(Some(reset_retry_after(oldest.unwrap_or(now), now)));
+        }
+        let ip_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM password_reset_send_log WHERE ip = $1",
+        )
+        .bind(ip)
+        .fetch_one(&mut *tx)
+        .await?;
+        if ip_count >= PASSWORD_RESET_MAX_PER_IP {
+            let oldest: Option<i64> =
+                sqlx::query_scalar("SELECT MIN(ts) FROM password_reset_send_log WHERE ip = $1")
+                    .bind(ip)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            tx.rollback().await.ok();
+            return Ok(Some(reset_retry_after(oldest.unwrap_or(now), now)));
+        }
+        sqlx::query("INSERT INTO password_reset_send_log (email, ip, ts) VALUES ($1, $2, $3)")
+            .bind(&email)
+            .bind(ip)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(None)
+    }
+
+    /// Issue a reset token when the account has a user-set password.
+    /// Missing accounts and accounts without a password take the same steps
+    /// (random token, SHA-256, lookup, one write) and return `None`.
+    pub async fn issue_password_reset(
+        &self,
+        email: &str,
+        now: i64,
+    ) -> Result<Option<PasswordResetIssued>, DbError> {
+        let _ = auth::verify_password(email, auth::DUMMY_PASSWORD_HASH);
+        let email_lc = normalize_reset_email(email);
+        let raw = auth::new_password_reset_token();
+        let token_hash = digest_token(&raw);
+        let row = sqlx::query(
+            "SELECT id, email, coalesce(password_hash, ''), email_verified_at, suspended_at, locale
+             FROM accounts WHERE lower(email) = $1",
+        )
+        .bind(&email_lc)
+        .fetch_optional(&self.pool)
+        .await?;
+        let eligible = row.as_ref().and_then(|row| {
+            let hash: String = row.try_get(2).unwrap_or_default();
+            let verified: Option<i64> = row.try_get(3).ok().flatten();
+            let suspended: Option<i64> = row.try_get(4).ok().flatten();
+            if hash.trim().is_empty() || verified.is_none() || suspended.is_some() {
+                return None;
+            }
+            let id: String = row.try_get(0).ok()?;
+            let stored_email: String = row.try_get(1).ok()?;
+            let locale: String = row
+                .try_get::<Option<String>, _>(5)
+                .ok()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "es".to_string());
+            Some((id, stored_email, locale))
+        });
+        if let Some((id, stored_email, locale)) = eligible {
+            let mut tx = self.pool.begin().await?;
+            sqlx::query(
+                "UPDATE magic_login_tokens SET used_at = $1
+                 WHERE lower(email) = $2 AND purpose = $3 AND used_at IS NULL",
+            )
+            .bind(now)
+            .bind(&email_lc)
+            .bind(PASSWORD_RESET_PURPOSE)
+            .execute(&mut *tx)
+            .await?;
+            let token_id = new_id();
+            let expires = now + PASSWORD_RESET_TTL_MS;
+            sqlx::query(
+                "INSERT INTO magic_login_tokens
+                    (id, email, token_hash, created_at, expires_at, purpose, account_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(&token_id)
+            .bind(&email_lc)
+            .bind(&token_hash)
+            .bind(now)
+            .bind(expires)
+            .bind(PASSWORD_RESET_PURPOSE)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            return Ok(Some(PasswordResetIssued {
+                raw_token: raw,
+                email: stored_email,
+                locale,
+            }));
+        }
+        sqlx::query(
+            "UPDATE magic_login_tokens SET used_at = used_at
+             WHERE token_hash = $1 AND purpose = $2",
+        )
+        .bind(&token_hash)
+        .bind(PASSWORD_RESET_PURPOSE)
+        .execute(&self.pool)
+        .await?;
+        Ok(None)
+    }
+
+    pub async fn peek_password_reset(&self, raw_token: &str, now: i64) -> PasswordResetView {
+        let token_hash = digest_token(raw_token.trim());
+        let row = sqlx::query(
+            "SELECT account_id, email, expires_at, used_at, purpose
+             FROM magic_login_tokens WHERE token_hash = $1",
+        )
+        .bind(&token_hash)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let Some(row) = row else {
+            return PasswordResetView::invalid();
+        };
+        let purpose: String = row.try_get(4).unwrap_or_default();
+        if purpose != PASSWORD_RESET_PURPOSE {
+            return PasswordResetView::invalid();
+        }
+        let account_id: String = row.try_get(0).ok().flatten().unwrap_or_default();
+        let email: String = row.try_get(1).unwrap_or_default();
+        let expires_at: i64 = row.try_get(2).unwrap_or(0);
+        let used_at: Option<i64> = row.try_get(3).ok().flatten();
+        PasswordResetView {
+            account_id,
+            email,
+            invalid: false,
+            expired: now > expires_at,
+            used: used_at.is_some(),
+        }
+    }
+
+    /// Set the password from a single-use reset token and revoke every session.
+    /// A weak or common password does not mark the token used.
+    pub async fn consume_password_reset(
+        &self,
+        raw_token: &str,
+        new_password: &str,
+        now: i64,
+    ) -> Result<AccountRow, PasswordResetError> {
+        Self::validate_account_password_new(new_password).map_err(|err| match err {
+            AccountSignupError::WeakPassword => PasswordResetError::WeakPassword,
+            AccountSignupError::CommonPassword => PasswordResetError::CommonPassword,
+            AccountSignupError::TooLong => PasswordResetError::TooLong,
+            _ => PasswordResetError::Db,
+        })?;
+        let hash = auth::hash_password(new_password).map_err(|_| PasswordResetError::Db)?;
+        let token_hash = digest_token(raw_token.trim());
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| PasswordResetError::Db)?;
+        let row = sqlx::query(
+            "SELECT id, account_id, expires_at, used_at, purpose
+             FROM magic_login_tokens WHERE token_hash = $1 FOR UPDATE",
+        )
+        .bind(&token_hash)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| PasswordResetError::Db)?;
+        let Some(row) = row else {
+            return Err(PasswordResetError::Invalid);
+        };
+        let id: String = row.try_get(0).map_err(|_| PasswordResetError::Invalid)?;
+        let account_id: Option<String> = row.try_get(1).ok().flatten();
+        let expires_at: i64 = row.try_get(2).map_err(|_| PasswordResetError::Invalid)?;
+        let used_at: Option<i64> = row.try_get(3).ok().flatten();
+        let purpose: String = row.try_get(4).unwrap_or_default();
+        if purpose != PASSWORD_RESET_PURPOSE {
+            return Err(PasswordResetError::Invalid);
+        }
+        if used_at.is_some() {
+            return Err(PasswordResetError::Used);
+        }
+        if now > expires_at {
+            return Err(PasswordResetError::Expired);
+        }
+        let Some(account_id) = account_id.filter(|s| !s.is_empty()) else {
+            return Err(PasswordResetError::Invalid);
+        };
+        let suspended: Option<i64> =
+            sqlx::query_scalar("SELECT suspended_at FROM accounts WHERE id = $1")
+                .bind(&account_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|_| PasswordResetError::Db)?
+                .flatten();
+        if suspended.is_some() {
+            return Err(PasswordResetError::Invalid);
+        }
+        let updated = sqlx::query(
+            "UPDATE magic_login_tokens SET used_at = $1 WHERE id = $2 AND used_at IS NULL",
+        )
+        .bind(now)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| PasswordResetError::Db)?;
+        if updated.rows_affected() == 0 {
+            return Err(PasswordResetError::Used);
+        }
+        sqlx::query("UPDATE accounts SET password_hash = $1 WHERE id = $2")
+            .bind(&hash)
+            .bind(&account_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| PasswordResetError::Db)?;
+        sqlx::query("DELETE FROM account_sessions WHERE account_id = $1")
+            .bind(&account_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| PasswordResetError::Db)?;
+        sqlx::query(
+            "DELETE FROM pilot_sessions WHERE pilot_id IN (SELECT id FROM pilots WHERE account_id = $1)",
+        )
+        .bind(&account_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| PasswordResetError::Db)?;
+        tx.commit().await.map_err(|_| PasswordResetError::Db)?;
+        self.account_by_id(&account_id)
+            .await
+            .ok_or(PasswordResetError::Db)
     }
 
     pub async fn pilot_for_active_membership(&self, membership_id: &str) -> Option<PilotRow> {
@@ -1335,9 +1682,9 @@ impl ClubDb {
             self.ensure_account_for_email(&email, None, now)
                 .await
                 .map_err(|e| match e {
-                    AccountSignupError::WeakPassword | AccountSignupError::TooLong => {
-                        RegisterError::WeakPassword
-                    }
+                    AccountSignupError::WeakPassword
+                    | AccountSignupError::TooLong
+                    | AccountSignupError::CommonPassword => RegisterError::WeakPassword,
                     AccountSignupError::Db | AccountSignupError::EmailExists => {
                         RegisterError::Db(DbError::protocol("account"))
                     }

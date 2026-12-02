@@ -27,6 +27,7 @@
     "passwordLead": "Inicia sesión con tu contraseña.",
     "sendLink": "Enviar enlace",
     "usePassword": "Usar contraseña",
+    "forgotPassword": "¿Olvidaste tu contraseña?",
     "backMagic": "← Usar enlace mágico",
     "registerPilot": "Registrar piloto",
     "title": "Iniciar sesión",
@@ -77,6 +78,7 @@
     "clubMissing": "Club no encontrado",
     "emailExists": "El correo ya está registrado",
     "weakPassword": "Contraseña demasiado débil (mínimo 8 caracteres)",
+    "commonPassword": "Esa contraseña es demasiado común. Elige otra.",
     "registerFailed": "No se pudo completar el registro",
     "joinFailed": "No se pudo enviar la solicitud al club.",
     "invalidJson": "Solicitud inválida",
@@ -644,6 +646,16 @@
       "subject": "Verifica tu club en flight_vis",
       "bodyPlain": "Hola,\n\nVerifica el club {name} con este enlace (vence en {minutes} minutos):\n{url}\n",
       "bodyHtml": "<p>Verifica el club <strong>{name}</strong> con <a href=\"{url}\">este enlace</a> (vence en {minutes} minutos).</p>"
+    },
+    "passwordReset": {
+      "subject": "Elige una nueva contraseña",
+      "bodyPlain": "Hola,\n\nRecibimos un pedido para cambiar tu contraseña. Abre este enlace para elegir una nueva. Sirve una sola vez y vence en {minutes} minutos.\n{url}\n\nSi no pediste este correo, ignóralo.\n",
+      "bodyHtml": "<p>Hola,</p><p>Recibimos un pedido para cambiar tu contraseña. <a href=\"{url}\">Elige una nueva contraseña</a>. El enlace sirve una sola vez y vence en {minutes} minutos.</p><p>Si no pediste este correo, ignóralo.</p>"
+    },
+    "passwordResetNotice": {
+      "subject": "Tu contraseña cambió",
+      "bodyPlain": "Hola,\n\nTu contraseña cambió. Si no fuiste tú, inicia sesión y elige otra.\n{loginUrl}\n",
+      "bodyHtml": "<p>Hola,</p><p>Tu contraseña cambió.</p><p>Si no fuiste tú, <a href=\"{loginUrl}\">inicia sesión</a> y elige otra.</p>"
     },
     "passwordChanged": {
       "subject": "Tu contraseña de flight_vis fue cambiada",

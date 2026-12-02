@@ -500,6 +500,7 @@ fn apply_login_ssr_locale(html: &str, locale: &str) -> String {
     let send_link = cat.t(locale, "entrar.sendLink", &[]);
     let magic_lead = cat.t(locale, "entrar.magicLead", &[]);
     let password_lead = cat.t(locale, "entrar.passwordLead", &[]);
+    let forgot = cat.t(locale, "entrar.forgotPassword", &[]);
     let lang_attr = format!(r#"lang="{bcp47}""#);
     let mut out = html.replace(r#"lang="es-CL""#, &lang_attr);
     for (key, fallback, localized) in [
@@ -515,6 +516,11 @@ fn apply_login_ssr_locale(html: &str, locale: &str) -> String {
             "Inicia sesión con tu contraseña.",
             password_lead.as_str(),
         ),
+        (
+            "entrar.forgotPassword",
+            "¿Olvidaste tu contraseña?",
+            forgot.as_str(),
+        ),
     ] {
         let needle = format!(r#"data-i18n="{key}""#);
         if let Some(idx) = out.find(&needle) {
@@ -529,6 +535,7 @@ fn apply_login_ssr_locale(html: &str, locale: &str) -> String {
                                 | "entrar.sendLink"
                                 | "entrar.magicLead"
                                 | "entrar.passwordLead"
+                                | "entrar.forgotPassword"
                         )
                     {
                         out.replace_range(start..start + end, localized);
@@ -1621,6 +1628,8 @@ mod tests {
         assert!(default_html
             .contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión."));
         assert!(default_html.contains(r#"id="legacy-details" class="muted" hidden"#));
+        assert!(default_html.contains("¿Olvidaste tu contraseña?"));
+        assert!(default_html.contains(r#"href="/recuperar""#));
         assert!(default_html.contains(
             r#"id="register-pilot"
           class="secondary""#
@@ -1632,6 +1641,7 @@ mod tests {
 
         let default_en = apply_login_ssr_locale(&default_html, "en");
         assert!(default_en.contains("Enter your email and we will send you a sign-in link."));
+        assert!(default_en.contains("Forgot your password?"));
 
         // Password mode: password lead swapped, legacy details un-hidden WITHOUT open attribute.
         let mut pw_query = HashMap::new();

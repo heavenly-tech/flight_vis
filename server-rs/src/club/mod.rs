@@ -45,6 +45,7 @@ mod mail_suppress;
 mod map;
 mod map_filter;
 mod membership_status;
+mod password_reset;
 pub(crate) mod pilot_live_trails;
 mod qr;
 mod routes;
@@ -99,6 +100,8 @@ mod live_trail_tests;
 mod load_test;
 #[cfg(test)]
 mod magic_link_two_tests;
+#[cfg(test)]
+mod password_reset_tests;
 #[cfg(test)]
 mod pilot_live_trails_tests;
 #[cfg(test)]

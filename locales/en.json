@@ -29,6 +29,7 @@
     "passwordLead": "Sign in with your password.",
     "sendLink": "Send sign-in link",
     "usePassword": "Use password",
+    "forgotPassword": "Forgot your password?",
     "backMagic": "← Use magic link instead",
     "registerPilot": "Register as pilot",
     "club": "Sign in as club",
@@ -77,6 +78,7 @@
     "clubMissing": "Club not found",
     "emailExists": "Email already registered",
     "weakPassword": "Password too weak (minimum 8 characters)",
+    "commonPassword": "That password is too common. Choose another.",
     "registerFailed": "Registration failed",
     "joinFailed": "Could not submit your club join request.",
     "invalidJson": "Invalid request",
@@ -644,6 +646,16 @@
       "subject": "Access request rejected",
       "bodyPlain": "Your request was rejected. Reason: {reason}",
       "bodyHtml": "<p>Your request was rejected.</p><p>Reason: {reason}</p>"
+    },
+    "passwordReset": {
+      "subject": "Choose a new password",
+      "bodyPlain": "Hello,\n\nWe received a request to change your password. Open this link to choose a new one. It works once and expires in {minutes} minutes.\n{url}\n\nIf you did not ask for this email, ignore it.\n",
+      "bodyHtml": "<p>Hello,</p><p>We received a request to change your password. <a href=\"{url}\">Choose a new password</a>. The link works once and expires in {minutes} minutes.</p><p>If you did not ask for this email, ignore it.</p>"
+    },
+    "passwordResetNotice": {
+      "subject": "Your password changed",
+      "bodyPlain": "Hello,\n\nYour password changed. If this was not you, sign in and choose another.\n{loginUrl}\n",
+      "bodyHtml": "<p>Hello,</p><p>Your password changed.</p><p>If this was not you, <a href=\"{loginUrl}\">sign in</a> and choose another.</p>"
     },
     "passwordChanged": {
       "subject": "Your flight_vis password was changed",

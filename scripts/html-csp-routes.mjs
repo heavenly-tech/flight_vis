@@ -24,6 +24,8 @@ export const HTML_CSP_ROUTE_TABLE = Object.freeze({
   "/api/club/auth/magic": "strict",
   "/auth/web/magic": "strict",
   "/auth/web/club-magic": "strict",
+  "/auth/web/password-reset": "strict",
+  "/recuperar": "strict",
   "/app.html": "strict",
   "/club-pilot.html": "strict",
   "/club-flight.html": "strict",

@@ -165,6 +165,7 @@ const API_ALIASES: Record<string, string> = {
   invalid_club: "api.clubMissing",
   "email exists": "api.emailExists",
   "weak password": "api.weakPassword",
+  "common password": "api.commonPassword",
   "register failed": "api.registerFailed",
   "signup failed": "api.registerFailed",
   "join failed": "api.joinFailed",
