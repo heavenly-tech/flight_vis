@@ -70,99 +70,63 @@ test("auth and signup pages share dark card styling, explicit labels, and clean 
   }
 });
 
-test("kiosk layout merges save into one Guardar button and supports keyboard position edits", async ({
-  page,
-}) => {
+test("live club screen auto-saves QR layout drag on the kiosk map", async ({ page }) => {
   const login = await page.request.post("/api/club/login", {
     data: { email: "admin@demo.test", password: "password12" },
   });
   expect(login.ok()).toBeTruthy();
+  await stubArcgisTiles(page);
 
-  // Verify the real backend endpoint accepts visibility updates without leaving the demo club hidden.
-  const realVis = await page.request.post("/api/admin/club/kiosk-checkin-qr-visible", {
-    data: { visible: true },
-  });
-  expect(realVis.ok()).toBeTruthy();
-
-  // Isolate per-test layout state so parallel --repeat-each workers never race on the demo club row.
   let storedLayout = { x: 0.76, y: 0.76, size: 0.22, rev: 1, checkinQrVisible: true };
   let patchCalls = 0;
-  let visibleCalls: boolean[] = [];
 
-  await page.route("**/api/admin/kiosk-layout", async (route) => {
-    if (route.request().method() === "GET") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(storedLayout),
-      });
-      return;
-    }
-    if (route.request().method() === "PATCH") {
-      patchCalls += 1;
-      const body = route.request().postDataJSON() as { x: number; y: number; size: number };
-      storedLayout = {
-        ...storedLayout,
-        x: body.x,
-        y: body.y,
-        size: body.size,
-        rev: storedLayout.rev + 1,
-      };
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(storedLayout),
-      });
-      return;
-    }
-    await route.continue();
-  });
-
-  await page.route("**/api/admin/club/kiosk-checkin-qr-visible", async (route) => {
-    const body = route.request().postDataJSON() as { visible: boolean };
-    visibleCalls.push(body.visible);
-    storedLayout = {
-      ...storedLayout,
-      checkinQrVisible: body.visible,
-      rev: storedLayout.rev + 1,
-    };
+  await page.route("**/api/display/kiosk-layout", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(storedLayout),
     });
   });
+  await page.route("**/api/admin/kiosk-layout", async (route) => {
+    if (route.request().method() === "PATCH") {
+      patchCalls += 1;
+      const body = route.request().postDataJSON() as { x: number; y: number; size: number };
+      storedLayout = { ...storedLayout, ...body, rev: storedLayout.rev + 1 };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(storedLayout),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(storedLayout),
+    });
+  });
+  await page.route("**/api/display/map", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ aircraft: [] }) });
+  });
+  await page.route("**/api/display/base", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ icao: "SCTB", lat: -33.456, lon: -70.548, clubName: "Demo" }),
+    });
+  });
 
-  await page.goto("/club-admin-kiosk-layout.html", { waitUntil: "networkidle" });
-  await expect(page.locator("body")).not.toContainText("Arrastre");
-  await expect(page.locator("#btn-save-visible")).toHaveCount(0);
-  await expect(page.locator("#btn-save")).toBeVisible();
+  await page.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
+  const handle = page.locator("#qr-wrap .kiosk-qr-resize-handle");
+  await expect(handle).toBeVisible();
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 35, box.y + 35, { steps: 4 });
+  await page.mouse.up();
 
-  const qrX = page.locator("#qr-x");
-  const visibleCheckbox = page.locator("#checkin-qr-visible");
-  await expect(qrX).toBeVisible();
-  await expect(visibleCheckbox).toBeChecked();
-
-  await qrX.fill("20");
-  await qrX.dispatchEvent("change");
-  await visibleCheckbox.setChecked(false);
-  await expect(page.locator("#preview-qr")).toBeHidden();
-  expect(patchCalls).toBe(0);
-  expect(visibleCalls).toEqual([]);
-
-  await page.locator("#btn-save").click();
-  await expect(page.locator("#save-status")).toHaveText(/^(Guardado|Saved)$/, { timeout: 10_000 });
-  expect(patchCalls).toBe(1);
-  expect(visibleCalls).toEqual([false]);
-
-  await page.reload({ waitUntil: "networkidle" });
-  await expect(visibleCheckbox).not.toBeChecked();
-  expect(await qrX.inputValue()).toBe("20");
-
-  await visibleCheckbox.setChecked(true);
-  await page.locator("#btn-save").click();
-  await expect(page.locator("#save-status")).toHaveText(/^(Guardado|Saved)$/, { timeout: 10_000 });
-  expect(visibleCalls).toEqual([false, true]);
+  await expect.poll(() => patchCalls, { timeout: 8_000 }).toBeGreaterThan(0);
+  expect(storedLayout.size).toBeGreaterThan(0.22 - 0.001);
 });
 
 test("admin map interpolates club slug in language help without double braces", async ({ page }) => {
@@ -171,6 +135,7 @@ test("admin map interpolates club slug in language help without double braces", 
   });
   expect(login.ok()).toBeTruthy();
 
+  await stubArcgisTiles(page);
   await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
   const helpText = await page.locator("#club-locale-help").textContent();
   expect(helpText).toContain("/c/demo");

@@ -1,4 +1,5 @@
 import type { Flight } from "../track/types";
+import { FV_GPX_XMLNS_ATTR } from "./fvGpxDom";
 import { trackPointGpxLines } from "./gpxLive";
 
 function escapeXml(text: string): string {
@@ -29,7 +30,7 @@ export function flightToGpx(flight: Flight): string {
   const name = escapeXml(flight.name);
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="flight_vis" xmlns="http://www.topografix.com/GPX/1/1" xmlns:fv="http://flight_vis.local/gpx/1">
+<gpx version="1.1" creator="flight_vis" xmlns="http://www.topografix.com/GPX/1/1" ${FV_GPX_XMLNS_ATTR}>
   <metadata>
     <name>${name}</name>
   </metadata>

@@ -4,7 +4,7 @@ use crate::club::{
     auth::{self, digest_token, new_device_token, new_id},
     checkin::{self, CheckinTokenError},
     database::{self, DbConnectError},
-    map::{filter_admin_tails, DeviceFix, TailLivePosition},
+    map::{DeviceFix, TailLivePosition},
     visibility::{FlightVisibility, PilotRole, PilotStatus, Viewer},
 };
 use crate::live::LiveFix;
@@ -18,9 +18,99 @@ struct TestPgLease {
     _guard: tokio::sync::MutexGuard<'static, ()>,
 }
 
+/// Dedicated IP rate-limit window for `POST /api/account/signup` (separate from device registration).
+/// Tightened from the previous shared 20/IP/60s cap to 10 requests per IP per 10 minutes
+/// (per-email / per-IP magic-link email caps remain enforced by `magic_send_allowed`:
+/// 5/email/hour and 20/IP/hour).
+pub const ACCOUNT_SIGNUP_MAX_PER_IP: usize = 10;
+pub const ACCOUNT_SIGNUP_WINDOW_SECS: u64 = 10 * 60;
+
+/// Free-text tail registration limits for club-less (public/personal) flights.
+pub const FREE_TAIL_MIN_LEN: usize = 1;
+pub const FREE_TAIL_MAX_LEN: usize = 16;
+
+/// Normalizes and validates a free-text aircraft registration for club-less flights.
+/// Trimmed, ASCII-uppercased, 1..=16 characters, only `A-Z`, `0-9`, `-`, with at least one
+/// alphanumeric character (matches DB `flights_tail_text_format_check`).
+pub fn normalize_free_tail(raw: &str) -> Result<String, &'static str> {
+    let norm = raw.trim().to_ascii_uppercase();
+    let len = norm.len();
+    if !(FREE_TAIL_MIN_LEN..=FREE_TAIL_MAX_LEN).contains(&len) {
+        return Err("invalid tail");
+    }
+    let valid_chars = norm
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-');
+    let has_alnum = norm
+        .bytes()
+        .any(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    if !valid_chars || !has_alnum {
+        return Err("invalid tail");
+    }
+    Ok(norm)
+}
+
+/// Bounded sliding-window rate limiter with caller-supplied window length (seconds).
+/// Caps distinct tracked keys at [`crate::THROTTLE_MAX_KEYS`] and defaults to
+/// [`crate::OverflowPolicy::EvictSoonestExpiring`] (M-29) so a flood of spoofed IPs cannot lock
+/// out legitimate new signups.
+#[derive(Clone)]
+pub(crate) struct WindowThrottle {
+    inner: crate::LoginThrottle,
+}
+
+impl Default for WindowThrottle {
+    fn default() -> Self {
+        Self::with_max_keys(crate::THROTTLE_MAX_KEYS)
+    }
+}
+
+impl WindowThrottle {
+    pub(crate) fn with_max_keys(max_keys: usize) -> Self {
+        Self {
+            inner: crate::LoginThrottle::with_max_keys_and_policy(
+                max_keys,
+                crate::OverflowPolicy::EvictSoonestExpiring,
+            ),
+        }
+    }
+
+    pub(crate) fn allow(
+        &self,
+        key: &str,
+        now_secs: u64,
+        max_attempts: usize,
+        window_secs: u64,
+    ) -> bool {
+        self.inner
+            .check_up_to_window(key, now_secs, max_attempts, window_secs)
+            .is_ok()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.inner.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn policy(&self) -> crate::OverflowPolicy {
+        self.inner.policy()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn max_keys(&self) -> usize {
+        self.inner.max_keys()
+    }
+}
+
+#[cfg(test)]
+pub(crate) static TEST_OPEN_FLIGHT_CONTEXT_CALLS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 #[derive(Clone)]
 pub struct ClubDb {
     pub(crate) pool: PgPool,
+    pub(crate) account_signup_throttle: WindowThrottle,
     #[cfg(test)]
     _test_pg_lease: Option<std::sync::Arc<TestPgLease>>,
 }
@@ -34,6 +124,7 @@ pub enum DeviceRegisterError {
 }
 
 #[allow(dead_code)]
+#[derive(Debug)]
 pub enum ShareCreateError {
     Db(DbError),
     NotFound,
@@ -73,12 +164,30 @@ pub struct PilotRow {
 }
 
 #[derive(Clone, Debug)]
+pub struct PilotIdentity {
+    pub id: String,
+    pub club_id: Option<String>,
+    pub account_id: Option<String>,
+    #[allow(dead_code)]
+    pub status: String,
+    pub account_suspended: bool,
+}
+
+impl PilotIdentity {
+    pub fn is_personal(&self) -> bool {
+        self.club_id.is_none() && self.account_id.is_some()
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct FlightRow {
     #[allow(dead_code)]
     pub id: String,
     pub pilot_id: String,
     #[allow(dead_code)]
-    pub aircraft_id: String,
+    pub aircraft_id: Option<String>,
+    #[allow(dead_code)]
+    pub club_id: Option<String>,
     #[allow(dead_code)]
     pub status: String,
     #[allow(dead_code)]
@@ -95,11 +204,32 @@ pub struct FlightRow {
 
 pub const SHARE_LIFETIME_AFTER_END_MS: i64 = 24 * 3600 * 1000;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppendFixesOutcome {
+    pub accepted: usize,
+    pub duplicates: usize,
+    pub dropped_pre_start: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenFlightContext {
+    pub flight_id: String,
+    pub club_id: Option<String>,
+    pub started_at: i64,
+    pub previous_flight_ended_at: Option<i64>,
+}
+
+#[derive(Debug)]
+pub enum AppendOpenFlightError {
+    FlightMismatch,
+    Db,
+}
+
 #[derive(Debug, Clone)]
 pub struct FlightShareRow {
     pub id: String,
     pub flight_id: String,
-    pub club_id: String,
+    pub club_id: Option<String>,
     pub created_by: String,
     pub token_hash: String,
     pub created_at: i64,
@@ -118,9 +248,10 @@ pub struct FlightShareListItem {
 #[derive(Clone, Debug)]
 pub struct ResolvedShare {
     pub flight_id: String,
-    #[allow(dead_code)]
-    pub club_id: String,
+    pub club_id: Option<String>,
+    pub pilot_id: String,
     pub tail: String,
+    pub tail_source: &'static str,
     pub status: String,
 }
 
@@ -130,6 +261,7 @@ impl ClubDb {
         database::run_migrations(&pool).await?;
         let db = Self {
             pool,
+            account_signup_throttle: WindowThrottle::default(),
             #[cfg(test)]
             _test_pg_lease: None,
         };
@@ -145,6 +277,7 @@ impl ClubDb {
         database::run_migrations(&pool).await?;
         let db = Self {
             pool,
+            account_signup_throttle: WindowThrottle::default(),
             _test_pg_lease: Some(std::sync::Arc::new(TestPgLease { _guard: guard })),
         };
         db.truncate_all().await.map_err(DbConnectError::from)?;
@@ -158,7 +291,9 @@ impl ClubDb {
             "TRUNCATE TABLE login_attempts, magic_send_log, guest_sessions, magic_login_tokens, \
              webauthn_credentials, email_suppressions, audit_log, access_requests, checkins, \
              device_pair_tokens, flight_devices, fixes, flights, devices, checkouts, pilot_sessions, \
-             account_sessions, club_memberships, admin_map_prefs, display_sessions, pilots, accounts, \
+             account_sessions, club_memberships, admin_map_prefs, pilots, accounts, \
+             distress_alert_track_points, distress_alert_events, distress_alerts, web_push_subscriptions, \
+             club_delete_tombstone_slugs, club_delete_tombstones, \
              club_slug_registry, club_slug_history, aircraft, aircraft_types, clubs RESTART IDENTITY CASCADE",
         )
         .execute(&self.pool)
@@ -308,7 +443,7 @@ impl ClubDb {
             "SELECT p.id, p.club_id, p.name, p.email, p.license_no, p.status, p.role, p.locale
              FROM pilot_sessions s
              JOIN pilots p ON p.id = s.pilot_id
-             WHERE s.id = $1 AND s.expires_at > $2",
+             WHERE s.id = $1 AND s.expires_at > $2 AND p.club_id IS NOT NULL",
         )
         .bind(session_db_id)
         .bind(now)
@@ -325,6 +460,53 @@ impl ClubDb {
             role: row.try_get(6).ok()?,
             locale: row.try_get(7).ok()?,
         })
+    }
+
+    /// Sliding renewal for active `pilot_sessions` (`fv_club_session`), keeping the same
+    /// session id and throttling DB writes to at most once every `SESSION_RENEW_THROTTLE_SEC`.
+    pub async fn maybe_renew_pilot_session(
+        &self,
+        session_id: &str,
+        now: i64,
+    ) -> Result<bool, DbError> {
+        let session_db_id = auth::digest_token(session_id);
+        let new_exp = now + auth::SESSION_TTL_SEC * 1000;
+        let renew_before = new_exp - auth::SESSION_RENEW_THROTTLE_SEC * 1000;
+        let row = sqlx::query(
+            "SELECT s.expires_at, c.suspended_at, a.suspended_at
+             FROM pilot_sessions s
+             JOIN pilots p ON p.id = s.pilot_id
+             JOIN clubs c ON c.id = p.club_id
+             LEFT JOIN accounts a ON a.id = p.account_id
+             WHERE s.id = $1",
+        )
+        .bind(&session_db_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        let expires_at: i64 = row.try_get(0)?;
+        let club_suspended: Option<i64> = row.try_get(1).ok().flatten();
+        let acct_suspended: Option<i64> = row.try_get(2).ok().flatten();
+        if club_suspended.is_some()
+            || acct_suspended.is_some()
+            || expires_at <= now
+            || expires_at > renew_before
+        {
+            return Ok(false);
+        }
+        let updated = sqlx::query(
+            "UPDATE pilot_sessions SET expires_at = $1
+             WHERE id = $2 AND expires_at > $3 AND expires_at <= $4",
+        )
+        .bind(new_exp)
+        .bind(&session_db_id)
+        .bind(now)
+        .bind(renew_before)
+        .execute(&self.pool)
+        .await?;
+        Ok(updated.rows_affected() > 0)
     }
 
     pub async fn viewer_from_pilot_row(&self, pilot: &PilotRow) -> Viewer {
@@ -374,16 +556,55 @@ impl ClubDb {
 
     #[allow(dead_code)]
     pub async fn approve_pilot(&self, pilot_id: &str) -> Result<(), DbError> {
-        sqlx::query("UPDATE pilots SET status = 'approved' WHERE id = $1")
+        let pre_account_id: Option<String> =
+            sqlx::query_scalar("SELECT account_id FROM pilots WHERE id = $1")
+                .bind(pilot_id)
+                .fetch_optional(&self.pool)
+                .await?
+                .flatten();
+        let mut tx = self.pool.begin().await?;
+        if let Some(ref aid) = pre_account_id {
+            if !crate::club::db_account::lock_account_for_membership_change(&mut tx, aid).await? {
+                let _ = tx.rollback().await;
+                return Err(DbError::protocol("missing account"));
+            }
+        }
+        let row = sqlx::query("SELECT club_id, account_id FROM pilots WHERE id = $1 FOR UPDATE")
             .bind(pilot_id)
-            .execute(&self.pool)
+            .fetch_optional(&mut *tx)
             .await?;
-        let club_id: String = sqlx::query_scalar("SELECT club_id FROM pilots WHERE id = $1")
+        let Some(row) = row else {
+            let _ = tx.rollback().await;
+            return Err(DbError::protocol("cannot approve personal pilot"));
+        };
+        let club_id: Option<String> = row.try_get(0).ok().flatten();
+        let cur_account_id: Option<String> = row.try_get(1).ok().flatten();
+        let Some(club_id) = club_id else {
+            let _ = tx.rollback().await;
+            return Err(DbError::protocol("cannot approve personal pilot"));
+        };
+        if pre_account_id.is_some() && cur_account_id != pre_account_id {
+            let _ = tx.rollback().await;
+            return Err(DbError::protocol("missing account"));
+        }
+        sqlx::query("UPDATE pilots SET status = 'approved' WHERE id = $1 AND club_id IS NOT NULL")
             .bind(pilot_id)
-            .fetch_one(&self.pool)
+            .execute(&mut *tx)
             .await?;
-        self.ensure_membership_row(pilot_id, &club_id, "pilot", "active")
-            .await?;
+        sqlx::query(
+            "INSERT INTO club_memberships (id, pilot_id, club_id, role, status, created_at)
+             VALUES ($1, $2, $3, 'pilot', 'active', $4)
+             ON CONFLICT(pilot_id, club_id) DO UPDATE SET
+               role = excluded.role,
+               status = excluded.status",
+        )
+        .bind(new_id())
+        .bind(pilot_id)
+        .bind(&club_id)
+        .bind(now_ms())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -431,11 +652,12 @@ impl ClubDb {
         Ok(count > 0)
     }
 
-    async fn effective_club_for_tails(&self, pilot_id: &str, now: i64) -> Result<String, DbError> {
-        let home: String = sqlx::query_scalar("SELECT club_id FROM pilots WHERE id = $1")
-            .bind(pilot_id)
-            .fetch_one(&self.pool)
-            .await?;
+    async fn effective_club_for_tails(
+        &self,
+        pilot_id: &str,
+        now: i64,
+    ) -> Result<Option<String>, DbError> {
+        let home: Option<String> = self.pilot_club_id_opt(pilot_id).await?;
         let checkin_club: Option<String> = sqlx::query_scalar(
             "SELECT club_id FROM checkins
              WHERE outcome = 'ok' AND pilot_id = $1
@@ -446,11 +668,13 @@ impl ClubDb {
         .bind(now)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(checkin_club.unwrap_or(home))
+        Ok(checkin_club.or(home))
     }
 
     pub async fn me_tails(&self, pilot_id: &str, now: i64) -> Result<Vec<TailInfo>, DbError> {
-        let club_id = self.effective_club_for_tails(pilot_id, now).await?;
+        let Some(club_id) = self.effective_club_for_tails(pilot_id, now).await? else {
+            return Ok(Vec::new());
+        };
         let rows = sqlx::query(
             "SELECT a.id, a.tail, t.code
              FROM aircraft a
@@ -476,6 +700,7 @@ impl ClubDb {
         Ok(out)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_flight_atomic(
         &self,
         pilot_id: &str,
@@ -483,8 +708,12 @@ impl ClubDb {
         tail: &str,
         visibility: FlightVisibility,
         show_pilot_name_public: bool,
+        trail_minutes: Option<crate::club::trail::TrailMinutes>,
         now: i64,
     ) -> Result<String, StartFlightError> {
+        if self.device_pilot_id(device_id).await.as_deref() != Some(pilot_id) {
+            return Err(StartFlightError::DeviceMismatch);
+        }
         let mut tx = self
             .pool
             .begin()
@@ -581,8 +810,8 @@ impl ClubDb {
             }
             let flight_id = new_id();
             sqlx::query(
-                "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, status, started_at, visibility, show_pilot_name_public)
-                 VALUES ($1, $2, $3, $4, 'active', $5, $6, $7)",
+                "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, status, started_at, visibility, show_pilot_name_public, trail_minutes)
+                 VALUES ($1, $2, $3, $4, 'active', $5, $6, $7, $8)",
             )
             .bind(&flight_id)
             .bind(pilot_id)
@@ -591,6 +820,7 @@ impl ClubDb {
             .bind(now)
             .bind(visibility.as_str())
             .bind(show_pilot_name_public)
+            .bind(trail_minutes.map(crate::club::trail::TrailMinutes::as_i16))
             .execute(&mut *tx)
             .await
             .map_err(|_| StartFlightError::NoTail)?;
@@ -611,6 +841,30 @@ impl ClubDb {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_flight_with_trail(
+        &self,
+        pilot_id: &str,
+        device_id: &str,
+        tail: &str,
+        visibility: FlightVisibility,
+        show_pilot_name_public: bool,
+        trail_minutes: Option<crate::club::trail::TrailMinutes>,
+        now: i64,
+    ) -> Result<String, StartFlightError> {
+        self.start_flight_atomic(
+            pilot_id,
+            device_id,
+            tail,
+            visibility,
+            show_pilot_name_public,
+            trail_minutes,
+            now,
+        )
+        .await
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
     pub async fn start_flight(
         &self,
         pilot_id: &str,
@@ -620,15 +874,117 @@ impl ClubDb {
         show_pilot_name_public: bool,
         now: i64,
     ) -> Result<String, StartFlightError> {
-        self.start_flight_atomic(
+        self.start_flight_with_trail(
             pilot_id,
             device_id,
             tail,
             visibility,
             show_pilot_name_public,
+            None,
             now,
         )
         .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_personal_flight_atomic(
+        &self,
+        pilot_id: &str,
+        account_id: &str,
+        device_id: &str,
+        tail: &str,
+        visibility: FlightVisibility,
+        show_pilot_name_public: bool,
+        trail_minutes: Option<crate::club::trail::TrailMinutes>,
+        now: i64,
+    ) -> Result<String, StartFlightError> {
+        let Some(ident) = self.pilot_identity(pilot_id).await else {
+            return Err(StartFlightError::DeviceMismatch);
+        };
+        if !ident.is_personal()
+            || ident.account_id.as_deref() != Some(account_id)
+            || ident.account_suspended
+        {
+            return Err(StartFlightError::DeviceMismatch);
+        }
+        if self.device_pilot_id(device_id).await.as_deref() != Some(pilot_id) {
+            return Err(StartFlightError::DeviceMismatch);
+        }
+        if visibility == FlightVisibility::Club {
+            return Err(StartFlightError::ClubVisibilityRequiresClub);
+        }
+        let tail_text = normalize_free_tail(tail).map_err(|_| StartFlightError::InvalidTail)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| StartFlightError::InvalidTail)?;
+        let result: Result<String, StartFlightError> = {
+            let dev_owner: Option<String> =
+                sqlx::query_scalar("SELECT pilot_id FROM devices WHERE id = $1")
+                    .bind(device_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|_| StartFlightError::DeviceMismatch)?;
+            if dev_owner.as_deref() != Some(pilot_id) {
+                Err(StartFlightError::DeviceMismatch)?;
+            }
+            let pilot_active: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM flights WHERE pilot_id = $1 AND status = 'active'",
+            )
+            .bind(pilot_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| StartFlightError::AlreadyActive)?;
+            if pilot_active > 0 {
+                Err(StartFlightError::AlreadyActive)?;
+            }
+            let device_active: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM flights f
+                 JOIN flight_devices fd ON fd.flight_id = f.id
+                 WHERE fd.device_id = $1 AND f.status = 'active'",
+            )
+            .bind(device_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| StartFlightError::AlreadyActive)?;
+            if device_active > 0 {
+                Err(StartFlightError::AlreadyActive)?;
+            }
+            let flight_id = new_id();
+            sqlx::query(
+                "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, tail_text, owner_account_id, status, started_at, visibility, show_pilot_name_public, trail_minutes)
+                 VALUES ($1, $2, NULL, NULL, $3, $4, 'active', $5, $6, $7, $8)",
+            )
+            .bind(&flight_id)
+            .bind(pilot_id)
+            .bind(&tail_text)
+            .bind(account_id)
+            .bind(now)
+            .bind(visibility.as_str())
+            .bind(show_pilot_name_public)
+            .bind(trail_minutes.map(crate::club::trail::TrailMinutes::as_i16))
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| StartFlightError::InvalidTail)?;
+            sqlx::query("INSERT INTO flight_devices (flight_id, device_id) VALUES ($1, $2)")
+                .bind(&flight_id)
+                .bind(device_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| StartFlightError::InvalidTail)?;
+            Ok(flight_id)
+        };
+        match &result {
+            Ok(_) => tx
+                .commit()
+                .await
+                .map_err(|_| StartFlightError::InvalidTail)?,
+            Err(_) => {
+                let _ = tx.rollback().await;
+            }
+        }
+        result
     }
 
     pub async fn patch_flight(
@@ -638,18 +994,23 @@ impl ClubDb {
         visibility: Option<FlightVisibility>,
         show_pilot_name_public: Option<bool>,
     ) -> Result<(), PatchError> {
-        let owner = sqlx::query_scalar::<_, String>("SELECT pilot_id FROM flights WHERE id = $1")
+        let row = sqlx::query("SELECT pilot_id, club_id FROM flights WHERE id = $1")
             .bind(flight_id)
             .fetch_optional(&self.pool)
             .await
             .map_err(|_| PatchError::NotFound)?;
-        let Some(owner) = owner else {
+        let Some(row) = row else {
             return Err(PatchError::NotFound);
         };
+        let owner: String = row.try_get(0).map_err(|_| PatchError::NotFound)?;
+        let club_id: Option<String> = row.try_get(1).ok().flatten();
         if owner != pilot_id {
             return Err(PatchError::Forbidden);
         }
         if let Some(v) = visibility {
+            if v == FlightVisibility::Club && club_id.is_none() {
+                return Err(PatchError::ClubVisibilityRequiresClub);
+            }
             sqlx::query("UPDATE flights SET visibility = $1 WHERE id = $2")
                 .bind(v.as_str())
                 .bind(flight_id)
@@ -720,7 +1081,7 @@ impl ClubDb {
 
     #[allow(dead_code)]
     pub async fn club_id_for_device(&self, device_id: &str) -> Option<String> {
-        sqlx::query_scalar(
+        sqlx::query_scalar::<_, Option<String>>(
             "SELECT p.club_id FROM devices d
              JOIN pilots p ON p.id = d.pilot_id
              WHERE d.id = $1",
@@ -729,6 +1090,7 @@ impl ClubDb {
         .fetch_optional(&self.pool)
         .await
         .ok()
+        .flatten()
         .flatten()
     }
 
@@ -780,11 +1142,12 @@ impl ClubDb {
     }
 
     pub async fn club_id_for_flight(&self, flight_id: &str) -> Option<String> {
-        sqlx::query_scalar("SELECT club_id FROM flights WHERE id = $1")
+        sqlx::query_scalar::<_, Option<String>>("SELECT club_id FROM flights WHERE id = $1")
             .bind(flight_id)
             .fetch_optional(&self.pool)
             .await
             .ok()
+            .flatten()
             .flatten()
     }
 
@@ -840,12 +1203,68 @@ impl ClubDb {
         }
     }
 
-    pub async fn open_flight_for_device(&self, device_id: &str) -> Option<String> {
+    async fn previous_flight_ended_at_for_device<'e, E>(
+        executor: E,
+        current_flight_id: &str,
+        device_id: &str,
+        pilot_id: &str,
+        account_id: Option<&str>,
+    ) -> Result<Option<i64>, DbError>
+    where
+        E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    {
+        let ended_at: Option<i64> = sqlx::query_scalar(
+            "SELECT MAX(prev.ended_at)
+             FROM flights prev
+             LEFT JOIN pilots prev_p ON prev_p.id = prev.pilot_id
+             WHERE prev.id <> $1
+               AND prev.ended_at IS NOT NULL
+               AND (
+                   EXISTS (
+                       SELECT 1 FROM flight_devices pfd
+                       WHERE pfd.flight_id = prev.id AND pfd.device_id = $2
+                   )
+                   OR prev.pilot_id = $3
+                   OR (
+                       $4::text IS NOT NULL
+                       AND (
+                           prev.owner_account_id = $4
+                           OR prev_p.account_id = $4
+                       )
+                   )
+               )",
+        )
+        .bind(current_flight_id)
+        .bind(device_id)
+        .bind(pilot_id)
+        .bind(account_id)
+        .fetch_one(executor)
+        .await?;
+        Ok(ended_at)
+    }
+
+    /// Lightweight open-flight id lookup for ingest mismatch throttling (L-98).
+    pub async fn open_flight_id_for_device(&self, device_id: &str) -> Option<String> {
         sqlx::query_scalar(
-            "SELECT f.id FROM flights f
+            "SELECT f.id
+             FROM flights f
              JOIN flight_devices fd ON fd.flight_id = f.id
-             WHERE fd.device_id = $1 AND f.status = 'active'
-             ORDER BY f.started_at DESC LIMIT 1",
+             JOIN devices d ON d.id = fd.device_id
+             JOIN pilots dp ON dp.id = d.pilot_id
+             WHERE fd.device_id = $1
+               AND f.status = 'active'
+               AND f.ended_at IS NULL
+               AND f.pilot_id = d.pilot_id
+               AND (
+                   f.owner_account_id IS NULL
+                   OR (dp.account_id IS NOT NULL AND f.owner_account_id = dp.account_id)
+               )
+               AND (
+                   f.club_id IS NOT NULL
+                   OR (dp.club_id IS NULL AND dp.account_id IS NOT NULL AND f.owner_account_id = dp.account_id)
+               )
+             ORDER BY f.started_at DESC
+             LIMIT 1",
         )
         .bind(device_id)
         .fetch_optional(&self.pool)
@@ -854,6 +1273,71 @@ impl ClubDb {
         .flatten()
     }
 
+    /// Resolve the currently open active flight bound to `device_id`, enforcing that
+    /// the flight is still open (`status = 'active' AND ended_at IS NULL`) and owned
+    /// by the device's pilot/account (both club and club-less flights).
+    pub async fn open_flight_context_for_device(
+        &self,
+        device_id: &str,
+    ) -> Option<OpenFlightContext> {
+        #[cfg(test)]
+        TEST_OPEN_FLIGHT_CONTEXT_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let row = sqlx::query(
+            "SELECT f.id, f.club_id, f.started_at, f.pilot_id, dp.account_id
+             FROM flights f
+             JOIN flight_devices fd ON fd.flight_id = f.id
+             JOIN devices d ON d.id = fd.device_id
+             JOIN pilots dp ON dp.id = d.pilot_id
+             WHERE fd.device_id = $1
+               AND f.status = 'active'
+               AND f.ended_at IS NULL
+               AND f.pilot_id = d.pilot_id
+               AND (
+                   f.owner_account_id IS NULL
+                   OR (dp.account_id IS NOT NULL AND f.owner_account_id = dp.account_id)
+               )
+               AND (
+                   f.club_id IS NOT NULL
+                   OR (dp.club_id IS NULL AND dp.account_id IS NOT NULL AND f.owner_account_id = dp.account_id)
+               )
+             ORDER BY f.started_at DESC
+             LIMIT 1",
+        )
+        .bind(device_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()??;
+        let flight_id: String = row.try_get(0).ok()?;
+        let club_id: Option<String> = row.try_get(1).ok().flatten();
+        let started_at: i64 = row.try_get(2).ok()?;
+        let pilot_id: String = row.try_get(3).ok()?;
+        let account_id: Option<String> = row.try_get(4).ok().flatten();
+        let previous_flight_ended_at = Self::previous_flight_ended_at_for_device(
+            &self.pool,
+            &flight_id,
+            device_id,
+            &pilot_id,
+            account_id.as_deref(),
+        )
+        .await
+        .ok()
+        .flatten();
+        Some(OpenFlightContext {
+            flight_id,
+            club_id,
+            started_at,
+            previous_flight_ended_at,
+        })
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub async fn open_flight_for_device(&self, device_id: &str) -> Option<String> {
+        self.open_flight_context_for_device(device_id)
+            .await
+            .map(|ctx| ctx.flight_id)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
     pub async fn append_fix(
         &self,
         flight_id: &str,
@@ -871,13 +1355,27 @@ impl ClubDb {
         device_id: &str,
         fixes: &[LiveFix],
     ) -> Result<usize, DbError> {
-        if fixes.is_empty() {
-            return Ok(0);
-        }
-        let mut tx = self.pool.begin().await?;
-        let mut inserted = 0usize;
-        let mut last_t = fixes[0].t;
-        for fix in fixes {
+        Ok(self
+            .append_fixes_with_counts(flight_id, device_id, fixes)
+            .await?
+            .accepted)
+    }
+
+    pub(crate) async fn insert_fixes_in_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        flight_id: &str,
+        device_id: &str,
+        pilot_id: Option<&str>,
+        fixes: &[LiveFix],
+    ) -> Result<AppendFixesOutcome, DbError> {
+        // Sort by device timestamp ascending so out-of-order batches are inserted deterministically
+        // and the chronologically newest fix drives monotonic position updates.
+        let mut ordered: Vec<&LiveFix> = fixes.iter().collect();
+        ordered.sort_by_key(|f| f.t);
+        let mut accepted = 0usize;
+        let mut duplicates = 0usize;
+        let rx_now = now_ms();
+        for fix in &ordered {
             let changed = sqlx::query(
                 "INSERT INTO fixes (flight_id, device_id, t_ms, received_at, lat, lon, alt, alt_ref, speed, course, accuracy)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -886,7 +1384,7 @@ impl ClubDb {
             .bind(flight_id)
             .bind(device_id)
             .bind(fix.t)
-            .bind(now_ms())
+            .bind(rx_now)
             .bind(fix.lat)
             .bind(fix.lon)
             .bind(fix.alt)
@@ -894,37 +1392,170 @@ impl ClubDb {
             .bind(fix.speed)
             .bind(fix.course)
             .bind(fix.accuracy)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?
             .rows_affected();
-            inserted += usize::try_from(changed).unwrap_or(0);
-            last_t = fix.t;
-        }
-        sqlx::query("UPDATE flights SET last_fix_at = $1 WHERE id = $2")
-            .bind(last_t)
-            .bind(flight_id)
-            .execute(&mut *tx)
-            .await?;
-        if let Ok(pilot_id) =
-            sqlx::query_scalar::<_, String>("SELECT pilot_id FROM flights WHERE id = $1")
-                .bind(flight_id)
-                .fetch_one(&mut *tx)
-                .await
-        {
-            if let Some(last) = fixes.last() {
-                let _ = sqlx::query(
-                    "UPDATE pilots SET last_latitude = $1, last_longitude = $2, last_position_at = $3 WHERE id = $4",
-                )
-                .bind(last.lat)
-                .bind(last.lon)
-                .bind(last.t)
-                .bind(pilot_id)
-                .execute(&mut *tx)
-                .await;
+            if changed > 0 {
+                accepted += usize::try_from(changed).unwrap_or(0);
+            } else {
+                duplicates += 1;
             }
         }
+        let max_fix = ordered[ordered.len() - 1];
+        // Monotonic: late or out-of-order batches must never move `last_fix_at` backwards.
+        sqlx::query(
+            "UPDATE flights SET last_fix_at = GREATEST(COALESCE(last_fix_at, $1), $1) WHERE id = $2",
+        )
+        .bind(max_fix.t)
+        .bind(flight_id)
+        .execute(&mut **tx)
+        .await?;
+        let owner_pilot_id = match pilot_id {
+            Some(pid) => Some(pid.to_string()),
+            None => sqlx::query_scalar::<_, String>("SELECT pilot_id FROM flights WHERE id = $1")
+                .bind(flight_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .ok()
+                .flatten(),
+        };
+        if let Some(pid) = owner_pilot_id {
+            // Monotonic: never move pilot's last known position backwards on late/out-of-order fixes.
+            let _ = sqlx::query(
+                "UPDATE pilots
+                 SET last_latitude = $1, last_longitude = $2, last_position_at = $3
+                 WHERE id = $4 AND (last_position_at IS NULL OR last_position_at < $3)",
+            )
+            .bind(max_fix.lat)
+            .bind(max_fix.lon)
+            .bind(max_fix.t)
+            .bind(pid)
+            .execute(&mut **tx)
+            .await;
+        }
+        Ok(AppendFixesOutcome {
+            accepted,
+            duplicates,
+            dropped_pre_start: 0,
+        })
+    }
+
+    pub async fn append_fixes_with_counts(
+        &self,
+        flight_id: &str,
+        device_id: &str,
+        fixes: &[LiveFix],
+    ) -> Result<AppendFixesOutcome, DbError> {
+        if fixes.is_empty() {
+            return Ok(AppendFixesOutcome {
+                accepted: 0,
+                duplicates: 0,
+                dropped_pre_start: 0,
+            });
+        }
+        let mut tx = self.pool.begin().await?;
+        let outcome = Self::insert_fixes_in_tx(&mut tx, flight_id, device_id, None, fixes).await?;
         tx.commit().await?;
-        Ok(inserted)
+        Ok(outcome)
+    }
+
+    /// Transactionally verify that `flight_id` is still open and owned by `device_id`'s
+    /// pilot/account (`FOR SHARE OF f`) before appending `fixes`, preventing races with
+    /// concurrent flight close or device/ownership changes. When `omit_flight_id` is true
+    /// (M-32), also enforces the fail-closed previous-flight lower bound inside the transaction.
+    pub async fn append_fixes_for_open_flight(
+        &self,
+        flight_id: &str,
+        device_id: &str,
+        fixes: &[LiveFix],
+        omit_flight_id: bool,
+    ) -> Result<AppendFixesOutcome, AppendOpenFlightError> {
+        if fixes.is_empty() {
+            return Ok(AppendFixesOutcome {
+                accepted: 0,
+                duplicates: 0,
+                dropped_pre_start: 0,
+            });
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AppendOpenFlightError::Db)?;
+        let row = sqlx::query(
+            "SELECT f.pilot_id, dp.account_id, f.started_at
+             FROM flights f
+             JOIN flight_devices fd ON fd.flight_id = f.id
+             JOIN devices d ON d.id = fd.device_id
+             JOIN pilots dp ON dp.id = d.pilot_id
+             WHERE f.id = $1
+               AND fd.device_id = $2
+               AND f.status = 'active'
+               AND f.ended_at IS NULL
+               AND f.pilot_id = d.pilot_id
+               AND (
+                   f.owner_account_id IS NULL
+                   OR (dp.account_id IS NOT NULL AND f.owner_account_id = dp.account_id)
+               )
+               AND (
+                   f.club_id IS NOT NULL
+                   OR (dp.club_id IS NULL AND dp.account_id IS NOT NULL AND f.owner_account_id = dp.account_id)
+               )
+             FOR SHARE OF f",
+        )
+        .bind(flight_id)
+        .bind(device_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| AppendOpenFlightError::Db)?;
+        let Some(row) = row else {
+            let _ = tx.rollback().await;
+            return Err(AppendOpenFlightError::FlightMismatch);
+        };
+        let pilot_id: String = row.try_get(0).map_err(|_| AppendOpenFlightError::Db)?;
+        let account_id: Option<String> = row.try_get(1).ok().flatten();
+        let started_at: i64 = row.try_get(2).map_err(|_| AppendOpenFlightError::Db)?;
+
+        let mut filtered: Vec<LiveFix> = Vec::new();
+        let mut tx_dropped = 0usize;
+        let to_insert: &[LiveFix] = if omit_flight_id {
+            let prev_end = Self::previous_flight_ended_at_for_device(
+                &mut *tx,
+                flight_id,
+                device_id,
+                &pilot_id,
+                account_id.as_deref(),
+            )
+            .await
+            .map_err(|_| AppendOpenFlightError::Db)?;
+            let min_allowed_t = crate::live::effective_pre_start_min_t(started_at, prev_end, true);
+            for fix in fixes {
+                if fix.t < min_allowed_t {
+                    tx_dropped += 1;
+                } else {
+                    filtered.push(fix.clone());
+                }
+            }
+            if filtered.is_empty() {
+                tx.commit().await.map_err(|_| AppendOpenFlightError::Db)?;
+                return Ok(AppendFixesOutcome {
+                    accepted: 0,
+                    duplicates: 0,
+                    dropped_pre_start: tx_dropped,
+                });
+            }
+            &filtered
+        } else {
+            fixes
+        };
+
+        let mut outcome =
+            Self::insert_fixes_in_tx(&mut tx, flight_id, device_id, Some(&pilot_id), to_insert)
+                .await
+                .map_err(|_| AppendOpenFlightError::Db)?;
+        outcome.dropped_pre_start = tx_dropped;
+        tx.commit().await.map_err(|_| AppendOpenFlightError::Db)?;
+        Ok(outcome)
     }
 
     pub async fn auto_end_idle(&self, idle_ms: i64, now: i64) -> Result<usize, DbError> {
@@ -936,10 +1567,10 @@ impl ClubDb {
 
     pub async fn get_flight(&self, flight_id: &str) -> Option<FlightRow> {
         let row = sqlx::query(
-            "SELECT f.id, f.pilot_id, f.aircraft_id, f.status, f.started_at, f.ended_at, f.last_fix_at,
-                        f.visibility, f.show_pilot_name_public, a.tail, p.name
+            "SELECT f.id, f.pilot_id, f.aircraft_id, f.club_id, f.status, f.started_at, f.ended_at, f.last_fix_at,
+                        f.visibility, f.show_pilot_name_public, COALESCE(a.tail, f.tail_text), p.name
                  FROM flights f
-                 JOIN aircraft a ON a.id = f.aircraft_id
+                 LEFT JOIN aircraft a ON a.id = f.aircraft_id
                  JOIN pilots p ON p.id = f.pilot_id
                  WHERE f.id = $1",
         )
@@ -950,15 +1581,16 @@ impl ClubDb {
         Some(FlightRow {
             id: row.try_get(0).ok()?,
             pilot_id: row.try_get(1).ok()?,
-            aircraft_id: row.try_get(2).ok()?,
-            status: row.try_get(3).ok()?,
-            started_at: row.try_get(4).ok()?,
-            ended_at: row.try_get(5).ok()?,
-            last_fix_at: row.try_get(6).ok()?,
-            visibility: row.try_get(7).ok()?,
-            show_pilot_name_public: row.try_get::<bool, _>(8).ok()?,
-            tail: row.try_get(9).ok()?,
-            pilot_name: row.try_get(10).ok()?,
+            aircraft_id: row.try_get(2).ok().flatten(),
+            club_id: row.try_get(3).ok().flatten(),
+            status: row.try_get(4).ok()?,
+            started_at: row.try_get(5).ok()?,
+            ended_at: row.try_get(6).ok()?,
+            last_fix_at: row.try_get(7).ok()?,
+            visibility: row.try_get(8).ok()?,
+            show_pilot_name_public: row.try_get::<bool, _>(9).ok()?,
+            tail: row.try_get(10).ok()?,
+            pilot_name: row.try_get(11).ok()?,
         })
     }
 
@@ -976,15 +1608,56 @@ impl ClubDb {
         Ok(())
     }
 
-    #[allow(dead_code)]
+    /// Whether `pilot_id` is a non-guest pilot with a verified email.
+    ///
+    /// Returns `true` iff the pilot row exists, is not a guest (`pilots.status <> 'guest'`
+    /// and has no active unclaimed `guest_sessions` row), and:
+    /// - for personal (club-less) pilots (`pilots.club_id IS NULL`): its linked
+    ///   `accounts.email_verified_at` is non-NULL;
+    /// - for club pilots (`pilots.club_id IS NOT NULL`): either `pilots.email_verified_at`
+    ///   or its linked `accounts.email_verified_at` is non-NULL.
     pub async fn pilot_email_verified(&self, pilot_id: &str) -> bool {
-        sqlx::query_scalar::<_, Option<i64>>("SELECT email_verified_at FROM pilots WHERE id = $1")
-            .bind(pilot_id)
-            .fetch_optional(&self.pool)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|t| t.is_some())
+        let now = now_ms();
+        let row = sqlx::query(
+            "SELECT p.club_id,
+                    p.status,
+                    p.email_verified_at,
+                    a.email_verified_at,
+                    EXISTS(
+                        SELECT 1 FROM guest_sessions gs
+                        WHERE gs.guest_pilot_id = p.id
+                          AND gs.claimed_at IS NULL
+                          AND gs.expires_at > $2
+                    )
+             FROM pilots p
+             LEFT JOIN accounts a ON a.id = p.account_id
+             WHERE p.id = $1",
+        )
+        .bind(pilot_id)
+        .bind(now)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let Some(row) = row else {
+            return false;
+        };
+        let status: String = row.try_get(1).ok().unwrap_or_default();
+        if status == "guest" {
+            return false;
+        }
+        let has_active_guest_session: bool = row.try_get(4).ok().unwrap_or(false);
+        if has_active_guest_session {
+            return false;
+        }
+        let club_id: Option<String> = row.try_get(0).ok().flatten();
+        let pilot_verified: Option<i64> = row.try_get(2).ok().flatten();
+        let account_verified: Option<i64> = row.try_get(3).ok().flatten();
+        if club_id.is_none() {
+            account_verified.is_some()
+        } else {
+            pilot_verified.is_some() || account_verified.is_some()
+        }
     }
 
     pub async fn fixes_for_flight(&self, flight_id: &str) -> Vec<LiveFix> {
@@ -1017,43 +1690,151 @@ impl ClubDb {
             .collect()
     }
 
+    /// SQL candidate query for anonymous `/api/club/map/public` (L-96): capped at
+    /// `PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT` (500), newest active public flights first.
+    pub(crate) const LATEST_DEVICE_FIXES_PUBLIC_MAP_SQL: &'static str =
+        "SELECT f.id,
+                COALESCE(a.tail, f.tail_text) AS tail,
+                f.pilot_id,
+                p.name,
+                f.visibility,
+                COALESCE(f.club_id, a.club_id) AS club_id,
+                fx.t_ms, fx.lat, fx.lon, fx.alt, fx.alt_ref, fx.speed, fx.course, fx.accuracy,
+                COALESCE(f.trail_minutes, c.trail_minutes_default, $1) AS trail_minutes,
+                (a.id IS NOT NULL AND COALESCE(f.club_id, a.club_id) IS NOT NULL) AS is_club_aircraft,
+                (
+                    f.club_id IS NULL
+                    AND f.aircraft_id IS NULL
+                    AND f.tail_text IS NOT NULL
+                    AND p.club_id IS NULL
+                    AND p.status <> 'guest'
+                    AND p.account_id IS NOT NULL
+                    AND f.owner_account_id = p.account_id
+                    AND oa.id = f.owner_account_id
+                    AND oa.email_verified_at IS NOT NULL
+                    AND oa.suspended_at IS NULL
+                ) AS clubless_public_eligible,
+                f.last_fix_at
+         FROM flights f
+         LEFT JOIN aircraft a ON a.id = f.aircraft_id
+         LEFT JOIN clubs c ON c.id = COALESCE(f.club_id, a.club_id)
+         JOIN pilots p ON p.id = f.pilot_id
+         LEFT JOIN accounts oa ON oa.id = f.owner_account_id
+         JOIN LATERAL (
+             SELECT t_ms, lat, lon, alt, alt_ref, speed, course, accuracy
+             FROM fixes
+             WHERE flight_id = f.id
+             ORDER BY t_ms DESC, id DESC
+             LIMIT 1
+         ) fx ON TRUE
+         WHERE f.status = 'active'
+           AND f.ended_at IS NULL
+           AND f.visibility = 'public'
+           AND COALESCE(a.tail, f.tail_text) IS NOT NULL
+           AND (COALESCE(f.club_id, a.club_id) = $2 OR f.club_id IS NULL)
+         ORDER BY COALESCE(f.last_fix_at, fx.t_ms) DESC, f.id ASC
+         LIMIT $3";
+
+    fn row_to_device_fix(r: sqlx::postgres::PgRow) -> Option<DeviceFix> {
+        let raw_trail: i16 = r
+            .try_get(14)
+            .unwrap_or(crate::club::trail::DEFAULT_TRAIL_MINUTES);
+        let trail_minutes = crate::club::trail::TrailMinutes::from_i16(raw_trail)
+            .unwrap_or(crate::club::trail::TrailMinutes::Min5)
+            .as_i16();
+        Some(DeviceFix {
+            flight_id: r.try_get(0).ok()?,
+            tail: r.try_get(1).ok()?,
+            pilot_id: r.try_get(2).ok()?,
+            pilot_name: r.try_get(3).ok()?,
+            visibility: r.try_get(4).ok()?,
+            club_id: r.try_get(5).ok().flatten(),
+            is_club_aircraft: r.try_get::<bool, _>(15).unwrap_or(false),
+            clubless_public_eligible: r.try_get::<bool, _>(16).unwrap_or(false),
+            last_fix_at: r.try_get(17).ok().flatten(),
+            trail_minutes,
+            fix: LiveFix {
+                t: r.try_get(6).ok()?,
+                lat: r.try_get(7).ok()?,
+                lon: r.try_get(8).ok()?,
+                alt: r.try_get(9).ok()?,
+                alt_ref: r.try_get(10).ok().flatten(),
+                speed: r.try_get(11).ok()?,
+                course: r.try_get(12).ok()?,
+                accuracy: r.try_get(13).ok()?,
+            },
+        })
+    }
+
+    /// Bounded candidate loader for anonymous `/api/club/map/public` (L-96).
+    /// Applies SQL `LIMIT` (matching `PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT = 500`, ordered
+    /// newest first) so anonymous public map requests never perform an unbounded active-flight scan.
+    pub(crate) async fn latest_device_fixes_for_public_map(
+        &self,
+        club_id: &str,
+        limit: usize,
+    ) -> Vec<DeviceFix> {
+        let rows = sqlx::query(Self::LATEST_DEVICE_FIXES_PUBLIC_MAP_SQL)
+            .bind(crate::club::trail::DEFAULT_TRAIL_MINUTES)
+            .bind(club_id)
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await
+            .unwrap_or_default();
+        rows.into_iter()
+            .filter_map(Self::row_to_device_fix)
+            .collect()
+    }
+
+    /// Unbounded active-flight loader retained for authenticated club/admin/display own-club readers
+    /// (`club_map_for_viewer_scoped`, `admin_map_scoped`, `display_map_scoped`); anonymous public
+    /// map uses [`Self::latest_device_fixes_for_public_map`] with SQL `LIMIT 500`.
     pub(crate) async fn latest_device_fixes(&self) -> Vec<DeviceFix> {
         let rows = sqlx::query(
-            "SELECT f.id, a.tail, f.pilot_id, p.name, f.visibility, f.club_id,
-                    fx.t_ms, fx.lat, fx.lon, fx.alt, fx.speed, fx.course, fx.accuracy
+            "SELECT f.id,
+                    COALESCE(a.tail, f.tail_text) AS tail,
+                    f.pilot_id,
+                    p.name,
+                    f.visibility,
+                    COALESCE(f.club_id, a.club_id) AS club_id,
+                    fx.t_ms, fx.lat, fx.lon, fx.alt, fx.alt_ref, fx.speed, fx.course, fx.accuracy,
+                    COALESCE(f.trail_minutes, c.trail_minutes_default, $1) AS trail_minutes,
+                    (a.id IS NOT NULL AND COALESCE(f.club_id, a.club_id) IS NOT NULL) AS is_club_aircraft,
+                    (
+                        f.club_id IS NULL
+                        AND f.aircraft_id IS NULL
+                        AND f.tail_text IS NOT NULL
+                        AND p.club_id IS NULL
+                        AND p.status <> 'guest'
+                        AND p.account_id IS NOT NULL
+                        AND f.owner_account_id = p.account_id
+                        AND oa.id = f.owner_account_id
+                        AND oa.email_verified_at IS NOT NULL
+                        AND oa.suspended_at IS NULL
+                    ) AS clubless_public_eligible,
+                    f.last_fix_at
              FROM flights f
-             JOIN aircraft a ON a.id = f.aircraft_id
+             LEFT JOIN aircraft a ON a.id = f.aircraft_id
+             LEFT JOIN clubs c ON c.id = COALESCE(f.club_id, a.club_id)
              JOIN pilots p ON p.id = f.pilot_id
-             JOIN fixes fx ON fx.flight_id = f.id
+             LEFT JOIN accounts oa ON oa.id = f.owner_account_id
+             JOIN LATERAL (
+                 SELECT t_ms, lat, lon, alt, alt_ref, speed, course, accuracy
+                 FROM fixes
+                 WHERE flight_id = f.id
+                 ORDER BY t_ms DESC, id DESC
+                 LIMIT 1
+             ) fx ON TRUE
              WHERE f.status = 'active'
-               AND fx.t_ms = (
-                 SELECT MAX(fx2.t_ms) FROM fixes fx2 WHERE fx2.flight_id = f.id
-               )",
+               AND f.ended_at IS NULL
+               AND COALESCE(a.tail, f.tail_text) IS NOT NULL",
         )
+        .bind(crate::club::trail::DEFAULT_TRAIL_MINUTES)
         .fetch_all(&self.pool)
         .await
         .unwrap_or_default();
         rows.into_iter()
-            .filter_map(|r| {
-                Some(DeviceFix {
-                    flight_id: r.try_get(0).ok()?,
-                    tail: r.try_get(1).ok()?,
-                    pilot_id: r.try_get(2).ok()?,
-                    pilot_name: r.try_get(3).ok()?,
-                    visibility: r.try_get(4).ok()?,
-                    club_id: r.try_get(5).ok()?,
-                    fix: LiveFix {
-                        t: r.try_get(6).ok()?,
-                        lat: r.try_get(7).ok()?,
-                        lon: r.try_get(8).ok()?,
-                        alt: r.try_get(9).ok()?,
-                        alt_ref: None,
-                        speed: r.try_get(10).ok()?,
-                        course: r.try_get(11).ok()?,
-                        accuracy: r.try_get(12).ok()?,
-                    },
-                })
-            })
+            .filter_map(Self::row_to_device_fix)
             .collect()
     }
 
@@ -1066,14 +1847,7 @@ impl ClubDb {
     }
 
     pub async fn admin_map(&self, admin_id: &str) -> Vec<TailLivePosition> {
-        let viewer = Viewer::Pilot {
-            id: admin_id.to_string(),
-            status: PilotStatus::Approved,
-            role: PilotRole::Admin,
-        };
-        let all = self.club_map_for_viewer_scoped(&viewer).await;
-        let tails = self.admin_map_tails(admin_id).await;
-        filter_admin_tails(all, &tails)
+        self.admin_map_scoped(admin_id).await
     }
 
     pub async fn admin_map_tails(&self, admin_id: &str) -> Vec<String> {
@@ -1179,8 +1953,9 @@ impl ClubDb {
 
     pub async fn list_my_flights(&self, pilot_id: &str) -> Vec<FlightSummary> {
         let rows = sqlx::query(
-            "SELECT f.id, a.tail, f.status, f.started_at, f.ended_at, f.visibility, f.show_pilot_name_public
-             FROM flights f JOIN aircraft a ON a.id = f.aircraft_id
+            "SELECT f.id, COALESCE(a.tail, f.tail_text), f.status, f.started_at, f.ended_at, f.visibility, f.show_pilot_name_public
+             FROM flights f
+             LEFT JOIN aircraft a ON a.id = f.aircraft_id
              WHERE f.pilot_id = $1 ORDER BY f.started_at DESC",
         )
         .bind(pilot_id)
@@ -1409,11 +2184,55 @@ impl ClubDb {
             .collect()
     }
 
+    pub async fn pilot_club_id_opt(&self, pilot_id: &str) -> Result<Option<String>, DbError> {
+        let opt: Option<Option<String>> =
+            sqlx::query_scalar("SELECT club_id FROM pilots WHERE id = $1")
+                .bind(pilot_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(opt.flatten())
+    }
+
     pub async fn pilot_club_id(&self, pilot_id: &str) -> Result<String, DbError> {
-        sqlx::query_scalar("SELECT club_id FROM pilots WHERE id = $1")
-            .bind(pilot_id)
-            .fetch_one(&self.pool)
-            .await
+        self.pilot_club_id_opt(pilot_id)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)
+    }
+
+    pub async fn pilot_identity(&self, pilot_id: &str) -> Option<PilotIdentity> {
+        let row = sqlx::query(
+            "SELECT p.id, p.club_id, p.account_id, p.status, COALESCE(a.suspended_at IS NOT NULL, FALSE)
+             FROM pilots p
+             LEFT JOIN accounts a ON a.id = p.account_id
+             WHERE p.id = $1",
+        )
+        .bind(pilot_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()??;
+        Some(PilotIdentity {
+            id: row.try_get(0).ok()?,
+            club_id: row.try_get(1).ok().flatten(),
+            account_id: row.try_get(2).ok().flatten(),
+            status: row.try_get(3).ok()?,
+            account_suspended: row.try_get::<bool, _>(4).unwrap_or(false),
+        })
+    }
+
+    pub async fn device_account_suspended(&self, device_id: &str) -> bool {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT (a.suspended_at IS NOT NULL)
+             FROM devices d
+             JOIN pilots p ON p.id = d.pilot_id
+             JOIN accounts a ON a.id = p.account_id
+             WHERE d.id = $1",
+        )
+        .bind(device_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false)
     }
 
     pub async fn club_checkin_settings(&self, club_id: &str) -> Result<(String, i64), DbError> {
@@ -1541,54 +2360,93 @@ impl ClubDb {
         now: i64,
     ) -> Result<CheckinRecord, CheckinReject> {
         let token = token.trim();
+        let Some(ident) = self.pilot_identity(pilot_id).await else {
+            return Err(CheckinReject::WrongClub);
+        };
+        if ident.account_suspended {
+            return Err(CheckinReject::WrongClub);
+        }
+        // Only unattached, club-scoped guest rows may be re-scoped across clubs;
+        // personal (club_id NULL) and account-bound pilots must never be mutated here.
+        let is_unattached_guest =
+            ident.status == "guest" && ident.account_id.is_none() && ident.club_id.is_some();
 
         // Check if this is a handoff token
         if checkin::is_handoff_token(token) {
             // Validate the handoff token without consuming it so a rejected cross-club
             // check-in leaves the token unconsumed for a legitimate club user.
             let (club_id, _handoff_pilot_id, _) = self.validate_handoff_token(token, now).await?;
-
-            // Non-guest pilots must belong to the handoff token's club; guests may
-            // re-scope to the QR/handoff club (same rule as the plain QR-token path).
-            let pilot_club = self
-                .pilot_club_id(pilot_id)
-                .await
-                .map_err(|_| CheckinReject::WrongClub)?;
-            let pilot_status = self
-                .pilot_status(pilot_id)
-                .await
-                .map_err(|_| CheckinReject::WrongClub)?;
             let digest = checkin::token_digest(token);
 
-            if pilot_club != club_id && pilot_status != "guest" {
-                let _ = self
-                    .insert_checkin_row(
-                        &pilot_club,
-                        Some(pilot_id),
-                        device_id,
-                        0,
-                        &digest,
-                        now,
-                        None,
-                        "fail",
-                        Some("wrong_club"),
-                    )
-                    .await;
-                return Err(CheckinReject::WrongClub);
-            }
+            let (effective_pilot_id, effective_device_id) =
+                if ident.club_id.as_deref() == Some(club_id.as_str()) || is_unattached_guest {
+                    (pilot_id.to_string(), device_id.map(str::to_string))
+                } else if let Some(ref aid) = ident.account_id {
+                    if let Some(target) = self.active_club_pilot_for_account(aid, &club_id).await {
+                        let kept_dev = match device_id {
+                            Some(d)
+                                if self.device_pilot_id(d).await.as_deref()
+                                    == Some(target.id.as_str()) =>
+                            {
+                                Some(d.to_string())
+                            }
+                            _ => None,
+                        };
+                        (target.id, kept_dev)
+                    } else {
+                        if let Some(ref pc) = ident.club_id {
+                            let _ = self
+                                .insert_checkin_row(
+                                    pc,
+                                    Some(pilot_id),
+                                    device_id,
+                                    0,
+                                    &digest,
+                                    now,
+                                    None,
+                                    "fail",
+                                    Some("wrong_club"),
+                                )
+                                .await;
+                        }
+                        return Err(CheckinReject::WrongClub);
+                    }
+                } else {
+                    if let Some(ref pc) = ident.club_id {
+                        let _ = self
+                            .insert_checkin_row(
+                                pc,
+                                Some(pilot_id),
+                                device_id,
+                                0,
+                                &digest,
+                                now,
+                                None,
+                                "fail",
+                                Some("wrong_club"),
+                            )
+                            .await;
+                    }
+                    return Err(CheckinReject::WrongClub);
+                };
 
             let (club_id, _handoff_pilot_id, _) = self.consume_handoff_token(token, now).await?;
 
-            // If the pilot is a guest and the handoff token is for a different club,
-            // we need to reattach the guest to the token's club
-            if pilot_club != club_id {
-                // Update the guest's club_id to match the token's club
-                sqlx::query("UPDATE pilots SET club_id = $1 WHERE id = $2 AND status = 'guest'")
-                    .bind(&club_id)
-                    .bind(pilot_id)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(|_| CheckinReject::WrongClub)?;
+            // If the pilot is an unattached guest and the handoff token is for a different club,
+            // reattach the guest row to the token's club.
+            if is_unattached_guest && ident.club_id.as_deref() != Some(club_id.as_str()) {
+                let updated = sqlx::query(
+                    "UPDATE pilots SET club_id = $1
+                     WHERE id = $2 AND status = 'guest' AND account_id IS NULL AND club_id IS NOT NULL",
+                )
+                .bind(&club_id)
+                .bind(pilot_id)
+                .execute(&self.pool)
+                .await
+                .map_err(|_| CheckinReject::WrongClub)?;
+                if updated.rows_affected() != 1 {
+                    return Err(CheckinReject::WrongClub);
+                }
 
                 // Also update guest_sessions if they exist
                 let _ =
@@ -1609,8 +2467,8 @@ impl ClubDb {
             let id = self
                 .insert_checkin_row(
                     &club_id,
-                    Some(pilot_id),
-                    device_id,
+                    Some(&effective_pilot_id),
+                    effective_device_id.as_deref(),
                     0,
                     &digest,
                     now,
@@ -1625,36 +2483,96 @@ impl ClubDb {
                 id,
                 created_at: now,
                 expires_at: expires,
+                pilot_id: effective_pilot_id,
+                club_id,
             });
         }
 
         // Regular QR token flow
-        let pilot_club = self
-            .pilot_club_id(pilot_id)
-            .await
-            .map_err(|_| CheckinReject::WrongClub)?;
-        let pilot_status = self
-            .pilot_status(pilot_id)
-            .await
-            .map_err(|_| CheckinReject::WrongClub)?;
         let token_club = checkin::parse_checkin_token_club_id(token);
-        let verify_club = if pilot_status == "guest" {
-            token_club.as_deref().unwrap_or(&pilot_club)
+        let digest = checkin::token_digest(token);
+        let (effective_pilot_id, effective_device_id, verify_club) = if is_unattached_guest {
+            let vc = token_club
+                .clone()
+                .or_else(|| ident.club_id.clone())
+                .ok_or(CheckinReject::Format)?;
+            (pilot_id.to_string(), device_id.map(str::to_string), vc)
+        } else if let Some(ref tc) = token_club {
+            if ident.club_id.as_deref() == Some(tc.as_str()) {
+                (
+                    pilot_id.to_string(),
+                    device_id.map(str::to_string),
+                    tc.clone(),
+                )
+            } else if let Some(ref aid) = ident.account_id {
+                if let Some(target) = self.active_club_pilot_for_account(aid, tc).await {
+                    let kept_dev = match device_id {
+                        Some(d)
+                            if self.device_pilot_id(d).await.as_deref()
+                                == Some(target.id.as_str()) =>
+                        {
+                            Some(d.to_string())
+                        }
+                        _ => None,
+                    };
+                    (target.id, kept_dev, target.club_id)
+                } else {
+                    if let Some(ref pc) = ident.club_id {
+                        let _ = self
+                            .insert_checkin_row(
+                                pc,
+                                Some(pilot_id),
+                                device_id,
+                                0,
+                                &digest,
+                                now,
+                                None,
+                                "fail",
+                                Some("wrong_club"),
+                            )
+                            .await;
+                    }
+                    return Err(CheckinReject::WrongClub);
+                }
+            } else {
+                if let Some(ref pc) = ident.club_id {
+                    let _ = self
+                        .insert_checkin_row(
+                            pc,
+                            Some(pilot_id),
+                            device_id,
+                            0,
+                            &digest,
+                            now,
+                            None,
+                            "fail",
+                            Some("wrong_club"),
+                        )
+                        .await;
+                }
+                return Err(CheckinReject::WrongClub);
+            }
+        } else if let Some(ref pc) = ident.club_id {
+            (
+                pilot_id.to_string(),
+                device_id.map(str::to_string),
+                pc.clone(),
+            )
         } else {
-            &pilot_club
+            return Err(CheckinReject::Format);
         };
+
         let (secret, valid_min) = self
-            .club_checkin_settings(verify_club)
+            .club_checkin_settings(&verify_club)
             .await
             .map_err(|_| CheckinReject::ForgedHmac)?;
-        let digest = checkin::token_digest(token);
         macro_rules! fail_checkin {
             ($reason:expr, $err:expr) => {{
                 let _ = self
                     .insert_checkin_row(
-                        &pilot_club,
-                        Some(pilot_id),
-                        device_id,
+                        &verify_club,
+                        Some(&effective_pilot_id),
+                        effective_device_id.as_deref(),
                         0,
                         &digest,
                         now,
@@ -1689,16 +2607,23 @@ impl ClubDb {
             fail_checkin!("replay", CheckinReject::Replay);
         }
 
-        // For guests, allow re-scoping to the QR club
-        if club_id != pilot_club {
-            if pilot_status == "guest" {
-                // Update the guest's club_id to match the token's club
-                sqlx::query("UPDATE pilots SET club_id = $1 WHERE id = $2 AND status = 'guest'")
-                    .bind(&club_id)
-                    .bind(pilot_id)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(|_| CheckinReject::WrongClub)?;
+        // For unattached guests, allow re-scoping to the QR club; non-guest rows must match.
+        if club_id != verify_club
+            || (is_unattached_guest && ident.club_id.as_deref() != Some(club_id.as_str()))
+        {
+            if is_unattached_guest {
+                let updated = sqlx::query(
+                    "UPDATE pilots SET club_id = $1
+                     WHERE id = $2 AND status = 'guest' AND account_id IS NULL AND club_id IS NOT NULL",
+                )
+                .bind(&club_id)
+                .bind(pilot_id)
+                .execute(&self.pool)
+                .await
+                .map_err(|_| CheckinReject::WrongClub)?;
+                if updated.rows_affected() != 1 {
+                    return Err(CheckinReject::WrongClub);
+                }
 
                 // Update guest_sessions if they exist
                 let _ =
@@ -1713,7 +2638,7 @@ impl ClubDb {
         }
 
         if self
-            .checkin_replay(pilot_id, device_id, &digest)
+            .checkin_replay(&effective_pilot_id, effective_device_id.as_deref(), &digest)
             .await
             .unwrap_or(false)
         {
@@ -1723,8 +2648,8 @@ impl ClubDb {
         let id = self
             .insert_checkin_row(
                 &club_id,
-                Some(pilot_id),
-                device_id,
+                Some(&effective_pilot_id),
+                effective_device_id.as_deref(),
                 step,
                 &digest,
                 now,
@@ -1738,6 +2663,8 @@ impl ClubDb {
             id,
             created_at: now,
             expires_at: expires,
+            pilot_id: effective_pilot_id,
+            club_id,
         })
     }
 
@@ -1912,96 +2839,6 @@ impl ClubDb {
         Ok((club_id, pilot_id, device_id))
     }
 
-    pub async fn create_display_session(
-        &self,
-        admin_id: &str,
-        label: &str,
-    ) -> Result<(String, String), DbError> {
-        let club_id = self.pilot_club_id(admin_id).await?;
-        let token = new_device_token();
-        let hash = digest_token(&token);
-        let id = new_id();
-        let now = now_ms();
-        let expires_at = now + 90 * 24 * 3600 * 1000;
-        sqlx::query(
-            "INSERT INTO display_sessions (id, club_id, created_by_pilot_id, token_hash, label, created_at, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(&id)
-        .bind(&club_id)
-        .bind(admin_id)
-        .bind(&hash)
-        .bind(label)
-        .bind(now)
-        .bind(expires_at)
-        .execute(&self.pool)
-        .await?;
-        Ok((id, token))
-    }
-
-    pub async fn revoke_display_session(
-        &self,
-        admin_id: &str,
-        session_id: &str,
-    ) -> Result<bool, DbError> {
-        let club_id = self.pilot_club_id(admin_id).await?;
-        let updated = sqlx::query(
-            "UPDATE display_sessions SET revoked_at = $1
-             WHERE id = $2 AND club_id = $3 AND created_by_pilot_id = $4 AND revoked_at IS NULL",
-        )
-        .bind(now_ms())
-        .bind(session_id)
-        .bind(&club_id)
-        .bind(admin_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(updated.rows_affected() > 0)
-    }
-
-    pub async fn resolve_display_session(&self, token: &str) -> Option<(String, String, String)> {
-        let hash = digest_token(token);
-        let now = now_ms();
-        let row = sqlx::query(
-            "SELECT id, club_id, created_by_pilot_id, expires_at FROM display_sessions
-             WHERE token_hash = $1 AND revoked_at IS NULL",
-        )
-        .bind(hash)
-        .fetch_optional(&self.pool)
-        .await
-        .ok()??;
-        let expires_at: Option<i64> = row.try_get(3).ok().flatten();
-        if expires_at.is_some_and(|exp| now > exp) {
-            return None;
-        }
-        Some((
-            row.try_get(0).ok()?,
-            row.try_get(1).ok()?,
-            row.try_get(2).ok()?,
-        ))
-    }
-
-    pub async fn list_display_sessions(&self, admin_id: &str) -> Vec<DisplaySessionRow> {
-        let rows = sqlx::query(
-            "SELECT id, label, created_at, revoked_at FROM display_sessions
-             WHERE created_by_pilot_id = $1 ORDER BY created_at DESC",
-        )
-        .bind(admin_id)
-        .fetch_all(&self.pool)
-        .await
-        .unwrap_or_default();
-        rows.into_iter()
-            .filter_map(|r| {
-                let revoked_at: Option<i64> = r.try_get(3).ok()?;
-                Some(DisplaySessionRow {
-                    id: r.try_get(0).ok()?,
-                    label: r.try_get(1).ok()?,
-                    created_at: r.try_get(2).ok()?,
-                    revoked: revoked_at.is_some(),
-                })
-            })
-            .collect()
-    }
-
     pub async fn display_map(
         &self,
         display_club_id: &str,
@@ -2026,6 +2863,9 @@ impl ClubDb {
             .bind(t)
             .execute(&self.pool)
             .await?;
+            let _ = self
+                .set_club_ops_contact_emails(&club_id, &["ops@demo.test".to_string()])
+                .await;
             self.ensure_e2e_join_club(t).await?;
             // Ensure demo club has a base aerodrome
             let base = self.club_base_aerodrome(&club_id).await?;
@@ -2082,6 +2922,7 @@ impl ClubDb {
             .await?;
         let seed_flight_err =
             |e: StartFlightError| DbError::protocol(format!("seed_demo flight: {e:?}"));
+        let started_t = t - 20 * 60_000;
         let pub_id = self
             .start_flight(
                 &pilot_id,
@@ -2089,7 +2930,7 @@ impl ClubDb {
                 "N101",
                 FlightVisibility::Public,
                 true,
-                t,
+                started_t,
             )
             .await
             .map_err(seed_flight_err)?;
@@ -2100,28 +2941,54 @@ impl ClubDb {
                 "N202",
                 FlightVisibility::Club,
                 false,
-                t,
+                started_t,
             )
             .await
             .map_err(seed_flight_err)?;
-        let fix = |offset: i64, lat: f64| LiveFix {
-            t: t + offset,
-            lat,
-            lon: -70.6,
-            alt: Some(900.0),
-            alt_ref: None,
-            speed: Some(28.0),
-            course: Some(120.0),
-            accuracy: Some(6.0),
-        };
-        self.append_fix(&pub_id, &dev_pilot, &fix(100, -33.40))
-            .await?;
-        self.append_fix(&pub_id, &dev_pilot, &fix(200, -33.39))
-            .await?;
-        self.append_fix(&club_f, &dev_admin, &fix(150, -33.38))
-            .await?;
-        self.append_fix(&club_f, &dev_admin, &fix(250, -33.37))
-            .await?;
+        let mut pub_fixes = Vec::with_capacity(21);
+        let mut club_fixes = Vec::with_capacity(21);
+        for i in 0..=20i64 {
+            let frac = i as f64 / 20.0;
+            let arc = (frac * std::f64::consts::PI).sin();
+            let fix_t = started_t + i * 60_000;
+            pub_fixes.push(LiveFix {
+                t: fix_t,
+                lat: -33.448 + frac * 0.055 + arc * 0.012,
+                lon: -70.540 + frac * 0.048 - arc * 0.010,
+                alt: Some(900.0 + i as f64 * 15.0),
+                alt_ref: None,
+                speed: Some(32.0),
+                course: Some(45.0),
+                accuracy: Some(6.0),
+            });
+            club_fixes.push(LiveFix {
+                t: fix_t,
+                lat: -33.464 - frac * 0.055 - arc * 0.014,
+                lon: -70.556 - frac * 0.052 + arc * 0.012,
+                alt: Some(950.0 + i as f64 * 12.0),
+                alt_ref: None,
+                speed: Some(30.0),
+                course: Some(225.0),
+                accuracy: Some(6.0),
+            });
+        }
+        self.append_fixes(&pub_id, &dev_pilot, &pub_fixes).await?;
+        self.append_fixes(&club_f, &dev_admin, &club_fixes).await?;
+        let base = self.club_base_aerodrome(&club_id).await?;
+        if base.icao.is_none() || base.lat.is_none() || base.lon.is_none() {
+            let (icao, lat, lon) = crate::club::db_kiosk_pg::validate_base_aerodrome(
+                Some("SCTB"),
+                Some(-33.456),
+                Some(-70.548),
+            )
+            .unwrap();
+            let _ = self
+                .set_club_base_aerodrome(&club_id, &icao, lat, lon)
+                .await;
+        }
+        let _ = self
+            .set_club_ops_contact_emails(&club_id, &["ops@demo.test".to_string()])
+            .await;
         self.ensure_e2e_join_club(t).await?;
         Ok(())
     }
@@ -2176,10 +3043,12 @@ pub enum LoginError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartFlightError {
     NoTail,
+    InvalidTail,
     NotCleared { tail: String, type_code: String },
     NoCheckin,
     AlreadyActive,
     DeviceMismatch,
+    ClubVisibilityRequiresClub,
 }
 
 #[derive(Debug)]
@@ -2200,6 +3069,8 @@ pub struct CheckinRecord {
     pub id: String,
     pub created_at: i64,
     pub expires_at: i64,
+    pub pilot_id: String,
+    pub club_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2214,18 +3085,11 @@ pub enum CheckinReject {
     ClubMismatch,
 }
 
-#[derive(Debug, Serialize)]
-pub struct DisplaySessionRow {
-    pub id: String,
-    pub label: String,
-    pub created_at: i64,
-    pub revoked: bool,
-}
-
 #[derive(Debug)]
 pub enum PatchError {
     NotFound,
     Forbidden,
+    ClubVisibilityRequiresClub,
 }
 
 #[derive(Debug)]
@@ -2312,11 +3176,13 @@ mod tests {
             .await
             .unwrap();
         db.approve_pilot(&pilot_a).await.unwrap();
+        db.mark_email_verified(&pilot_a, now_ms()).await.unwrap();
         let pilot_b = db
             .register(&club, "Bob", "b@test", "L2", "password12")
             .await
             .unwrap();
         db.approve_pilot(&pilot_b).await.unwrap();
+        db.mark_email_verified(&pilot_b, now_ms()).await.unwrap();
         db.add_checkout(&pilot_a, "C152", None, None).await.unwrap();
         db.add_checkout(&pilot_b, "C152", None, None).await.unwrap();
         (club, pilot_a, pilot_b, ac)
@@ -2533,8 +3399,8 @@ mod tests {
     async fn seed_second_club(db: &ClubDb, slug: &str) -> String {
         let id = crate::club::auth::new_id();
         sqlx::query(
-            "INSERT INTO clubs (id, name, slug, created_at, latitude, longitude, show_public_tracks)
-             VALUES ($1, $2, $3, $4, -33.0, -70.0, TRUE)",
+            "INSERT INTO clubs (id, name, slug, created_at, status, email_verified_at, latitude, longitude, show_public_tracks)
+             VALUES ($1, $2, $3, $4, 'live', $4, -33.0, -70.0, TRUE)",
         )
         .bind(&id)
         .bind("Club B")
@@ -2572,6 +3438,7 @@ mod tests {
             .await
             .unwrap();
         db.approve_pilot(&pilot_b).await.unwrap();
+        db.mark_email_verified(&pilot_b, now_ms()).await.unwrap();
         db.add_checkout(&pilot_b, "C152", None, None).await.unwrap();
         let dev = pilot_device_with_checkin(&db, &pilot_b, &club_b).await;
         let fid = db
@@ -3029,5 +3896,52 @@ mod tests {
             db.add_checkout(&a, "C152", Some("NOPE"), None).await,
             Err(CheckoutError::UnknownTail)
         ));
+    }
+
+    #[test]
+    fn window_throttle_caps_keys_and_evicts_soonest_expiring_for_signup() {
+        let default_wt = WindowThrottle::default();
+        assert_eq!(default_wt.max_keys(), crate::THROTTLE_MAX_KEYS);
+        assert_eq!(
+            default_wt.policy(),
+            crate::OverflowPolicy::EvictSoonestExpiring
+        );
+
+        let cap = 3;
+        let wt = WindowThrottle::with_max_keys(cap);
+        let w = ACCOUNT_SIGNUP_WINDOW_SECS;
+        let t0 = 50_000_u64;
+
+        // Fill cap with under-limit keys (limit=3): ip-1 has oldest newest timestamp (t0 + 6),
+        // so it expires soonest and is evicted first (saturated keys are pinned by L-87).
+        assert!(wt.allow("198.51.100.2", t0 + 1, 3, w));
+        assert!(wt.allow("198.51.100.1", t0 + 5, 3, w));
+        assert!(wt.allow("198.51.100.1", t0 + 6, 3, w));
+        assert!(wt.allow("198.51.100.3", t0 + 30, 3, w));
+        assert!(wt.allow("198.51.100.2", t0 + 50, 3, w));
+        assert_eq!(wt.len(), cap);
+
+        // A new signup IP at cap is admitted; len stays == cap; soonest-expiring ip-1 is evicted.
+        assert!(wt.allow("198.51.100.4", t0 + 60, 3, w));
+        assert_eq!(wt.len(), cap);
+
+        // Surviving IPs keep their existing counts.
+        assert!(wt.allow("198.51.100.2", t0 + 61, 3, w)); // 3rd hit -> pinned
+        assert!(!wt.allow("198.51.100.2", t0 + 61, 3, w));
+        assert!(wt.allow("198.51.100.3", t0 + 61, 3, w)); // 2nd hit
+        assert!(wt.allow("198.51.100.3", t0 + 61, 3, w)); // 3rd hit -> pinned
+        assert!(!wt.allow("198.51.100.3", t0 + 61, 3, w));
+
+        // Evicted ip-1 starts a fresh window on its next attempt (full 3 attempts, evicting
+        // under-limit 198.51.100.4 while preserving pinned .2 and .3).
+        assert!(wt.allow("198.51.100.1", t0 + 62, 3, w));
+        assert!(wt.allow("198.51.100.1", t0 + 62, 3, w));
+        assert!(wt.allow("198.51.100.1", t0 + 62, 3, w));
+        assert!(!wt.allow("198.51.100.1", t0 + 62, 3, w));
+        assert_eq!(wt.len(), cap);
+
+        // After the 10-minute window passes, pruning clears expired keys cleanly.
+        assert!(wt.allow("198.51.100.99", t0 + 62 + w, 3, w));
+        assert_eq!(wt.len(), 1);
     }
 }

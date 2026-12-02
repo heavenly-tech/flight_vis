@@ -40,19 +40,32 @@ const authProxy: Record<string, string | ProxyOptions> = {
   "/login": api,
   "/login/legacy": api,
   "/club-login.html": api,
+  "/club-globe-screen.html": api,
+  "/club-admin-kiosk-layout.html": api,
+  "/club/globe-screen": api,
+  "/club/screen": api,
 };
 
 function liveSpaFallback(): Plugin {
+  const rewrite = (req: IncomingMessage, _res: ServerResponse, next: () => void) => {
+    const raw = req.url ?? "";
+    const qIdx = raw.indexOf("?");
+    const pathOnly = qIdx >= 0 ? raw.slice(0, qIdx) : raw;
+    const search = qIdx >= 0 ? raw.slice(qIdx) : "";
+    if (/^\/live\/[A-Za-z0-9._-]+$/i.test(pathOnly)) {
+      req.url = `/index.html${search}`;
+    } else if (normalizeUrlPath(pathOnly) === "/embed/3d") {
+      req.url = `/embed-3d.html${search}`;
+    }
+    next();
+  };
   return {
     name: "live-spa-fallback",
     configureServer(server) {
-      server.middlewares.use((req, _res, next) => {
-        const pathOnly = req.url?.split("?")[0] ?? "";
-        if (/^\/live\/[A-Za-z0-9._-]+$/i.test(pathOnly)) {
-          req.url = "/index.html";
-        }
-        next();
-      });
+      server.middlewares.use(rewrite);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewrite);
     },
   };
 }
@@ -66,16 +79,55 @@ function clubAdminHtmlGateMiddleware(
     const method = req.method ?? "GET";
     const raw = req.url ?? "";
     const pathOnly = normalizeUrlPath(raw.split("?")[0] ?? "");
-    if (
-      (method !== "GET" && method !== "HEAD") ||
-      !pathOnly ||
-      !/^\/club-admin-[^/]+\.html$/.test(pathOnly)
-    ) {
+    const isAdminHtml = Boolean(pathOnly && /^\/club-admin-[^/]+\.html$/.test(pathOnly));
+    const isKioskHtml = pathOnly === "/club-screen.html";
+    if ((method !== "GET" && method !== "HEAD") || !pathOnly || (!isAdminHtml && !isKioskHtml)) {
       next();
       return;
     }
-    const search = raw.includes("?") ? raw.slice(raw.indexOf("?")) : "";
+    const rawSearch = raw.includes("?") ? raw.slice(raw.indexOf("?")) : "";
+    let decodedSearch = rawSearch;
+    try {
+      decodedSearch = decodeURIComponent(rawSearch);
+    } catch {
+      decodedSearch = rawSearch;
+    }
+    const unsafeSearch =
+      /[\x00-\x1f\x7f\\]/.test(rawSearch) ||
+      /[\x00-\x1f\x7f\\]/.test(decodedSearch) ||
+      rawSearch.includes("://") ||
+      decodedSearch.includes("://");
+    const search = unsafeSearch ? "" : rawSearch;
     const cookie = req.headers.cookie ?? "";
+    if (isKioskHtml) {
+      void fetch(`${apiOrigin}/api/display/base`, { headers: { cookie } })
+        .then((resp) => {
+          if (resp.status === 200) {
+            next();
+            return;
+          }
+          if (resp.status === 403) {
+            res.statusCode = 403;
+            res.end("Admin only");
+            return;
+          }
+          res.statusCode = 302;
+          res.setHeader(
+            "Location",
+            `/login?next=${encodeURIComponent(pathOnly + search)}`,
+          );
+          res.end();
+        })
+        .catch(() => {
+          res.statusCode = 302;
+          res.setHeader(
+            "Location",
+            `/login?next=${encodeURIComponent(pathOnly + search)}`,
+          );
+          res.end();
+        });
+      return;
+    }
     const allowStaff = async (): Promise<boolean> => {
       const accountMe = await fetch(`${apiOrigin}/api/account/me`, {
         headers: { cookie },
@@ -153,6 +205,9 @@ export default defineConfig({
   base: "/",
   define: {
     CESIUM_BASE_URL: JSON.stringify(`/${cesiumBaseUrl}/`),
+    __FV_BUILD_ID__: JSON.stringify(
+      process.env.VITE_BUILD_ID ?? process.env.GITHUB_SHA?.slice(0, 7) ?? "0.1.0",
+    ),
     "import.meta.env.VITE_E2E_SKIP_GLOBE": JSON.stringify(
       process.env.VITE_E2E_SKIP_GLOBE ?? "",
     ),
@@ -204,14 +259,13 @@ export default defineConfig({
         clubAdminPilots: path.resolve(root, "club-admin-pilots.html"),
         clubAdminCheckouts: path.resolve(root, "club-admin-checkouts.html"),
         clubAdminMap: path.resolve(root, "club-admin-map.html"),
-        clubAdminKioskLayout: path.resolve(root, "club-admin-kiosk-layout.html"),
         clubAdminRequests: path.resolve(root, "club-admin-requests.html"),
         clubAdminCheckinQr: path.resolve(root, "club-admin-checkin-qr.html"),
         clubScreen: path.resolve(root, "club-screen.html"),
-        clubGlobeScreen: path.resolve(root, "club-globe-screen.html"),
         clubCheckinLanding: path.resolve(root, "club-checkin-landing.html"),
         clubCheckinExpired: path.resolve(root, "club-checkin-expired.html"),
         shareFlight: path.resolve(root, "share-flight.html"),
+        embed3d: path.resolve(root, "embed-3d.html"),
         e2eLive: path.resolve(root, "e2e-live.html"),
       },
     },

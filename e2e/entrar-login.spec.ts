@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("unified login keeps magic link default and puts pilot signup primary over club signup", async ({
+test("unified login keeps magic link default and styles both signup links secondary", async ({
   page,
 }) => {
   await page.goto("/login?next=/club-pilot.html", { waitUntil: "load" });
@@ -17,7 +17,8 @@ test("unified login keeps magic link default and puts pilot signup primary over 
   const clubLink = page.locator('a#register-club[href="/club-signup.html"]');
   await expect(pilotLink).toBeVisible();
   await expect(clubLink).toBeVisible();
-  await expect(pilotLink).toHaveClass(/\bprimary\b/);
+  await expect(pilotLink).toHaveClass(/\bsecondary\b/);
+  await expect(pilotLink).not.toHaveClass(/\bprimary\b/);
   await expect(clubLink).toHaveClass(/\bsecondary\b/);
   await expect(page.locator('a[href="/club-register.html"]')).toHaveCount(0);
 
@@ -50,7 +51,7 @@ test("password mode account login reaches admin next", async ({ page }) => {
   await page.locator("#login-form input[name=email]").fill("admin@demo.test");
   await page.locator("#login-form input[name=password]").fill("password12");
   await Promise.all([
-    page.waitForURL(/\/club-admin-kiosk-layout\.html/, { timeout: 25_000 }),
+    page.waitForURL(/\/club-screen\.html\?layoutEdit=1/, { timeout: 25_000 }),
     page.locator("#submit-password").click(),
   ]);
 });

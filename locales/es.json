@@ -12,6 +12,8 @@
     "home": "Inicio",
     "language": "Idioma",
     "copied": "Copiado",
+    "otherClub": "Fuera del club",
+    "pilotEntered": "Registrada por el piloto",
     "backPilot": "← Piloto",
     "backHome": "← Volver a flight_vis"
   },
@@ -27,7 +29,6 @@
     "usePassword": "Usar contraseña",
     "backMagic": "← Usar enlace mágico",
     "registerPilot": "Registrar piloto",
-    "clubAdmin": "Administración del club",
     "title": "Iniciar sesión",
     "lead": "Elige si entras como club (administración) o como piloto (tu cuenta).",
     "club": "Iniciar sesión como club",
@@ -50,8 +51,8 @@
     "requests": "Solicitudes",
     "checkouts": "Habilitaciones",
     "adminMap": "Mapa de administración",
-    "kioskQr": "QR en pantalla",
-    "adminCheckinQr": "QR de registro",
+    "kioskQr": "Diseño de pantalla",
+    "adminCheckinQr": "QR en celular",
     "login": "Iniciar sesión",
     "clubMap": "Mapa del club",
     "globe": "Visor global",
@@ -61,7 +62,9 @@
     "createClub": "Crear club",
     "registerClub": "Registrar club",
     "myAccount": "Mi cuenta",
-    "clubAdmin": "Administrar club"
+    "clubAdmin": "Administrar club",
+    "myClubs": "Mis clubes",
+    "activeClub": "Club: {name}"
   },
   "auth": {
     "wrongPassword": "Contraseña incorrecta."
@@ -93,13 +96,16 @@
     "slugTaken": "Ese nombre corto ya está en uso",
     "unchanged": "El nombre corto no cambió",
     "rateLimited": "Demasiados intentos. Espera un momento e intenta de nuevo.",
+    "emailNotVerified": "Verifica tu correo para compartir vuelos de forma pública.",
+    "clubVisibilityRequiresClub": "La visibilidad de club requiere pertenecer a un club.",
+    "invalidTail": "Matrícula inválida",
+    "leaveClubsFirst": "Debes salir de tus clubes antes de eliminar tu cuenta.",
+    "batchTooLarge": "El lote de posiciones supera el máximo permitido.",
     "genericError": "Ocurrió un error. Intenta nuevamente."
   },
   "club": {
     "login": {
       "title": "Iniciar sesión",
-      "clubTitle": "Iniciar sesión",
-      "clubLead": "Indica el club y usa tu cuenta de administración o equipo del club.",
       "pilotTitle": "Inicio de sesión de piloto",
       "email": "Correo",
       "password": "Contraseña",
@@ -109,12 +115,14 @@
       "passwordOrMagic": "Ingresa tu contraseña o usa el enlace mágico.",
       "success": "Sesión iniciada.",
       "failed": "No se pudo iniciar sesión.",
-      "staffDenied": "No tienes membresía activa de administración o equipo en ese club.",
       "noClubs": "Todavía no perteneces a ningún club. Puedes unirte abajo o crear cuenta.",
       "continue": "Continuar",
       "links": "Registrarse · Perfil piloto · App Android",
       "pickClub": "Elige un club",
       "misClubs": "Mis clubes",
+      "currentClub": "Club actual",
+      "manageClub": "Administrar",
+      "useClub": "Usar este club",
       "unnamedClub": "Club sin nombre",
       "statusActive": "activo",
       "statusPending": "pendiente",
@@ -190,7 +198,17 @@
       "actionFailed": "No se pudo completar la acción. Intenta nuevamente.",
       "statusActive": "Activo",
       "statusPending": "Pendiente",
-      "statusSuspended": "Suspendido"
+      "statusSuspended": "Suspendido",
+      "inviteTitle": "Invitar al club",
+      "inviteClubLead": "Envía un correo de invitación para sumar un piloto o administrador al club.",
+      "inviteRoleLabel": "Rol",
+      "inviteSubmit": "Enviar invitación",
+      "inviteSentPilot": "Si el correo es válido, enviamos una invitación de piloto.",
+      "inviteSentAdmin": "Si el correo es válido, enviamos una invitación de administrador.",
+      "noRatings": "Sin habilitaciones",
+      "enablePilot": "Habilitar",
+      "pendingNoticeOne": "1 piloto espera aprobación en {link}.",
+      "pendingNoticeMany": "{count} pilotos esperan aprobación en {link}."
     }
   },
   "pilot": {
@@ -274,10 +292,9 @@
   },
   "admin": {
     "liveMapTitle": "Mapa en vivo (administración)",
-    "tailFilterHint": "Las matrículas filtran solo esta vista (se guardan).",
+    "tailFilterHint": "Las matrículas seleccionadas filtran esta vista y la pantalla del club.",
     "showTails": "Mostrar matrículas",
     "saveSelection": "Guardar selección",
-    "kioskSession": "Activar pantalla del club",
     "liveAircraft": "Aeronaves en vivo",
     "adminRequired": "Se requiere administrador.",
     "approve": "Aprobar",
@@ -318,8 +335,6 @@
     "saved": "Guardado",
     "savedRev": "Guardado (rev {rev})",
     "resetDone": "Restablecido",
-    "kioskOpenUrl": "Abre en la pantalla del club:",
-    "kioskActivationToken": "Código de activación (pégalo en esa página, no en la URL):",
     "kioskCheckinQrVisible": "Mostrar QR de registro en las pantallas del club",
     "kioskCheckinQrVisibleSave": "Guardar visibilidad del QR",
     "checkinQrTitle": "QR de registro (celular)",
@@ -345,7 +360,9 @@
       "empty": "Aún no hay habilitaciones registradas.",
       "saveFailed": "No se pudo guardar la habilitación.",
       "revokeFailed": "No se pudo revocar la habilitación.",
-      "inactiveTailTag": "inactiva"
+      "inactiveTailTag": "inactiva",
+      "pendingPilotTag": "pendiente",
+      "pendingPilotWarning": "Este piloto aún no está aprobado. Apruébalo en {link} antes de habilitarlo."
     },
     "requests": {
       "title": "Solicitudes de acceso",
@@ -354,7 +371,9 @@
       "rejectTitle": "Rechazar solicitud",
       "rejectSummary": "Solicitud de {pilot} para {tail}.",
       "rejectPlaceholder": "Escribe el motivo (opcional)",
-      "actionFailed": "No se pudo actualizar la solicitud."
+      "actionFailed": "No se pudo actualizar la solicitud.",
+      "pendingPilotsTitle": "Pilotos pendientes de aprobación",
+      "accessRequestsTitle": "Solicitudes de habilitación"
     },
     "tails": {
       "tailLabel": "Matrícula",
@@ -365,7 +384,9 @@
       "statusActive": "Activa",
       "statusInactive": "Inactiva",
       "empty": "Aún no hay matrículas registradas.",
-      "saveFailed": "No se pudo guardar la matrícula."
+      "saveFailed": "No se pudo guardar la matrícula.",
+      "typeSelectPlaceholder": "Selecciona un tipo",
+      "noTypesHint": "Primero crea un tipo en {link}."
     },
     "types": {
       "title": "Tipos de aeronave",
@@ -375,7 +396,16 @@
       "signedInAs": "Administrador: {name}",
       "empty": "Aún no hay tipos de aeronave registrados.",
       "saveFailed": "No se pudo guardar el tipo de aeronave."
-    }
+    },
+    "trailTitle": "Estela",
+    "trailHelp": "Minutos de estela que se muestran detrás de cada avión. Cada piloto puede cambiarlo para su vuelo.",
+    "trailSaved": "Estela predeterminada guardada.",
+    "nearbyPublicTitle": "Vuelos públicos cercanos",
+    "nearbyPublicHelp": "Incluye vuelos públicos en vivo de otros clubes cerca de tu aeródromo base, con un estilo diferenciado en este mapa y en la pantalla del club.",
+    "nearbyPublicToggle": "Mostrar vuelos públicos cercanos de otros clubes",
+    "nearbyPublicRadius": "Radio de búsqueda",
+    "nearbyPublicRadiusOption": "{km} km",
+    "nearbyPublicSaved": "Configuración de vuelos cercanos guardada."
   },
   "kiosk": {
     "screenTitle": "Pantalla de registro del club",
@@ -384,15 +414,23 @@
     "mapAria": "Mapa del club en vivo",
     "qrAlt": "Código QR de registro",
     "starting": "Iniciando pantalla…",
-    "activate": "Activar pantalla",
-    "invalidToken": "Código de pantalla inválido.",
-    "activated": "Pantalla activada.",
-    "pasteToken": "Pega el código de activación desde el mapa de administración.",
     "qrShow": "Mostrar QR",
     "qrHide": "Ocultar QR",
     "qrRotateHint": "El QR rota cada {seconds} segundos.",
     "liveMapAria": "Mapa en vivo del club",
-    "awaitingActivation": "Pantalla sin activar."
+    "viewAll": "Ver todas",
+    "noAircraft": "No hay aeronaves en vuelo.",
+    "detailAltitude": "Altitud",
+    "detailSpeed": "Velocidad",
+    "focusedAircraftAria": "Detalle de aeronave seleccionada",
+    "editVisualization": "Editar visualización",
+    "editVisualizationPanelTitle": "Editar visualización",
+    "editVisualizationToggleAria": "Activa o desactiva la edición de la visualización del quiosco",
+    "editVisualizationPanelAria": "Opciones de visualización del quiosco",
+    "drawDistance": "Distancia de dibujo",
+    "drawDistanceKm": "{km} km",
+    "drawDistanceHelp": "Limita cuánto terreno e imágenes se dibujan alrededor del mapa en 3D.",
+    "recenter": "Recentrar"
   },
   "globe": {
     "metaDescription": "Visualización 3D de vuelos IGC y GPX.",
@@ -431,6 +469,8 @@
     "hudDist": "DIST",
     "hudUtc": "UTC",
     "hudAcc": "PREC",
+    "telemetryToggle": "Telemetría",
+    "telemetryToggleAria": "Mostrar u ocultar las lecturas de vuelo",
     "summaryMax": "máx.",
     "altEllip": "elip.",
     "copiedLink": "Enlace copiado: {url}",
@@ -552,7 +592,8 @@
       "current": "Contraseña actual",
       "currentOptionalMagic": "Contraseña actual (opcional si ingresaste con enlace mágico hace poco)",
       "new": "Nueva contraseña",
-      "submit": "Guardar contraseña"
+      "submit": "Guardar contraseña",
+      "saved": "Contraseña guardada."
     },
     "join": {
       "title": "Únete a un club",
@@ -568,6 +609,16 @@
       "subject": "Tu enlace de acceso a flight_vis",
       "bodyPlain": "Hola,\n\nUsa este enlace para ingresar (vence en {minutes} minutos):\n{url}\n\nSi no pediste este correo, ignóralo.",
       "bodyHtml": "<p>Hola,</p><p><a href=\"{url}\">Ingresar a flight_vis</a> (vence en {minutes} minutos).</p><p>Si no pediste este correo, ignóralo.</p>"
+    },
+    "magicLinkDual": {
+      "subject": "Tu enlace para iniciar sesión en flight_vis",
+      "bodyPlain": "Hola,\n\nTe enviamos un enlace para iniciar sesión. Ábrelo en el dispositivo donde quieras entrar: sirve en cualquier navegador, aunque no sea el que usaste para pedirlo. El enlace sirve una sola vez y vence en {minutes} minutos. Al abrirlo verás un botón «Iniciar sesión»; hasta que lo pulses no se inicia la sesión.\n\nIniciar sesión en el navegador:\n{webUrl}\n\nAbrir en la app:\n{appUrl}\n\nSi no pediste este correo, ignóralo.",
+      "bodyHtml": "<p>Hola,</p><p>Te enviamos un enlace para iniciar sesión. Ábrelo en el dispositivo donde quieras entrar: sirve en cualquier navegador, aunque no sea el que usaste para pedirlo. El enlace sirve una sola vez y vence en {minutes} minutos. Al abrirlo verás un botón «Iniciar sesión»; hasta que lo pulses no se inicia la sesión.</p><p><a href=\"{webUrl}\">Iniciar sesión en el navegador</a></p><p><a href=\"{appUrl}\">Abrir en la app</a></p><p>Si no pediste este correo, ignóralo.</p>"
+    },
+    "magicLinkAppOnly": {
+      "subject": "Tu enlace de acceso a flight_vis",
+      "bodyPlain": "Hola,\n\nAbrir en la app (vence en {minutes} minutos):\n{appUrl}\n\nSi quieres entrar desde el navegador, pide el enlace en flight.heavenly.cl.\n\nSi no pediste este correo, ignóralo.",
+      "bodyHtml": "<p>Hola,</p><p><a href=\"{appUrl}\">Abrir en la app</a> (vence en {minutes} minutos).</p><p>Si quieres entrar desde el navegador, pide el enlace en flight.heavenly.cl.</p><p>Si no pediste este correo, ignóralo.</p>"
     },
     "verifyEmail": {
       "subject": "Confirma tu correo en flight_vis",
@@ -603,6 +654,38 @@
       "subject": "Invitación de administrador en flight_vis",
       "bodyPlain": "Hola,\n\nTe invitaron como administrador del club. Usa este enlace (vence en {minutes} minutos):\n{url}\n\nSi no esperabas este correo, ignóralo.",
       "bodyHtml": "<p>Hola,</p><p>Te invitaron como administrador del club. <a href=\"{url}\">Acepta la invitación</a> (vence en {minutes} minutos).</p><p>Si no esperabas este correo, ignóralo.</p>"
+    },
+    "pilotInvite": {
+      "subject": "Invitación de piloto en flight_vis",
+      "bodyPlain": "Hola,\n\nTe invitaron a volar con el club. Usa este enlace para aceptar (vence en {minutes} minutos):\n{url}\n\nSi no esperabas este correo, ignóralo.",
+      "bodyHtml": "<p>Hola,</p><p>Te invitaron a volar con el club. <a href=\"{url}\">Acepta la invitación</a> (vence en {minutes} minutos).</p><p>Si no esperabas este correo, ignóralo.</p>"
     }
+  },
+  "adminMap": {
+    "noLiveAircraft": "No hay aeronaves en vuelo en este momento.",
+    "selectAllTails": "Todas",
+    "selectNoTails": "Ninguna",
+    "selectionSaved": "Selección guardada.",
+    "clubSettings": "Configuración del club",
+    "openClubScreen": "Abrir pantalla del club",
+    "noTailsRegistered": "Aún no hay matrículas registradas.",
+    "deleteClubTitle": "Eliminar club",
+    "deleteClubWarning": "Esta acción no se puede deshacer. Se eliminarán definitivamente el club y todas sus membresías, aeronaves, vuelos, registros de entrada y sesiones.",
+    "deleteClubConfirmLabel": "Para confirmar, escribe el nombre corto del club:",
+    "deleteClubButton": "Eliminar definitivamente",
+    "deleteClubWrongSlug": "El nombre corto ingresado no coincide con este club.",
+    "deleteClubFailed": "No se pudo eliminar el club. Intenta nuevamente."
+  },
+  "trail": {
+    "off": "No",
+    "minutes": "{minutes} min",
+    "all": "Todo"
+  },
+  "embed3d": {
+    "title": "Vista 3D",
+    "loading": "Cargando 3D…",
+    "webglError": "Tu dispositivo no puede mostrar el mapa 3D.",
+    "creditsAria": "Atribución del mapa",
+    "mapAria": "Mapa 3D en vivo"
   }
 }

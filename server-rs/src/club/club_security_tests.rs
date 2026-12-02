@@ -135,10 +135,25 @@ async fn magic_post_club_verify_browser_flow() {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let get_res = router
@@ -174,6 +189,7 @@ async fn magic_post_club_verify_browser_flow() {
                 .uri("/api/club/auth/magic")
                 .header(header::ACCEPT, "text/html")
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("sec-fetch-site", "same-origin")
                 .body(axum::body::Body::from(format!("token={token}")))
                 .unwrap(),
         )
@@ -259,10 +275,25 @@ async fn superadmin_allowlist_requires_verified_approved() {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     for cookie in [
@@ -287,7 +318,7 @@ async fn superadmin_allowlist_requires_verified_approved() {
 
 #[tokio::test]
 #[serial]
-async fn suspend_revokes_device_and_display_tokens() {
+async fn suspend_revokes_device_and_pilot_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
     let slug = format!("revoke-{}", &new_id()[..8]);
@@ -305,10 +336,8 @@ async fn suspend_revokes_device_and_display_tokens() {
     .unwrap();
     let (device_id, dev_tok) = db.create_device(&admin, "phone").await.unwrap();
     let sess = db.create_pilot_session(&admin, now).await.unwrap();
-    let (_disp_id, disp_tok) = db.create_display_session(&admin, "kiosk").await.unwrap();
     db.set_club_suspended(&club_id, now).await.unwrap();
     assert!(db.resolve_device_token(&dev_tok).await.is_none());
-    assert!(db.resolve_display_session(&disp_tok).await.is_none());
     assert!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM pilot_sessions WHERE id = $1")
             .bind(&sess)
@@ -349,10 +378,27 @@ async fn suspended_and_pending_clubs_forbidden_on_operational_routes() {
             share_lookup_throttle: crate::LoginThrottle::default(),
             account_password_throttle: crate::LoginThrottle::default(),
             account_password_account_throttle: crate::LoginThrottle::default(),
+            public_live_trails_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            gpx_import_ip_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
+            club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
             mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
             webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: HashSet::new(),
+            distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+            web_push: None,
         };
         build_router(state)
     }
@@ -483,10 +529,25 @@ async fn prod_style_null_verified_pilot_club_login_http() {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -555,10 +616,25 @@ async fn verified_allowlisted_superadmin_lists_clubs() {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -622,10 +698,25 @@ async fn superadmin_cannot_suspend_default_club() {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -699,10 +790,25 @@ async fn checkin_gates_on_target_club_not_home_when_home_operational() {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let res = router
@@ -825,10 +931,25 @@ async fn prod_admin_admin_api_200_after_membership_backfill() {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
     let login = router
@@ -851,7 +972,7 @@ async fn prod_admin_admin_api_200_after_membership_backfill() {
         .and_then(|v| v.to_str().ok())
         .unwrap()
         .to_string();
-    for uri in ["/api/admin/pilots", "/api/admin/display-sessions"] {
+    for uri in ["/api/admin/pilots", "/api/display/map"] {
         let res = router
             .call(
                 Request::builder()
@@ -1107,13 +1228,28 @@ async fn pending_admin_pilot_admin_api_403() {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     let mut router = build_router(state);
-    for uri in ["/api/admin/pilots", "/api/admin/display-sessions"] {
+    for uri in ["/api/admin/pilots", "/api/display/map"] {
         let res = router
             .call(
                 Request::builder()
@@ -1127,4 +1263,184 @@ async fn pending_admin_pilot_admin_api_403() {
             .unwrap();
         assert_eq!(res.status(), StatusCode::FORBIDDEN, "{uri}");
     }
+}
+
+#[tokio::test]
+#[serial]
+async fn club_magic_post_cross_site_forbidden_without_consuming_token() {
+    use crate::{
+        auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
+    };
+    use axum::{
+        body::{to_bytes, Body},
+        http::{header, Request, StatusCode},
+    };
+    use std::{collections::HashSet, sync::Arc};
+    use tower::Service;
+    let data_dir = tempfile::tempdir().unwrap();
+    let db = ClubDb::open_test().await.unwrap();
+    let now = now_ms();
+    let club_id = db.default_club_id().await.unwrap();
+    let email = "cross-magic-post@test";
+    let _pid = db
+        .register(&club_id, "Cross", email, "", "password12")
+        .await
+        .unwrap();
+    let token = db
+        .issue_magic_login(&club_id, email, now)
+        .await
+        .unwrap()
+        .expect("login token");
+    let (video_queue, _) = tokio::sync::mpsc::channel(4);
+    let state = AppState {
+        dist_dir: data_dir.path().join("dist"),
+        auth: Auth::with_password("x"),
+        device_auth: DeviceAuth::empty(),
+        live: Arc::new(LiveEngine::new(data_dir.path())),
+        store: Store::new(data_dir.path()),
+        club: Some(db.clone()),
+        video_queue,
+        login_throttle: crate::LoginThrottle::default(),
+        device_register_throttle: crate::LoginThrottle::default(),
+        share_lookup_throttle: crate::LoginThrottle::default(),
+        account_password_throttle: crate::LoginThrottle::default(),
+        account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
+        webauthn: None,
+        sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
+        superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
+    };
+    let mut router = build_router(state);
+    let cross = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/club/auth/magic")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(header::ORIGIN, "https://evil.example")
+                .header(header::HOST, "flight.test")
+                .header("sec-fetch-site", "cross-site")
+                .body(Body::from(format!("token={token}")))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cross.status(), StatusCode::FORBIDDEN);
+    let peek = db.peek_club_magic_web(&token, now).await;
+    assert!(!peek.used);
+    let body = to_bytes(cross.into_body(), usize::MAX).await.unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["error"], "csrf");
+}
+
+#[tokio::test]
+#[serial]
+async fn club_magic_post_same_origin_succeeds_and_get_never_consumes() {
+    use crate::{
+        auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
+    };
+    use axum::{
+        body::Body,
+        http::{header, Request, StatusCode},
+    };
+    use std::{collections::HashSet, sync::Arc};
+    use tower::Service;
+    let data_dir = tempfile::tempdir().unwrap();
+    let db = ClubDb::open_test().await.unwrap();
+    let now = now_ms();
+    let club_id = db.default_club_id().await.unwrap();
+    let email = "same-origin-magic@test";
+    let pid = db
+        .register(&club_id, "Origin", email, "", "password12")
+        .await
+        .unwrap();
+    db.mark_email_verified(&pid, now).await.unwrap();
+    db.approve_pilot(&pid).await.unwrap();
+    let token = db
+        .issue_magic_login(&club_id, email, now)
+        .await
+        .unwrap()
+        .expect("login token");
+    let (video_queue, _) = tokio::sync::mpsc::channel(4);
+    let state = AppState {
+        dist_dir: data_dir.path().join("dist"),
+        auth: Auth::with_password("x"),
+        device_auth: DeviceAuth::empty(),
+        live: Arc::new(LiveEngine::new(data_dir.path())),
+        store: Store::new(data_dir.path()),
+        club: Some(db.clone()),
+        video_queue,
+        login_throttle: crate::LoginThrottle::default(),
+        device_register_throttle: crate::LoginThrottle::default(),
+        share_lookup_throttle: crate::LoginThrottle::default(),
+        account_password_throttle: crate::LoginThrottle::default(),
+        account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
+        webauthn: None,
+        sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
+        superadmin_emails: HashSet::new(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
+    };
+    let mut router = build_router(state);
+    let get_json = router
+        .call(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/club/auth/magic?token={token}"))
+                .header(header::ACCEPT, "application/json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_json.status(), StatusCode::OK);
+    let peek_after_get = db.peek_club_magic_web(&token, now).await;
+    assert!(!peek_after_get.used);
+    let post = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/club/auth/magic")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(format!("token={token}")))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(post.status(), StatusCode::OK);
+    assert!(post
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|c| c.contains(crate::club::auth::COOKIE)));
 }

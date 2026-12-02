@@ -76,11 +76,16 @@ impl ClubDb {
         if !self.pilot_has_open_checkin(pilot_id, now).await {
             return Err(AccessRequestError::NoCheckin);
         }
-        let club_id: String = sqlx::query_scalar("SELECT club_id FROM pilots WHERE id = $1")
-            .bind(pilot_id)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|_| AccessRequestError::Db)?;
+        let club_id: Option<String> =
+            sqlx::query_scalar("SELECT club_id FROM pilots WHERE id = $1")
+                .bind(pilot_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| AccessRequestError::Db)?
+                .flatten();
+        let Some(club_id) = club_id else {
+            return Err(AccessRequestError::Forbidden);
+        };
         if let Some(tid) = type_id {
             let ok = sqlx::query_scalar::<_, i64>(
                 "SELECT COUNT(*) FROM aircraft_types WHERE club_id = $1 AND id = $2",
@@ -445,14 +450,47 @@ impl ClubDb {
         pilot_id: &str,
         checkout: Option<ApprovePilotCheckout>,
     ) -> Result<(), DbError> {
+        let pre_account_id: Option<String> =
+            sqlx::query_scalar("SELECT account_id FROM pilots WHERE id = $1")
+                .bind(pilot_id)
+                .fetch_optional(&self.pool)
+                .await?
+                .flatten();
         let mut tx = self.pool.begin().await?;
-        let row = sqlx::query("SELECT club_id, status, role FROM pilots WHERE id = $1")
-            .bind(pilot_id)
-            .fetch_one(&mut *tx)
-            .await?;
-        let club_id: String = row.get(0);
+        if let Some(ref aid) = pre_account_id {
+            if !crate::club::db_account::lock_account_for_membership_change(&mut tx, aid).await? {
+                tx.rollback().await.ok();
+                return Err(DbError::protocol("missing account"));
+            }
+        }
+        let row = sqlx::query(
+            "SELECT club_id, status, role, account_id FROM pilots WHERE id = $1 FOR UPDATE",
+        )
+        .bind(pilot_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let club_id: Option<String> = row.try_get(0).ok().flatten();
+        let Some(club_id) = club_id else {
+            tx.rollback().await.ok();
+            return Err(DbError::protocol("forbidden"));
+        };
         let status: String = row.get(1);
         let role: String = row.get(2);
+        let cur_account_id: Option<String> = row.try_get(3).ok().flatten();
+        if pre_account_id.is_some() && cur_account_id != pre_account_id {
+            tx.rollback().await.ok();
+            return Err(DbError::protocol("missing account"));
+        }
+        if pre_account_id.is_none() {
+            if let Some(ref aid) = cur_account_id {
+                if !crate::club::db_account::lock_account_for_membership_change(&mut tx, aid)
+                    .await?
+                {
+                    tx.rollback().await.ok();
+                    return Err(DbError::protocol("missing account"));
+                }
+            }
+        }
         if status != "pending" {
             tx.commit().await?;
             return Ok(());
@@ -555,11 +593,16 @@ impl ClubDb {
         tail: Option<&str>,
         expires_at: Option<i64>,
     ) -> Result<(), CheckoutError> {
-        let club_id: String = sqlx::query_scalar("SELECT club_id FROM pilots WHERE id = $1")
-            .bind(pilot_id)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(CheckoutError::Db)?;
+        let club_id: Option<String> =
+            sqlx::query_scalar("SELECT club_id FROM pilots WHERE id = $1")
+                .bind(pilot_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(CheckoutError::Db)?
+                .flatten();
+        let Some(club_id) = club_id else {
+            return Err(CheckoutError::Db(DbError::protocol("no club")));
+        };
         let (type_id, aircraft_id) = if let Some(tail) = tail {
             let row = sqlx::query(
                 "SELECT a.id, a.type_id FROM aircraft a

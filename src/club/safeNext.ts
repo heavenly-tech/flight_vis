@@ -25,6 +25,8 @@ function hasUnsafePathChars(s: string): boolean {
   return s.includes("\\");
 }
 
+const LEGACY_KIOSK_LAYOUT_ADMIN = "/club-admin-kiosk-layout.html";
+
 export function safeNextPath(input: string): string {
   const raw = input.trim();
   const value = percentDecodePath(raw);
@@ -37,6 +39,19 @@ export function safeNextPath(input: string): string {
   if (value === "/login-legacy.html" || value.startsWith("/login-legacy.html?")) return "/";
   if (value === "/club-login.html" || value.startsWith("/club-login.html?")) return "/";
   return value;
+}
+
+/** Maps removed admin URLs to their live club-screen equivalent (post account login). */
+export function loginDestinationAfterAccountAuth(input: string): string {
+  const safe = safeNextPath(input);
+  if (safe === LEGACY_KIOSK_LAYOUT_ADMIN) {
+    return "/club-screen.html?layoutEdit=1";
+  }
+  if (safe.startsWith(`${LEGACY_KIOSK_LAYOUT_ADMIN}?`)) {
+    const query = safe.slice(LEGACY_KIOSK_LAYOUT_ADMIN.length + 1);
+    return `/club-screen.html?layoutEdit=1&${query}`;
+  }
+  return safe;
 }
 
 export function clubStaffLoginRedirectUrl(next?: string): string {

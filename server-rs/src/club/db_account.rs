@@ -48,6 +48,13 @@ pub const ACCOUNT_PASSWORD_RECENT_AUTH_MS: i64 = 15 * 60 * 1000;
 pub const ACCOUNT_SESSION_AUTH_MAGIC: &str = "magic";
 pub const ACCOUNT_SESSION_AUTH_PASSWORD: &str = "password";
 
+#[derive(Debug, Clone)]
+pub struct AccountMagicRedeem {
+    pub account: AccountRow,
+    /// `true` when the token was issued with a client request nonce and redemption presented it.
+    pub nonce_matched: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountJoinError {
     EmailExists,
@@ -56,7 +63,67 @@ pub enum AccountJoinError {
     ClubClosed,
     ClubSuspended,
     AccountSuspended,
+    NotFound,
     Db,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountLeaveError {
+    NotFound,
+    LastAdmin,
+    AccountGone,
+    Db,
+}
+
+#[derive(Debug, Clone)]
+pub struct AccountLeaveOutcome {
+    #[allow(dead_code)]
+    pub club_id: String,
+    pub pilot_id: String,
+    #[allow(dead_code)]
+    pub membership_id: String,
+}
+
+/// Acquire the per-account transaction-scoped advisory lock shared between account deletion
+/// (`delete_account_in_tx`) and every membership creation/activation/leave path
+/// (`pg_advisory_xact_lock(hashtext('account-delete:{account_id}'))`), and verify the account
+/// row still exists (`FOR SHARE`).
+///
+/// Lock ordering rule (prevents deadlocks across all membership/delete paths):
+/// 1. `pg_advisory_xact_lock(hashtext('account-delete:{account_id}'))`
+/// 2. `accounts` row lock (`FOR SHARE` / `FOR UPDATE`)
+/// 3. `clubs` row lock (`FOR UPDATE`, when needed for last-admin / invite checks)
+/// 4. `magic_login_tokens` / `pilots` / `club_memberships` row locks
+pub(crate) async fn lock_account_for_membership_change(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: &str,
+) -> Result<bool, DbError> {
+    let lock_key = format!("account-delete:{account_id}");
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(&lock_key)
+        .execute(&mut **tx)
+        .await?;
+    let row: Option<String> = sqlx::query_scalar("SELECT id FROM accounts WHERE id = $1 FOR SHARE")
+        .bind(account_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(row.is_some())
+}
+
+#[derive(Debug)]
+pub enum AccountDeleteError {
+    NotFound,
+    WrongPassword,
+    AuthRequired,
+    HasMemberships(Vec<MembershipRow>),
+    Db,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DeletedAccountArtifacts {
+    pub personal_device_ids: Vec<String>,
+    #[allow(dead_code)]
+    pub clubless_flight_ids: Vec<String>,
 }
 
 impl ClubDb {
@@ -97,6 +164,7 @@ impl ClubDb {
             "SELECT id, club_id, email, password_hash, role, status, created_at, email_verified_at
              FROM pilots
              WHERE account_id IS NULL
+               AND club_id IS NOT NULL
                AND trim(email) <> ''
                AND email NOT LIKE 'guest-%@guest.invalid'
                AND (status <> 'guest' OR email NOT LIKE 'guest-%@guest.invalid')",
@@ -265,7 +333,7 @@ impl ClubDb {
         signup_nonce: Option<&str>,
         now: i64,
     ) -> Result<String, DbError> {
-        self.issue_account_magic_signup_with_club(email, password, signup_nonce, None, now)
+        self.issue_account_magic_signup_with_club(email, password, signup_nonce, None, None, now)
             .await
     }
 
@@ -274,6 +342,7 @@ impl ClubDb {
         email: &str,
         password: Option<&str>,
         signup_nonce: Option<&str>,
+        request_nonce: Option<&str>,
         club_id: Option<&str>,
         now: i64,
     ) -> Result<String, DbError> {
@@ -282,6 +351,7 @@ impl ClubDb {
             None => None,
         };
         let signup_nonce_hash = signup_nonce.filter(|s| !s.is_empty()).map(digest_token);
+        let request_nonce_hash = request_nonce.filter(|s| !s.is_empty()).map(digest_token);
         let club_id = club_id.map(str::trim).filter(|s| !s.is_empty());
         let email_lc = email.trim().to_ascii_lowercase();
         sqlx::query(
@@ -298,8 +368,8 @@ impl ClubDb {
         let expires = now + ACCOUNT_MAGIC_TTL_MS;
         let account_id: Option<String> = self.account_by_email(email).await.map(|a| a.id);
         sqlx::query(
-            "INSERT INTO magic_login_tokens (id, email, token_hash, created_at, expires_at, purpose, account_id, pending_password_hash, signup_nonce_hash, club_id)
-             VALUES ($1, $2, $3, $4, $5, 'account_signup', $6, $7, $8, $9)",
+            "INSERT INTO magic_login_tokens (id, email, token_hash, created_at, expires_at, purpose, account_id, pending_password_hash, signup_nonce_hash, club_id, request_nonce_hash)
+             VALUES ($1, $2, $3, $4, $5, 'account_signup', $6, $7, $8, $9, $10)",
         )
         .bind(&id)
         .bind(&email_lc)
@@ -310,6 +380,7 @@ impl ClubDb {
         .bind(pending_password_hash.as_deref())
         .bind(signup_nonce_hash.as_deref())
         .bind(club_id)
+        .bind(request_nonce_hash.as_deref())
         .execute(&self.pool)
         .await?;
         Ok(raw)
@@ -318,6 +389,7 @@ impl ClubDb {
     pub async fn issue_account_magic_login(
         &self,
         email: &str,
+        request_nonce: Option<&str>,
         now: i64,
     ) -> Result<Option<String>, DbError> {
         let Some(acct) = self.account_by_email(email).await else {
@@ -328,11 +400,12 @@ impl ClubDb {
         }
         let raw = auth::new_share_token();
         let token_hash = digest_token(&raw);
+        let request_nonce_hash = request_nonce.map(digest_token);
         let id = new_id();
         let expires = now + ACCOUNT_MAGIC_TTL_MS;
         sqlx::query(
-            "INSERT INTO magic_login_tokens (id, email, token_hash, created_at, expires_at, purpose, account_id)
-             VALUES ($1, $2, $3, $4, $5, 'account_login', $6)",
+            "INSERT INTO magic_login_tokens (id, email, token_hash, created_at, expires_at, purpose, account_id, request_nonce_hash)
+             VALUES ($1, $2, $3, $4, $5, 'account_login', $6, $7)",
         )
         .bind(&id)
         .bind(email.trim().to_ascii_lowercase())
@@ -340,6 +413,7 @@ impl ClubDb {
         .bind(now)
         .bind(expires)
         .bind(&acct.id)
+        .bind(request_nonce_hash.as_deref())
         .execute(&self.pool)
         .await?;
         Ok(Some(raw))
@@ -355,27 +429,88 @@ impl ClubDb {
             .flatten()
     }
 
+    pub async fn peek_account_magic_web(
+        &self,
+        raw_token: &str,
+        now: i64,
+    ) -> crate::club::magic_web::MagicTokenView {
+        let token_hash = digest_token(raw_token.trim());
+        let row = sqlx::query(
+            "SELECT email, expires_at, used_at, purpose, request_nonce_hash
+             FROM magic_login_tokens WHERE token_hash = $1",
+        )
+        .bind(&token_hash)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let Some(row) = row else {
+            return crate::club::magic_web::MagicTokenView {
+                email: String::new(),
+                purpose: String::new(),
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            };
+        };
+        let email: String = row.try_get(0).unwrap_or_default();
+        let expires_at: i64 = row.try_get(1).unwrap_or(0);
+        let used_at: Option<i64> = row.try_get(2).ok().flatten();
+        let purpose: String = row.try_get(3).unwrap_or_default();
+        let _request_nonce_hash: Option<String> = row.try_get(4).ok().flatten();
+        let browser_account = matches!(purpose.as_str(), "account_signup" | "account_login");
+        let membership_invite = matches!(
+            purpose.as_str(),
+            crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE
+                | crate::club::db_memberships_admin::PILOT_INVITE_PURPOSE
+        );
+        if !browser_account && !membership_invite {
+            return crate::club::magic_web::MagicTokenView {
+                email,
+                purpose,
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            };
+        }
+        crate::club::magic_web::MagicTokenView {
+            email,
+            purpose,
+            invalid: false,
+            expired: now > expires_at,
+            used: used_at.is_some(),
+            // A stored request nonce proves the requesting app (`nonceMatched`).
+            // It does not bind the link to that device.
+            app_bound: false,
+        }
+    }
+
     fn signup_nonce_matches(token_nonce: Option<&str>, cookie_nonce: Option<&str>) -> bool {
         match (token_nonce, cookie_nonce.filter(|s| !s.is_empty())) {
-            (Some(tn), Some(cn)) => {
-                let a = tn.as_bytes();
-                let b = digest_token(cn);
-                a.len() == b.len() && subtle::ConstantTimeEq::ct_eq(a, b.as_bytes()).into()
-            }
+            (Some(tn), Some(cn)) => Self::stored_nonce_hash_matches(tn, cn),
             _ => false,
         }
+    }
+
+    fn stored_nonce_hash_matches(stored_hash: &str, client_nonce: &str) -> bool {
+        let dig = digest_token(client_nonce);
+        stored_hash.len() == dig.len()
+            && subtle::ConstantTimeEq::ct_eq(stored_hash.as_bytes(), dig.as_bytes()).into()
     }
 
     pub async fn consume_account_magic(
         &self,
         raw_token: &str,
         signup_nonce: Option<&str>,
+        client_request_nonce: Option<&str>,
         now: i64,
-    ) -> Result<AccountRow, crate::club::db_auth_pg::MagicConsumeError> {
+    ) -> Result<AccountMagicRedeem, crate::club::db_auth_pg::MagicConsumeError> {
         use crate::club::db_auth_pg::MagicConsumeError;
         let token_hash = digest_token(raw_token.trim());
         let row = sqlx::query(
-            "SELECT id, email, expires_at, used_at, purpose, account_id, pending_password_hash, signup_nonce_hash, club_id
+            "SELECT id, email, expires_at, used_at, purpose, account_id, pending_password_hash, signup_nonce_hash, club_id, request_nonce_hash
              FROM magic_login_tokens WHERE token_hash = $1",
         )
         .bind(&token_hash)
@@ -394,6 +529,7 @@ impl ClubDb {
         let pending_password_hash: Option<String> = row.try_get(6).ok().flatten();
         let token_signup_nonce_hash: Option<String> = row.try_get(7).ok().flatten();
         let token_club_id: Option<String> = row.try_get(8).ok().flatten();
+        let token_request_nonce_hash: Option<String> = row.try_get(9).ok().flatten();
         if purpose != "account_signup" && purpose != "account_login" {
             return Err(MagicConsumeError::Invalid);
         }
@@ -403,6 +539,20 @@ impl ClubDb {
         if now > expires_at {
             return Err(MagicConsumeError::Expired);
         }
+        // Missing nonce still redeems: whichever device opens the link may sign in.
+        // A presented nonce that does not match is rejected and does not consume the token.
+        let nonce_matched = if let Some(ref stored) = token_request_nonce_hash {
+            if let Some(cn) = client_request_nonce.filter(|s| !s.is_empty()) {
+                if !Self::stored_nonce_hash_matches(stored, cn) {
+                    return Err(MagicConsumeError::NonceMismatch);
+                }
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
         let updated = sqlx::query(
             "UPDATE magic_login_tokens SET used_at = $1 WHERE id = $2 AND used_at IS NULL",
         )
@@ -471,10 +621,11 @@ impl ClubDb {
                     .filter(|h| !h.is_empty())
                     .filter(|_| {
                         purpose == "account_signup"
-                            && Self::signup_nonce_matches(
-                                token_signup_nonce_hash.as_deref(),
-                                signup_nonce,
-                            )
+                            && (nonce_matched
+                                || Self::signup_nonce_matches(
+                                    token_signup_nonce_hash.as_deref(),
+                                    signup_nonce,
+                                ))
                     });
                 if let Some(hash) = apply_pending {
                     sqlx::query("UPDATE accounts SET password_hash = $1 WHERE id = $2")
@@ -506,7 +657,10 @@ impl ClubDb {
                 }
             }
         }
-        Ok(acct)
+        Ok(AccountMagicRedeem {
+            account: acct,
+            nonce_matched,
+        })
     }
 
     #[allow(dead_code)]
@@ -707,9 +861,99 @@ impl ClubDb {
         }
         let row = sqlx::query(
             "SELECT id, club_id, name, email, license_no, status, role, locale
-             FROM pilots WHERE id = $1",
+             FROM pilots WHERE id = $1 AND club_id IS NOT NULL",
         )
         .bind(&pilot_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()??;
+        Some(PilotRow {
+            id: row.try_get(0).ok()?,
+            club_id: row.try_get(1).ok()?,
+            name: row.try_get(2).ok()?,
+            email: row.try_get(3).ok()?,
+            license_no: row.try_get(4).ok()?,
+            status: row.try_get(5).ok()?,
+            role: row.try_get(6).ok()?,
+            locale: row.try_get(7).ok().flatten(),
+        })
+    }
+
+    /// Look up the account's personal (club-less) pilot id without creating one.
+    pub async fn personal_pilot_id_for_account(&self, account_id: &str) -> Option<String> {
+        sqlx::query_scalar(
+            "SELECT p.id
+             FROM pilots p
+             JOIN accounts a ON a.id = p.account_id
+             WHERE p.account_id = $1
+               AND p.club_id IS NULL
+               AND a.suspended_at IS NULL",
+        )
+        .bind(account_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten()
+    }
+
+    /// Lazily, idempotently, and race-safely create or return the account's personal pilot row
+    /// (`club_id IS NULL`). Uses the partial unique index `idx_pilots_personal_account`.
+    pub async fn ensure_personal_pilot(
+        &self,
+        account_id: &str,
+        now: i64,
+    ) -> Result<String, DbError> {
+        let acct = self
+            .account_by_id(account_id)
+            .await
+            .ok_or_else(|| DbError::protocol("missing account"))?;
+        if acct.suspended_at.is_some() {
+            return Err(DbError::protocol("account suspended"));
+        }
+        if let Some(existing) = self.personal_pilot_id_for_account(account_id).await {
+            return Ok(existing);
+        }
+        let display = acct.email.split('@').next().unwrap_or("Pilot");
+        let pilot_id = new_id();
+        sqlx::query(
+            "INSERT INTO pilots (id, club_id, account_id, name, email, license_no, status, role, password_hash, email_verified_at, created_at)
+             VALUES ($1, NULL, $2, $3, $4, '', 'personal', 'pilot', '', $5, $6)
+             ON CONFLICT (account_id) WHERE club_id IS NULL DO NOTHING",
+        )
+        .bind(&pilot_id)
+        .bind(account_id)
+        .bind(display)
+        .bind(acct.email.trim().to_ascii_lowercase())
+        .bind(acct.email_verified_at)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        self.personal_pilot_id_for_account(account_id)
+            .await
+            .ok_or_else(|| DbError::protocol("personal pilot missing"))
+    }
+
+    /// Resolve an account's per-club pilot row if and only if the account is not suspended
+    /// and holds an ACTIVE membership (`club_memberships.status IN ('active','approved')`) in `club_id`.
+    pub async fn active_club_pilot_for_account(
+        &self,
+        account_id: &str,
+        club_id: &str,
+    ) -> Option<PilotRow> {
+        let row = sqlx::query(
+            "SELECT p.id, p.club_id, p.name, p.email, p.license_no, p.status, p.role, p.locale
+             FROM club_memberships m
+             JOIN pilots p ON p.id = m.pilot_id
+             JOIN accounts a ON a.id = p.account_id
+             WHERE p.account_id = $1
+               AND m.club_id = $2
+               AND p.club_id = $2
+               AND m.status IN ('active', 'approved')
+               AND a.suspended_at IS NULL
+             LIMIT 1",
+        )
+        .bind(account_id)
+        .bind(club_id)
         .fetch_optional(&self.pool)
         .await
         .ok()??;
@@ -770,6 +1014,15 @@ impl ClubDb {
         Ok((session_id, acct))
     }
 
+    pub async fn logout_account_session(&self, session_id: &str) -> Result<(), DbError> {
+        let session_db_id = digest_token(session_id);
+        sqlx::query("DELETE FROM account_sessions WHERE id = $1")
+            .bind(&session_db_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn account_from_session(
         &self,
         session_id: &str,
@@ -800,6 +1053,47 @@ impl ClubDb {
         }
         let mem: Option<String> = row.try_get(6).ok()?;
         Some((acct, mem))
+    }
+
+    /// Sliding renewal for active `account_sessions` (`fv_account_session`): extends
+    /// `expires_at` in place without rotating the session id or altering `created_at`,
+    /// throttled to at most once every `SESSION_RENEW_THROTTLE_SEC`.
+    pub async fn maybe_renew_account_session(
+        &self,
+        session_id: &str,
+        now: i64,
+    ) -> Result<bool, DbError> {
+        let session_db_id = digest_token(session_id);
+        let new_exp = now + SESSION_TTL_SEC * 1000;
+        let renew_before = new_exp - auth::SESSION_RENEW_THROTTLE_SEC * 1000;
+        let row = sqlx::query(
+            "SELECT s.expires_at, a.suspended_at
+             FROM account_sessions s
+             JOIN accounts a ON a.id = s.account_id
+             WHERE s.id = $1",
+        )
+        .bind(&session_db_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        let expires_at: i64 = row.try_get(0)?;
+        let suspended_at: Option<i64> = row.try_get(1).ok().flatten();
+        if suspended_at.is_some() || expires_at <= now || expires_at > renew_before {
+            return Ok(false);
+        }
+        let updated = sqlx::query(
+            "UPDATE account_sessions SET expires_at = $1
+             WHERE id = $2 AND expires_at > $3 AND expires_at <= $4",
+        )
+        .bind(new_exp)
+        .bind(&session_db_id)
+        .bind(now)
+        .bind(renew_before)
+        .execute(&self.pool)
+        .await?;
+        Ok(updated.rows_affected() > 0)
     }
 
     pub async fn set_active_membership(
@@ -900,24 +1194,54 @@ impl ClubDb {
         license_no: &str,
         now: i64,
     ) -> Result<String, AccountJoinError> {
-        let acct = self
-            .account_by_id(account_id)
+        let mut tx = self.pool.begin().await.map_err(|_| AccountJoinError::Db)?;
+        if !lock_account_for_membership_change(&mut tx, account_id)
             .await
-            .ok_or(AccountJoinError::Db)?;
+            .map_err(|_| AccountJoinError::Db)?
+        {
+            let _ = tx.rollback().await;
+            return Err(AccountJoinError::NotFound);
+        }
+        let acct_row = sqlx::query(
+            "SELECT id, email, email_verified_at, global_role, suspended_at, locale
+             FROM accounts WHERE id = $1",
+        )
+        .bind(account_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| AccountJoinError::Db)?;
+        let Some(acct) = acct_row.map(|r| row_to_account(&r)) else {
+            let _ = tx.rollback().await;
+            return Err(AccountJoinError::NotFound);
+        };
         if acct.suspended_at.is_some() {
+            let _ = tx.rollback().await;
             return Err(AccountJoinError::AccountSuspended);
         }
         if acct.email_verified_at.is_none() {
+            let _ = tx.rollback().await;
             return Err(AccountJoinError::Db);
         }
-        if let Some(row) = self.club_public_row(club_id).await {
-            if row.suspended_at.is_some() {
+        let club_row =
+            sqlx::query("SELECT status, email_verified_at, suspended_at FROM clubs WHERE id = $1")
+                .bind(club_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|_| AccountJoinError::Db)?;
+        if let Some(row) = club_row {
+            let status: String = row.try_get(0).unwrap_or_default();
+            let email_verified_at: Option<i64> = row.try_get(1).ok().flatten();
+            let suspended_at: Option<i64> = row.try_get(2).ok().flatten();
+            if suspended_at.is_some() {
+                let _ = tx.rollback().await;
                 return Err(AccountJoinError::ClubSuspended);
             }
-            if !ClubDb::is_public_verified(&row) {
+            if status != "live" || email_verified_at.is_none() {
+                let _ = tx.rollback().await;
                 return Err(AccountJoinError::ClubClosed);
             }
         } else {
+            let _ = tx.rollback().await;
             return Err(AccountJoinError::ClubClosed);
         }
         let existing: Option<String> = sqlx::query_scalar(
@@ -928,10 +1252,11 @@ impl ClubDb {
         .bind(account_id)
         .bind(club_id)
         .bind(&acct.email)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AccountJoinError::Db)?;
         if existing.is_some() {
+            let _ = tx.rollback().await;
             return Err(AccountJoinError::EmailExists);
         }
         let existing_pilot: Option<String> = sqlx::query_scalar(
@@ -939,10 +1264,11 @@ impl ClubDb {
         )
         .bind(club_id)
         .bind(&acct.email)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AccountJoinError::Db)?;
         if existing_pilot.is_some() {
+            let _ = tx.rollback().await;
             return Err(AccountJoinError::EmailExists);
         }
         let pilot_id = new_id();
@@ -953,7 +1279,6 @@ impl ClubDb {
             name.trim()
         };
         let pilot_verified = acct.email_verified_at.unwrap_or(now);
-        let mut tx = self.pool.begin().await.map_err(|_| AccountJoinError::Db)?;
         let ins_pilot = sqlx::query(
             "INSERT INTO pilots (id, club_id, account_id, name, email, license_no, status, role, password_hash, email_verified_at, created_at)
              VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'pilot', '', $7, $8)",
@@ -1029,20 +1354,30 @@ impl ClubDb {
                 auth::hash_password(password).map_err(|_| RegisterError::Hash)?,
             ),
         };
+        let pilot_id = new_id();
+        let member_id = new_id();
+        let mut tx = self.pool.begin().await.map_err(RegisterError::Db)?;
+        if let Some(ref aid) = pilot_account_id {
+            if !lock_account_for_membership_change(&mut tx, aid)
+                .await
+                .map_err(RegisterError::Db)?
+            {
+                let _ = tx.rollback().await;
+                return Err(RegisterError::Db(DbError::protocol("account not found")));
+            }
+        }
         let existing_pilot: Option<String> = sqlx::query_scalar(
             "SELECT id FROM pilots WHERE club_id = $1 AND lower(email) = lower($2)",
         )
         .bind(club_id)
         .bind(&email)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(RegisterError::Db)?;
         if existing_pilot.is_some() {
+            let _ = tx.rollback().await;
             return Err(RegisterError::EmailExists);
         }
-        let pilot_id = new_id();
-        let member_id = new_id();
-        let mut tx = self.pool.begin().await.map_err(RegisterError::Db)?;
         sqlx::query(
             "INSERT INTO pilots (id, club_id, account_id, name, email, license_no, status, role, password_hash, created_at)
              VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'pilot', $7, $8)",
@@ -1129,9 +1464,26 @@ impl ClubDb {
     }
 
     pub async fn approve_membership(&self, membership_id: &str, now: i64) -> Result<(), DbError> {
+        let pre_account_id: Option<String> = sqlx::query_scalar(
+            "SELECT p.account_id
+             FROM club_memberships m
+             JOIN pilots p ON p.id = m.pilot_id
+             WHERE m.id = $1",
+        )
+        .bind(membership_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten();
+
         let mut tx = self.pool.begin().await?;
+        if let Some(ref aid) = pre_account_id {
+            if !lock_account_for_membership_change(&mut tx, aid).await? {
+                let _ = tx.rollback().await;
+                return Err(DbError::protocol("missing account"));
+            }
+        }
         let row = sqlx::query(
-            "SELECT m.pilot_id, m.club_id, m.status, a.email_verified_at, p.email_verified_at
+            "SELECT m.pilot_id, m.club_id, m.status, p.account_id, a.email_verified_at, p.email_verified_at
              FROM club_memberships m
              JOIN pilots p ON p.id = m.pilot_id
              LEFT JOIN accounts a ON a.id = p.account_id
@@ -1147,8 +1499,19 @@ impl ClubDb {
         let pilot_id: String = row.try_get(0)?;
         let club_id: String = row.try_get(1)?;
         let cur_status: String = row.try_get(2)?;
-        let account_verified: Option<i64> = row.try_get(3).ok().flatten();
-        let pilot_verified: Option<i64> = row.try_get(4).ok().flatten();
+        let cur_account_id: Option<String> = row.try_get(3).ok().flatten();
+        let account_verified: Option<i64> = row.try_get(4).ok().flatten();
+        let pilot_verified: Option<i64> = row.try_get(5).ok().flatten();
+        if pre_account_id.is_some() && cur_account_id != pre_account_id {
+            return Err(DbError::protocol("missing account"));
+        }
+        if pre_account_id.is_none() {
+            if let Some(ref aid) = cur_account_id {
+                if !lock_account_for_membership_change(&mut tx, aid).await? {
+                    return Err(DbError::protocol("missing account"));
+                }
+            }
+        }
         if cur_status != "pending" {
             return Err(DbError::protocol("membership not pending"));
         }
@@ -1206,6 +1569,499 @@ impl ClubDb {
         .execute(&self.pool)
         .await?;
         Ok(r.rows_affected() > 0)
+    }
+
+    /// Permanently delete an account and all of its personal (club-less) data in one Postgres
+    /// transaction.
+    ///
+    /// Security & retention semantics:
+    /// - Re-authenticates the caller using the exact same rules as `set_account_password`:
+    ///   - Accounts with a password require either a valid password OR a fresh magic-link session
+    ///     (`<= 15 min`, `auth_method = 'magic'`); supplying a non-empty wrong password always
+    ///     fails with `WrongPassword`.
+    ///   - Passwordless accounts require a fresh session (`<= 15 min`).
+    /// - Accounts that still hold ANY `club_memberships` row are rejected cleanly with
+    ///   `HasMemberships(memberships)` (HTTP `409 {"error":"leave_clubs_first", ...}`), leaving
+    ///   all club data and the account intact.
+    /// - Never deletes club-owned records: any historical club `flights.owner_account_id` or
+    ///   `pilots.account_id` (where `club_id IS NOT NULL`) is detached (`SET NULL`) so club flight
+    ///   logs and fleet history stay intact.
+    /// - Deletes in FK-safe child-first order: personal flights' `fixes`, `flight_devices`,
+    ///   `flight_shares`, club-less `flights`, personal `checkins`, `checkin_handoff_tokens`,
+    ///   `checkouts`, `device_pair_tokens`, personal `devices`, `admin_map_prefs`,
+    ///   `access_requests`, `guest_sessions`, `webauthn_credentials`, `pilot_sessions`,
+    ///   `magic_login_tokens`, `account_sessions`, personal `pilots`, and `accounts`.
+    ///   Platform anti-abuse/audit tables (`login_attempts`, `magic_send_log`, `email_suppressions`,
+    ///   `club_delete_tombstones` via `ON DELETE SET NULL`) are preserved.
+    pub async fn delete_account(
+        &self,
+        account_id: &str,
+        session_raw: &str,
+        password: Option<&str>,
+        now: i64,
+    ) -> Result<DeletedAccountArtifacts, AccountDeleteError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+        match Self::delete_account_in_tx(&mut tx, account_id, session_raw, password, now).await {
+            Ok(artifacts) => {
+                tx.commit().await.map_err(|_| AccountDeleteError::Db)?;
+                Ok(artifacts)
+            }
+            Err(err) => {
+                let _ = tx.rollback().await;
+                Err(err)
+            }
+        }
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) async fn delete_account_in_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        account_id: &str,
+        session_raw: &str,
+        password: Option<&str>,
+        now: i64,
+    ) -> Result<DeletedAccountArtifacts, AccountDeleteError> {
+        if !lock_account_for_membership_change(tx, account_id)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?
+        {
+            return Err(AccountDeleteError::NotFound);
+        }
+
+        let acct_row = sqlx::query(
+            "SELECT email, password_hash, suspended_at FROM accounts WHERE id = $1 FOR UPDATE",
+        )
+        .bind(account_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+        let Some(acct_row) = acct_row else {
+            return Err(AccountDeleteError::NotFound);
+        };
+        let email: String = acct_row.try_get(0).map_err(|_| AccountDeleteError::Db)?;
+        let existing_hash: Option<String> = acct_row.try_get(1).ok().flatten();
+        let suspended_at: Option<i64> = acct_row.try_get(2).ok().flatten();
+        if suspended_at.is_some() {
+            return Err(AccountDeleteError::NotFound);
+        }
+
+        let session_db_id = digest_token(session_raw);
+        let sess_row = sqlx::query(
+            "SELECT created_at, auth_method
+             FROM account_sessions
+             WHERE id = $1 AND account_id = $2 AND expires_at > $3",
+        )
+        .bind(&session_db_id)
+        .bind(account_id)
+        .bind(now)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+        let Some(sess_row) = sess_row else {
+            return Err(AccountDeleteError::NotFound);
+        };
+        let sess_created: i64 = sess_row.try_get(0).unwrap_or(0);
+        let sess_method: String = sess_row.try_get(1).unwrap_or_default();
+        let session_fresh =
+            sess_created > 0 && now.saturating_sub(sess_created) <= ACCOUNT_PASSWORD_RECENT_AUTH_MS;
+        let magic_fresh = session_fresh && sess_method == ACCOUNT_SESSION_AUTH_MAGIC;
+
+        let has_password = existing_hash.as_deref().is_some_and(|h| !h.is_empty());
+        let password_ok = existing_hash
+            .as_deref()
+            .is_some_and(|hash| password.is_some_and(|p| auth::verify_password(p, hash)));
+        if has_password {
+            if password.is_some_and(|p| !p.is_empty()) && !password_ok {
+                return Err(AccountDeleteError::WrongPassword);
+            }
+            if !password_ok && !magic_fresh {
+                return if password.is_some() {
+                    Err(AccountDeleteError::WrongPassword)
+                } else {
+                    Err(AccountDeleteError::AuthRequired)
+                };
+            }
+        } else if !session_fresh {
+            return Err(AccountDeleteError::AuthRequired);
+        }
+
+        // L-95: only active (active/approved) or pending memberships block account deletion;
+        // removed/suspended/rejected/left rows do not block and are cleaned up below while
+        // preserving club-owned pilot/flight history.
+        let membership_rows = sqlx::query(
+            "SELECT m.id, m.pilot_id, m.club_id, c.slug, c.name, m.role, m.status
+             FROM club_memberships m
+             JOIN pilots p ON p.id = m.pilot_id
+             JOIN clubs c ON c.id = m.club_id
+             WHERE p.account_id = $1
+               AND m.status IN ('active', 'approved', 'pending')
+             ORDER BY lower(c.name)",
+        )
+        .bind(account_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+        if !membership_rows.is_empty() {
+            let memberships = membership_rows
+                .into_iter()
+                .filter_map(|r| {
+                    Some(MembershipRow {
+                        id: r.try_get(0).ok()?,
+                        pilot_id: r.try_get(1).ok()?,
+                        club_id: r.try_get(2).ok()?,
+                        club_slug: r.try_get(3).ok(),
+                        club_name: r.try_get(4).ok()?,
+                        role: r.try_get(5).ok()?,
+                        status: r.try_get(6).ok()?,
+                    })
+                })
+                .collect();
+            return Err(AccountDeleteError::HasMemberships(memberships));
+        }
+
+        // Remove non-blocking historical membership rows (suspended/removed/rejected/left)
+        // for this account before detaching its club pilot rows.
+        sqlx::query(
+            "DELETE FROM club_memberships
+             WHERE pilot_id IN (SELECT id FROM pilots WHERE account_id = $1 AND club_id IS NOT NULL)
+               AND status NOT IN ('active', 'approved', 'pending')",
+        )
+        .bind(account_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+
+        let personal_pilot_ids: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM pilots WHERE account_id = $1 AND club_id IS NULL")
+                .bind(account_id)
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(|_| AccountDeleteError::Db)?;
+
+        let personal_device_ids: Vec<String> = if personal_pilot_ids.is_empty() {
+            Vec::new()
+        } else {
+            sqlx::query_scalar("SELECT id FROM devices WHERE pilot_id = ANY($1)")
+                .bind(&personal_pilot_ids)
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(|_| AccountDeleteError::Db)?
+        };
+
+        let clubless_flight_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM flights
+             WHERE club_id IS NULL
+               AND (owner_account_id = $1 OR pilot_id = ANY($2))",
+        )
+        .bind(account_id)
+        .bind(&personal_pilot_ids)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+
+        // Delete personal telemetry, flight-device links, shares, and club-less flights.
+        sqlx::query("DELETE FROM fixes WHERE flight_id = ANY($1) OR device_id = ANY($2)")
+            .bind(&clubless_flight_ids)
+            .bind(&personal_device_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM flight_devices WHERE flight_id = ANY($1) OR device_id = ANY($2)")
+            .bind(&clubless_flight_ids)
+            .bind(&personal_device_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM flight_shares WHERE flight_id = ANY($1) OR created_by = ANY($2)")
+            .bind(&clubless_flight_ids)
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM flights WHERE id = ANY($1)")
+            .bind(&clubless_flight_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        // Retain club-owned flights: detach owner_account_id without deleting club records.
+        sqlx::query(
+            "UPDATE flights SET owner_account_id = NULL WHERE owner_account_id = $1 AND club_id IS NOT NULL",
+        )
+        .bind(account_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+
+        // Personal pilot child rows (checkins, handoff tokens, checkouts, devices, prefs, auth).
+        sqlx::query("DELETE FROM checkins WHERE pilot_id = ANY($1) OR device_id = ANY($2)")
+            .bind(&personal_pilot_ids)
+            .bind(&personal_device_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM checkin_handoff_tokens WHERE pilot_id = ANY($1)")
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM checkouts WHERE pilot_id = ANY($1)")
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM device_pair_tokens WHERE device_id = ANY($1)")
+            .bind(&personal_device_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM devices WHERE id = ANY($1)")
+            .bind(&personal_device_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM admin_map_prefs WHERE pilot_id = ANY($1)")
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query(
+            "UPDATE access_requests SET decided_by_pilot_id = NULL WHERE decided_by_pilot_id = ANY($1)",
+        )
+        .bind(&personal_pilot_ids)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM access_requests WHERE pilot_id = ANY($1)")
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("UPDATE audit_log SET actor_pilot_id = NULL WHERE actor_pilot_id = ANY($1)")
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM guest_sessions WHERE guest_pilot_id = ANY($1)")
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM webauthn_credentials WHERE pilot_id = ANY($1)")
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        // Revoke any pilot sessions for pilots still linked to this account before detaching them.
+        sqlx::query(
+            "DELETE FROM pilot_sessions WHERE pilot_id IN (SELECT id FROM pilots WHERE account_id = $1)",
+        )
+        .bind(account_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM magic_login_tokens
+             WHERE account_id = $1 OR lower(email) = lower($2) OR pilot_id = ANY($3)",
+        )
+        .bind(account_id)
+        .bind(&email)
+        .bind(&personal_pilot_ids)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM account_sessions WHERE account_id = $1")
+            .bind(account_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        // Detach any historical club pilot rows (never delete club-owned pilot history).
+        sqlx::query(
+            "UPDATE pilots SET account_id = NULL WHERE account_id = $1 AND club_id IS NOT NULL",
+        )
+        .bind(account_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM pilots WHERE id = ANY($1)")
+            .bind(&personal_pilot_ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| AccountDeleteError::Db)?;
+
+        Ok(DeletedAccountArtifacts {
+            personal_device_ids,
+            clubless_flight_ids,
+        })
+    }
+
+    /// Self-serve club departure (`DELETE /api/account/clubs/{slug}`).
+    ///
+    /// Lock order: advisory `account-delete:{account_id}` -> `accounts FOR SHARE` ->
+    /// `clubs FOR UPDATE` -> `club_memberships FOR UPDATE`.
+    /// - Returns `NotFound` identically for unknown slugs and clubs where the account has no
+    ///   active/pending membership (no existence oracle).
+    /// - Rejects the club's last active admin with `LastAdmin` (`409 {"error":"last_admin"}`).
+    /// - Deletes the membership row, ends that club's `pilot_sessions` and clears
+    ///   `account_sessions` pointers tied to that membership/pilot, marks the club pilot row
+    ///   suspended/non-admin (preserving historical club flights), and records an `audit_log` row.
+    pub async fn leave_club_by_slug(
+        &self,
+        account_id: &str,
+        slug: &str,
+        now: i64,
+    ) -> Result<AccountLeaveOutcome, AccountLeaveError> {
+        let slug = slug.trim();
+        if slug.is_empty() {
+            return Err(AccountLeaveError::NotFound);
+        }
+        let mut tx = self.pool.begin().await.map_err(|_| AccountLeaveError::Db)?;
+        if !lock_account_for_membership_change(&mut tx, account_id)
+            .await
+            .map_err(|_| AccountLeaveError::Db)?
+        {
+            let _ = tx.rollback().await;
+            return Err(AccountLeaveError::AccountGone);
+        }
+        let club_id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM clubs WHERE slug = $1 FOR UPDATE")
+                .bind(slug)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|_| AccountLeaveError::Db)?;
+        let Some(club_id) = club_id else {
+            let _ = tx.rollback().await;
+            return Err(AccountLeaveError::NotFound);
+        };
+        let row = sqlx::query(
+            "SELECT m.id, m.pilot_id, m.role, m.status
+             FROM club_memberships m
+             JOIN pilots p ON p.id = m.pilot_id
+             WHERE p.account_id = $1
+               AND m.club_id = $2
+               AND m.status IN ('active', 'approved', 'pending')
+             LIMIT 1
+             FOR UPDATE OF m",
+        )
+        .bind(account_id)
+        .bind(&club_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| AccountLeaveError::Db)?;
+        let Some(row) = row else {
+            let _ = tx.rollback().await;
+            return Err(AccountLeaveError::NotFound);
+        };
+        let membership_id: String = row.try_get(0).map_err(|_| AccountLeaveError::Db)?;
+        let pilot_id: String = row.try_get(1).map_err(|_| AccountLeaveError::Db)?;
+        let current_role: String = row.try_get(2).map_err(|_| AccountLeaveError::Db)?;
+        let current_status: String = row.try_get(3).map_err(|_| AccountLeaveError::Db)?;
+
+        let admin_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*)::bigint FROM club_memberships
+             WHERE club_id = $1 AND role = 'admin' AND status IN ('active', 'approved')",
+        )
+        .bind(&club_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| AccountLeaveError::Db)?;
+        if Self::would_violate_last_admin(&current_role, &current_status, None, true, admin_count) {
+            let _ = tx.rollback().await;
+            return Err(AccountLeaveError::LastAdmin);
+        }
+
+        sqlx::query(
+            "UPDATE account_sessions
+             SET active_membership_id = NULL, compat_pilot_session = NULL
+             WHERE account_id = $1 AND active_membership_id = $2",
+        )
+        .bind(account_id)
+        .bind(&membership_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AccountLeaveError::Db)?;
+
+        sqlx::query(
+            "UPDATE account_sessions
+             SET compat_pilot_session = NULL
+             WHERE account_id = $1
+               AND compat_pilot_session IN (SELECT id FROM pilot_sessions WHERE pilot_id = $2)",
+        )
+        .bind(account_id)
+        .bind(&pilot_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AccountLeaveError::Db)?;
+
+        sqlx::query("DELETE FROM pilot_sessions WHERE pilot_id = $1")
+            .bind(&pilot_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AccountLeaveError::Db)?;
+
+        sqlx::query("DELETE FROM club_memberships WHERE id = $1")
+            .bind(&membership_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AccountLeaveError::Db)?;
+
+        sqlx::query(
+            "UPDATE pilots SET status = 'suspended', role = 'pilot' WHERE id = $1 AND club_id = $2",
+        )
+        .bind(&pilot_id)
+        .bind(&club_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AccountLeaveError::Db)?;
+
+        sqlx::query(
+            "INSERT INTO audit_log (id, club_id, actor_pilot_id, action, entity_type, entity_id, detail, created_at)
+             VALUES ($1, $2, $3, 'leave_club', 'membership', $4, $5, $6)",
+        )
+        .bind(new_id())
+        .bind(&club_id)
+        .bind(&pilot_id)
+        .bind(&membership_id)
+        .bind(&current_role)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AccountLeaveError::Db)?;
+
+        tx.commit().await.map_err(|_| AccountLeaveError::Db)?;
+        Ok(AccountLeaveOutcome {
+            club_id,
+            pilot_id,
+            membership_id,
+        })
     }
 
     #[allow(dead_code)]

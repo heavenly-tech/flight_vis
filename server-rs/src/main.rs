@@ -5,6 +5,7 @@ mod flights;
 mod html_csp;
 mod i18n;
 mod live;
+mod request_log;
 mod static_files;
 mod store;
 mod video;
@@ -44,10 +45,17 @@ pub(crate) struct AppState {
     pub(crate) share_lookup_throttle: LoginThrottle,
     pub(crate) account_password_throttle: LoginThrottle,
     pub(crate) account_password_account_throttle: LoginThrottle,
+    pub(crate) public_live_trails_throttle: LoginThrottle,
+    pub(crate) gpx_import_account_throttle: LoginThrottle,
+    pub(crate) gpx_import_ip_throttle: LoginThrottle,
+    pub(crate) account_magic_redeem_throttle: LoginThrottle,
+    pub(crate) club_magic_redeem_throttle: LoginThrottle,
     pub(crate) mailer: club::mail::Mailer,
     pub(crate) webauthn: Option<club::webauthn::WebauthnState>,
     pub(crate) sse_limiter: std::sync::Arc<club::sse_limit::SseLimiter>,
     pub(crate) superadmin_emails: std::collections::HashSet<String>,
+    pub(crate) distress_throttle: LoginThrottle,
+    pub(crate) web_push: Option<club::web_push::WebPushService>,
 }
 
 fn app_state(
@@ -72,16 +80,23 @@ fn app_state(
             share_lookup_throttle: LoginThrottle::default(),
             account_password_throttle: LoginThrottle::default(),
             account_password_account_throttle: LoginThrottle::default(),
+            public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             mailer: club::mail::Mailer::from_env(club::mail::MailOutbox::default()),
             webauthn: club::webauthn::WebauthnState::from_env(),
             sse_limiter: std::sync::Arc::new(club::sse_limit::SseLimiter::default()),
             superadmin_emails: club::superadmin::superadmin_emails_from_env(),
+            distress_throttle: LoginThrottle::with_max_keys(4096),
+            web_push: club::web_push::WebPushService::from_env(),
         },
         queue_rx,
     )
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -271,9 +286,8 @@ async fn club_admin_login_redirect(
         return None;
     }
     let db = state.club.as_ref()?;
-    let session = club::parse_session_cookie(headers);
     let now = club::now_ms();
-    let (_viewer, pilot) = db.viewer_with_pilot(session.as_deref(), now).await;
+    let pilot = club::session_pilot(db, headers, now).await;
     if pilot
         .as_ref()
         .is_some_and(|p| p.role == "admin" || p.role == "staff")
@@ -305,6 +319,17 @@ async fn fallback(
         {
             return Ok(resp);
         }
+    }
+    let norm_path = static_files::normalize_url_path(uri.path());
+    if norm_path
+        .as_deref()
+        .is_some_and(|p| p == "/api" || p.starts_with("/api/"))
+    {
+        return Ok((StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response());
+    }
+    if let Some(resp) = club::club_screen_html_gate(&state, &headers, uri.path(), uri.query()).await
+    {
+        return Ok(resp);
     }
     if let Some(resp) = club_admin_login_redirect(&state, &headers, uri.path(), uri.query()).await {
         return Ok(resp);
@@ -398,6 +423,26 @@ async fn club_login_html_redirect(
     redirect_found(&login_redirect_query(&query, false))
 }
 
+async fn club_globe_screen_html_redirect(uri: Uri) -> impl IntoResponse {
+    let location = match uri.query() {
+        Some(q) if !q.is_empty() && !q.bytes().any(|b| b < 0x20 || b == 0x7f) => {
+            format!("/club-screen.html?{q}")
+        }
+        _ => "/club-screen.html".to_string(),
+    };
+    redirect_found(&location)
+}
+
+async fn club_admin_kiosk_layout_html_redirect(uri: Uri) -> impl IntoResponse {
+    let location = match uri.query() {
+        Some(q) if !q.is_empty() && !q.bytes().any(|b| b < 0x20 || b == 0x7f) => {
+            format!("/club-screen.html?layoutEdit=1&{q}")
+        }
+        _ => "/club-screen.html?layoutEdit=1".to_string(),
+    };
+    redirect_found(&location)
+}
+
 async fn login_legacy_redirect(Query(query): Query<HashMap<String, String>>) -> impl IntoResponse {
     redirect_found(&login_redirect_query(&query, true))
 }
@@ -407,6 +452,14 @@ fn apply_login_mode_html(html: &str, query: &HashMap<String, String>) -> String 
         return html.to_string();
     }
     html.replace(
+        r#"id="login-lead" class="lead" data-i18n="entrar.magicLead""#,
+        r#"id="login-lead" class="lead" data-i18n="entrar.passwordLead""#,
+    )
+    .replace(
+        "Ingresa tu correo y te enviaremos un enlace para iniciar sesión.",
+        "Inicia sesión con tu contraseña.",
+    )
+    .replace(
         r#"id="login-form" method="post" action="/api/account/magic-link""#,
         r#"id="login-form" method="post" action="/api/account/login""#,
     )
@@ -429,7 +482,7 @@ fn apply_login_mode_html(html: &str, query: &HashMap<String, String>) -> String 
     )
     .replace(
         r#"id="legacy-details" class="muted" hidden"#,
-        r#"id="legacy-details" class="muted" open"#,
+        r#"id="legacy-details" class="muted""#,
     )
     .replace(
         r#"name="password" type="password" autocomplete="current-password""#,
@@ -445,11 +498,23 @@ fn apply_login_ssr_locale(html: &str, locale: &str) -> String {
     };
     let title = cat.t(locale, "entrar.title", &[]);
     let send_link = cat.t(locale, "entrar.sendLink", &[]);
+    let magic_lead = cat.t(locale, "entrar.magicLead", &[]);
+    let password_lead = cat.t(locale, "entrar.passwordLead", &[]);
     let lang_attr = format!(r#"lang="{bcp47}""#);
     let mut out = html.replace(r#"lang="es-CL""#, &lang_attr);
     for (key, fallback, localized) in [
         ("entrar.title", "Iniciar sesión", title.as_str()),
         ("entrar.sendLink", "Enviar enlace", send_link.as_str()),
+        (
+            "entrar.magicLead",
+            "Ingresa tu correo y te enviaremos un enlace para iniciar sesión.",
+            magic_lead.as_str(),
+        ),
+        (
+            "entrar.passwordLead",
+            "Inicia sesión con tu contraseña.",
+            password_lead.as_str(),
+        ),
     ] {
         let needle = format!(r#"data-i18n="{key}""#);
         if let Some(idx) = out.find(&needle) {
@@ -457,7 +522,14 @@ fn apply_login_ssr_locale(html: &str, locale: &str) -> String {
                 let start = idx + close + 1;
                 if let Some(end) = out[start..].find('<') {
                     let text = &out[start..start + end];
-                    if text.trim() == fallback || matches!(key, "entrar.title" | "entrar.sendLink")
+                    if text.trim() == fallback
+                        || matches!(
+                            key,
+                            "entrar.title"
+                                | "entrar.sendLink"
+                                | "entrar.magicLead"
+                                | "entrar.passwordLead"
+                        )
                     {
                         out.replace_range(start..start + end, localized);
                     }
@@ -478,7 +550,7 @@ async fn login_page(
         .unwrap_or(false)
     {
         let next = query.get("next").map(String::as_str).unwrap_or("/");
-        return redirect_found(&auth::safe_next(next)).into_response();
+        return redirect_found(&auth::login_destination_after_account_auth(next)).into_response();
     }
     let raw = read_login_page(&state.dist_dir, state.auth.configured()).await;
     let html = apply_login_mode_html(&raw, &query);
@@ -525,7 +597,7 @@ fn redirect_found(location: &str) -> impl IntoResponse {
     )
 }
 
-fn url_encode(input: &str) -> String {
+pub(crate) fn url_encode(input: &str) -> String {
     let mut out = String::new();
     for b in input.bytes() {
         if b.is_ascii_alphanumeric()
@@ -580,50 +652,231 @@ pub(crate) const LOGIN_MAX_ATTEMPTS: usize = 8;
 pub(crate) const SHARE_LOOKUP_MAX_ATTEMPTS: usize = 60;
 pub(crate) const ACCOUNT_PASSWORD_MAX_ATTEMPTS: usize = 10;
 pub(crate) const ACCOUNT_PASSWORD_PER_ACCOUNT_MAX_ATTEMPTS: usize = 5;
-const LOGIN_WINDOW_SECS: u64 = 60;
+/// L-102: magic-link redeem attempts per IP and per token hash (60s window).
+pub(crate) const MAGIC_REDEEM_MAX_ATTEMPTS: usize = 8;
+pub(crate) const PUBLIC_LIVE_TRAILS_MAX_REQUESTS: usize = 30;
+/// Hard cap on distinct active keys tracked simultaneously by a [`LoginThrottle`] or
+/// [`club::db::WindowThrottle`] window. Protects against memory exhaustion from spoofed or
+/// distributed key floods. Once at the cap (after pruning expired entries), arrival of a new
+/// unknown key follows the throttle's [`OverflowPolicy`]:
+/// - [`OverflowPolicy::EvictSoonestExpiring`] (default for login-adjacent throttles): evicts the
+///   single soonest-to-expire key and admits the new key so a spoofed-key flood cannot lock out
+///   legitimate new clients (M-29).
+/// - [`OverflowPolicy::RejectNew`] (used for anonymous `public_live_trails_throttle`): rejects
+///   the new key with `Retry-After` without inserting so a flood cannot evict and reset per-IP
+///   limits (L-79).
+pub(crate) const THROTTLE_MAX_KEYS: usize = 10_000;
+pub(crate) const LOGIN_WINDOW_SECS: u64 = 60;
 
-#[derive(Clone, Default)]
+/// Behavior when a bounded throttle map is still at `max_keys` after pruning expired entries
+/// and a new unknown key arrives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OverflowPolicy {
+    /// Evict the single soonest-to-expire key (the key whose newest timestamp is oldest, i.e.
+    /// whose window ends first, with deterministic lexicographical key tie-breaking) and admit
+    /// the new key. Default for login-adjacent throttles (M-29).
+    EvictSoonestExpiring,
+    /// Reject the new unknown key with `Retry-After` without inserting it. Used for anonymous
+    /// public endpoints (`public_live_trails_throttle`) where eviction would let a flood reset
+    /// per-IP limits (L-79).
+    RejectNew,
+}
+
+#[derive(Clone)]
 pub(crate) struct LoginThrottle {
     hits: Arc<Mutex<HashMap<String, Vec<u64>>>>,
+    max_keys: usize,
+    policy: OverflowPolicy,
+}
+
+impl Default for LoginThrottle {
+    fn default() -> Self {
+        Self::with_max_keys(THROTTLE_MAX_KEYS)
+    }
 }
 
 impl LoginThrottle {
-    pub(crate) fn allow_up_to(&self, ip: &str, now: u64, max_attempts: usize) -> bool {
+    pub(crate) fn with_max_keys(max_keys: usize) -> Self {
+        Self::with_max_keys_and_policy(max_keys, OverflowPolicy::EvictSoonestExpiring)
+    }
+
+    pub(crate) fn with_policy(policy: OverflowPolicy) -> Self {
+        Self::with_max_keys_and_policy(THROTTLE_MAX_KEYS, policy)
+    }
+
+    pub(crate) fn with_max_keys_and_policy(max_keys: usize, policy: OverflowPolicy) -> Self {
+        Self {
+            hits: Arc::new(Mutex::new(HashMap::new())),
+            max_keys,
+            policy,
+        }
+    }
+
+    /// Sliding-window check with caller-supplied `window_secs`, returning `Ok(())` if allowed or
+    /// `Err(retry_after_secs)` (`>= 1`) when `max_attempts` requests have already been recorded
+    /// within the last `window_secs`, or when at `max_keys` capacity (after pruning expired
+    /// entries) under [`OverflowPolicy::RejectNew`]. Under
+    /// [`OverflowPolicy::EvictSoonestExpiring`], saturated keys (`len >= max_attempts`) are pinned
+    /// until their window expires (L-87); a new unknown key evicts only the single soonest-to-expire
+    /// UNDER-limit key, and if every key is pinned it is rejected with `Retry-After` without
+    /// growing the map past `max_keys`.
+    pub(crate) fn check_up_to_window(
+        &self,
+        key: &str,
+        now: u64,
+        max_attempts: usize,
+        window_secs: u64,
+    ) -> Result<(), u64> {
         let mut hits = self.hits.lock().unwrap_or_else(|err| err.into_inner());
-        let cutoff = now.saturating_sub(LOGIN_WINDOW_SECS);
-        let allowed = {
-            let entry = hits.entry(ip.to_string()).or_default();
+        let cutoff = now.saturating_sub(window_secs);
+        let mut pruned = false;
+        let result = if let Some(entry) = hits.get_mut(key) {
             entry.retain(|stamp| *stamp > cutoff);
             if entry.len() >= max_attempts {
-                false
+                let oldest = entry.iter().copied().min().unwrap_or(now);
+                let retry_after = oldest
+                    .saturating_add(window_secs)
+                    .saturating_sub(now)
+                    .max(1);
+                if entry.is_empty() {
+                    hits.remove(key);
+                }
+                Err(retry_after)
             } else {
                 entry.push(now);
-                true
+                Ok(())
             }
+        } else {
+            if max_attempts == 0 || self.max_keys == 0 {
+                return Err(window_secs.max(1));
+            }
+            if hits.len() >= self.max_keys {
+                hits.retain(|_, times| {
+                    times.retain(|stamp| *stamp > cutoff);
+                    !times.is_empty()
+                });
+                pruned = true;
+            }
+            if hits.len() >= self.max_keys {
+                let reject_retry_after = || {
+                    let earliest_expiry = hits
+                        .values()
+                        .filter_map(|times| times.iter().copied().max())
+                        .min();
+                    earliest_expiry
+                        .map(|t| t.saturating_add(window_secs).saturating_sub(now).max(1))
+                        .unwrap_or_else(|| window_secs.max(1))
+                };
+                match self.policy {
+                    OverflowPolicy::RejectNew => {
+                        return Err(reject_retry_after());
+                    }
+                    OverflowPolicy::EvictSoonestExpiring => {
+                        if let Some(victim) = hits
+                            .iter()
+                            .filter(|(_, times)| times.len() < max_attempts)
+                            .filter_map(|(k, times)| {
+                                times
+                                    .iter()
+                                    .copied()
+                                    .max()
+                                    .map(|newest| (newest, k.as_str()))
+                            })
+                            .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)))
+                            .map(|(_, k)| k.to_string())
+                        {
+                            hits.remove(&victim);
+                        } else {
+                            // Every active key is pinned at or above `max_attempts` (L-87):
+                            // never evict a saturated counter; reject new key with Retry-After.
+                            return Err(reject_retry_after());
+                        }
+                    }
+                }
+            }
+            hits.insert(key.to_string(), vec![now]);
+            Ok(())
         };
-        if hits.len() > 4096 {
-            hits.retain(|_, times| times.last().is_some_and(|stamp| *stamp > cutoff));
+        if !pruned && hits.len() > 4096 {
+            hits.retain(|_, times| {
+                times.retain(|stamp| *stamp > cutoff);
+                !times.is_empty()
+            });
         }
-        allowed
+        result
+    }
+
+    /// Sliding-window check using `LOGIN_WINDOW_SECS` (60s). See [`Self::check_up_to_window`].
+    pub(crate) fn check_up_to(&self, ip: &str, now: u64, max_attempts: usize) -> Result<(), u64> {
+        self.check_up_to_window(ip, now, max_attempts, LOGIN_WINDOW_SECS)
+    }
+
+    /// Returns `Err(retry_after)` when the key is already at `max_attempts` in the window,
+    /// without recording a new hit (L-98).
+    pub(crate) fn peek_up_to_window(
+        &self,
+        key: &str,
+        now: u64,
+        max_attempts: usize,
+        window_secs: u64,
+    ) -> Result<(), u64> {
+        let hits = self.hits.lock().unwrap_or_else(|err| err.into_inner());
+        let cutoff = now.saturating_sub(window_secs);
+        if let Some(entry) = hits.get(key) {
+            let active: usize = entry.iter().filter(|stamp| **stamp > cutoff).count();
+            if active >= max_attempts {
+                let oldest = entry
+                    .iter()
+                    .copied()
+                    .filter(|stamp| *stamp > cutoff)
+                    .min()
+                    .unwrap_or(now);
+                let retry_after = oldest
+                    .saturating_add(window_secs)
+                    .saturating_sub(now)
+                    .max(1);
+                return Err(retry_after);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn peek_up_to(&self, key: &str, now: u64, max_attempts: usize) -> Result<(), u64> {
+        self.peek_up_to_window(key, now, max_attempts, LOGIN_WINDOW_SECS)
+    }
+
+    pub(crate) fn allow_up_to(&self, ip: &str, now: u64, max_attempts: usize) -> bool {
+        self.check_up_to(ip, now, max_attempts).is_ok()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reset(&self) {
+        self.hits
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.hits
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn policy(&self) -> OverflowPolicy {
+        self.policy
+    }
+
+    #[cfg(test)]
+    pub(crate) fn max_keys(&self) -> usize {
+        self.max_keys
     }
 
     fn allow(&self, ip: &str, now: u64) -> bool {
-        let mut hits = self.hits.lock().unwrap_or_else(|err| err.into_inner());
-        let cutoff = now.saturating_sub(LOGIN_WINDOW_SECS);
-        let allowed = {
-            let entry = hits.entry(ip.to_string()).or_default();
-            entry.retain(|stamp| *stamp > cutoff);
-            if entry.len() >= LOGIN_MAX_ATTEMPTS {
-                false
-            } else {
-                entry.push(now);
-                true
-            }
-        };
-        if hits.len() > 4096 {
-            hits.retain(|_, times| times.last().is_some_and(|stamp| *stamp > cutoff));
-        }
-        allowed
+        self.allow_up_to(ip, now, LOGIN_MAX_ATTEMPTS)
     }
 }
 
@@ -869,14 +1122,32 @@ fn build_router(state: AppState) -> Router {
         .route("/login.html", get(login_html_redirect))
         .route("/login/legacy", get(login_legacy_redirect))
         .route("/club-login.html", get(club_login_html_redirect))
+        .route(
+            "/club-globe-screen.html",
+            get(club_globe_screen_html_redirect),
+        )
+        .route(
+            "/club-admin-kiosk-layout.html",
+            get(club_admin_kiosk_layout_html_redirect),
+        )
         .route("/logout", get(logout).post(logout));
     if state.club.is_some() {
+        if state.web_push.is_none() {
+            eprintln!(
+                "warn: Web Push disabled (set FLIGHT_VAPID_PUBLIC_KEY and FLIGHT_VAPID_PRIVATE_KEY_FILE to enable)"
+            );
+        }
         app = app.merge(club::router()).merge(club::contract_router());
     }
     app.merge(flights::router().layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
         .merge(video::router())
         .merge(live::router().layer(DefaultBodyLimit::max(256 * 1024)))
         .fallback(fallback)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            club::sliding_session_renewal,
+        ))
+        .layer(axum::middleware::from_fn(request_log::redacted_request_log))
         .with_state(state)
 }
 
@@ -1065,9 +1336,18 @@ fn run_seed_account_cli() -> i32 {
     })
 }
 
+fn install_rustls_ring_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 #[tokio::main]
 async fn run_server() {
+    install_rustls_ring_provider();
     let config = config_from_env();
+    if let Err(e) = club::magic_web::init_magic_web_startup() {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
     match i18n::init_global(&i18n::Catalogs::resolve_dir(&config.dist_dir)) {
         Ok(_) => {}
         Err(error) => {
@@ -1325,5 +1605,320 @@ mod tests {
         let gone_addr = gone.local_addr().expect("addr");
         drop(gone);
         assert!(!healthcheck_at(gone_addr));
+    }
+
+    #[test]
+    fn login_ssr_password_mode_updates_lead_and_keeps_legacy_collapsed() {
+        let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../locales");
+        let _ = crate::i18n::init_global(&locales);
+        let raw = include_str!("../../login.html");
+
+        // Default magic-link mode: magic lead intact, legacy details hidden, secondary pilot CTA.
+        let default_html = apply_login_mode_html(raw, &HashMap::new());
+        assert!(
+            default_html.contains(r#"id="login-lead" class="lead" data-i18n="entrar.magicLead""#)
+        );
+        assert!(default_html
+            .contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión."));
+        assert!(default_html.contains(r#"id="legacy-details" class="muted" hidden"#));
+        assert!(default_html.contains(
+            r#"id="register-pilot"
+          class="secondary""#
+        ));
+        assert!(!default_html.contains(
+            r#"id="register-pilot"
+          class="primary""#
+        ));
+
+        let default_en = apply_login_ssr_locale(&default_html, "en");
+        assert!(default_en.contains("Enter your email and we will send you a sign-in link."));
+
+        // Password mode: password lead swapped, legacy details un-hidden WITHOUT open attribute.
+        let mut pw_query = HashMap::new();
+        pw_query.insert("mode".to_string(), "password".to_string());
+        let pw_html = apply_login_mode_html(raw, &pw_query);
+        assert!(pw_html.contains(r#"id="login-lead" class="lead" data-i18n="entrar.passwordLead""#));
+        assert!(pw_html.contains("Inicia sesión con tu contraseña."));
+        assert!(
+            !pw_html.contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión.")
+        );
+        assert!(pw_html.contains(r#"<details id="legacy-details" class="muted">"#));
+        assert!(!pw_html.contains(r#"id="legacy-details" class="muted" open"#));
+        assert!(!pw_html.contains(r#"id="legacy-details" class="muted" hidden"#));
+        assert!(pw_html.contains(r#"id="login-form" method="post" action="/api/account/login""#));
+
+        let pw_es = apply_login_ssr_locale(&pw_html, "es");
+        assert!(pw_es.contains("Inicia sesión con tu contraseña."));
+
+        let pw_en = apply_login_ssr_locale(&pw_html, "en");
+        assert!(pw_en.contains("Sign in with your password."));
+        assert!(!pw_en.contains("Inicia sesión con tu contraseña."));
+    }
+
+    #[test]
+    fn login_throttle_caps_distinct_keys_and_recovers_after_window_expiry() {
+        let cap = 3;
+        let throttle = LoginThrottle::with_max_keys_and_policy(cap, OverflowPolicy::RejectNew);
+        let t0 = 10_000_u64;
+
+        // Fill cap with N distinct keys.
+        for i in 0..cap {
+            assert_eq!(throttle.check_up_to(&format!("ip-{i}"), t0, 2), Ok(()));
+        }
+        assert_eq!(throttle.len(), cap);
+
+        // N+1th unknown key is rejected with Retry-After and NOT inserted.
+        let err = throttle
+            .check_up_to("ip-overflow", t0 + 10, 2)
+            .expect_err("unknown key at cap must be rejected");
+        assert_eq!(err, LOGIN_WINDOW_SECS - 10);
+        assert!(!throttle.allow("ip-overflow-2", t0 + 10));
+        assert_eq!(throttle.len(), cap);
+
+        // Existing keys keep normal per-key behavior (still allowed until max_attempts, then limited).
+        assert_eq!(throttle.check_up_to("ip-0", t0 + 10, 2), Ok(()));
+        assert!(throttle.check_up_to("ip-0", t0 + 10, 2).is_err());
+        assert_eq!(throttle.len(), cap);
+
+        // After the window expires for ip-1 and ip-2 (last hit at t0), pruning frees slots
+        // while keeping ip-0 (last hit at t0 + 10), so new unknown keys are accepted again.
+        let t_expire = t0 + LOGIN_WINDOW_SECS;
+        assert_eq!(throttle.check_up_to("ip-new-1", t_expire, 2), Ok(()));
+        assert_eq!(throttle.len(), 2); // ip-0 + ip-new-1
+        assert_eq!(throttle.check_up_to("ip-new-2", t_expire, 2), Ok(()));
+        assert_eq!(throttle.len(), cap);
+
+        // Once full again, another unknown key is rejected without growing the map.
+        assert!(throttle.check_up_to("ip-overflow-3", t_expire, 2).is_err());
+        assert_eq!(throttle.len(), cap);
+
+        // After all keys expire, fresh keys are accepted again.
+        let t_all_expired = t_expire + LOGIN_WINDOW_SECS;
+        assert_eq!(throttle.check_up_to("ip-fresh", t_all_expired, 2), Ok(()));
+        assert_eq!(throttle.len(), 1);
+    }
+
+    #[test]
+    fn login_throttle_evicts_soonest_expiring_key_at_cap_and_preserves_others() {
+        let default_t = LoginThrottle::default();
+        assert_eq!(default_t.max_keys(), THROTTLE_MAX_KEYS);
+        assert_eq!(default_t.policy(), OverflowPolicy::EvictSoonestExpiring);
+        let reject_t = LoginThrottle::with_policy(OverflowPolicy::RejectNew);
+        assert_eq!(reject_t.max_keys(), THROTTLE_MAX_KEYS);
+        assert_eq!(reject_t.policy(), OverflowPolicy::RejectNew);
+
+        let cap = 3;
+        let throttle = LoginThrottle::with_max_keys(cap);
+        assert_eq!(throttle.policy(), OverflowPolicy::EvictSoonestExpiring);
+        let t0 = 20_000_u64;
+
+        // ip-early-then-fresh has the earliest FIRST hit (t0 + 1) but a newer LATEST hit (t0 + 20),
+        // so its window ends LAST. ip-soonest has the oldest NEWEST timestamp (t0 + 6), so its
+        // window ends FIRST and it must be chosen for eviction.
+        assert_eq!(
+            throttle.check_up_to("ip-early-then-fresh", t0 + 1, 3),
+            Ok(())
+        );
+        assert_eq!(throttle.check_up_to("ip-soonest", t0 + 5, 3), Ok(()));
+        assert_eq!(throttle.check_up_to("ip-soonest", t0 + 6, 3), Ok(()));
+        assert_eq!(throttle.check_up_to("ip-mid", t0 + 15, 3), Ok(()));
+        assert_eq!(
+            throttle.check_up_to("ip-early-then-fresh", t0 + 20, 3),
+            Ok(())
+        );
+        assert_eq!(throttle.len(), cap);
+
+        // A new unknown key arrives at cap -> admitted, map stays at cap, ip-soonest is evicted.
+        assert_eq!(throttle.check_up_to("ip-new", t0 + 25, 3), Ok(()));
+        assert_eq!(throttle.len(), cap);
+
+        // Surviving keys retain their exact counters (never reset by another key's eviction).
+        assert_eq!(
+            throttle.check_up_to("ip-early-then-fresh", t0 + 26, 3),
+            Ok(())
+        ); // 3rd hit
+        assert!(throttle
+            .check_up_to("ip-early-then-fresh", t0 + 26, 3)
+            .is_err());
+        assert_eq!(throttle.check_up_to("ip-mid", t0 + 26, 3), Ok(())); // 2nd hit
+        assert_eq!(throttle.check_up_to("ip-mid", t0 + 26, 3), Ok(())); // 3rd hit
+        assert!(throttle.check_up_to("ip-mid", t0 + 26, 3).is_err());
+        assert_eq!(throttle.len(), cap);
+
+        // Evicted key ip-soonest starts a fresh window (full 3 attempts, not 1 remaining),
+        // and admitting it evicts the current soonest-expiring key (ip-new, newest t0 + 25).
+        assert_eq!(throttle.check_up_to("ip-soonest", t0 + 27, 3), Ok(()));
+        assert_eq!(throttle.check_up_to("ip-soonest", t0 + 27, 3), Ok(()));
+        assert_eq!(throttle.check_up_to("ip-soonest", t0 + 27, 3), Ok(()));
+        assert!(throttle.check_up_to("ip-soonest", t0 + 27, 3).is_err());
+        assert_eq!(throttle.len(), cap);
+
+        // ip-early-then-fresh and ip-mid (newest t0 + 26) still retain their saturated counts.
+        assert!(throttle
+            .check_up_to("ip-early-then-fresh", t0 + 27, 3)
+            .is_err());
+        assert!(throttle.check_up_to("ip-mid", t0 + 27, 3).is_err());
+
+        // Deterministic tie-breaking: identical newest timestamps among under-limit keys evict
+        // lexicographically smallest key (saturated keys are pinned by L-87).
+        let tie = LoginThrottle::with_max_keys(2);
+        let t1 = 30_000_u64;
+        assert_eq!(tie.check_up_to("ip-z", t1, 3), Ok(()));
+        assert_eq!(tie.check_up_to("ip-z", t1, 3), Ok(()));
+        assert_eq!(tie.check_up_to("ip-a", t1, 3), Ok(()));
+        assert_eq!(tie.check_up_to("ip-a", t1, 3), Ok(()));
+        assert_eq!(tie.len(), 2);
+
+        assert_eq!(tie.check_up_to("ip-m", t1 + 5, 3), Ok(()));
+        assert_eq!(tie.len(), 2);
+        // ip-z must have survived with count=2 (1 remaining); ip-a was evicted and starts fresh.
+        assert_eq!(tie.check_up_to("ip-z", t1 + 6, 3), Ok(()));
+        assert!(tie.check_up_to("ip-z", t1 + 6, 3).is_err());
+        assert_eq!(tie.check_up_to("ip-a", t1 + 7, 3), Ok(()));
+        assert_eq!(tie.check_up_to("ip-a", t1 + 7, 3), Ok(()));
+        assert_eq!(tie.check_up_to("ip-a", t1 + 7, 3), Ok(()));
+        assert!(tie.check_up_to("ip-a", t1 + 7, 3).is_err());
+        assert_eq!(tie.len(), 2);
+
+        // Expired entries are pruned before evicting any active entry.
+        let prune = LoginThrottle::with_max_keys(2);
+        assert_eq!(prune.check_up_to("ip-expired", t0, 2), Ok(()));
+        assert_eq!(prune.check_up_to("ip-active", t0 + 30, 2), Ok(()));
+        assert_eq!(prune.check_up_to("ip-active", t0 + 30, 2), Ok(()));
+        assert_eq!(
+            prune.check_up_to("ip-fresh", t0 + LOGIN_WINDOW_SECS, 2),
+            Ok(())
+        );
+        assert_eq!(prune.len(), 2);
+        assert!(prune
+            .check_up_to("ip-active", t0 + LOGIN_WINDOW_SECS, 2)
+            .is_err());
+
+        // Zero-attempt checks must not evict active keys; zero-cap map never grows.
+        assert!(prune
+            .check_up_to("ip-zero", t0 + LOGIN_WINDOW_SECS + 1, 0)
+            .is_err());
+        assert!(prune
+            .check_up_to("ip-active", t0 + LOGIN_WINDOW_SECS + 1, 2)
+            .is_err());
+        let zero_cap = LoginThrottle::with_max_keys(0);
+        assert!(zero_cap.check_up_to("ip-any", t0, 2).is_err());
+        assert_eq!(zero_cap.len(), 0);
+    }
+
+    #[test]
+    fn app_state_assigns_evict_to_login_adjacent_and_reject_new_to_public_live_trails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _rx) = app_state(
+            dir.path().join("dist"),
+            Auth::with_password("x"),
+            DeviceAuth::empty(),
+            Arc::new(LiveEngine::new(dir.path())),
+            Store::new(dir.path()),
+        );
+        assert_eq!(
+            state.login_throttle.policy(),
+            OverflowPolicy::EvictSoonestExpiring
+        );
+        assert_eq!(
+            state.device_register_throttle.policy(),
+            OverflowPolicy::EvictSoonestExpiring
+        );
+        assert_eq!(
+            state.share_lookup_throttle.policy(),
+            OverflowPolicy::EvictSoonestExpiring
+        );
+        assert_eq!(
+            state.account_password_throttle.policy(),
+            OverflowPolicy::EvictSoonestExpiring
+        );
+        assert_eq!(
+            state.account_password_account_throttle.policy(),
+            OverflowPolicy::EvictSoonestExpiring
+        );
+        assert_eq!(
+            state.public_live_trails_throttle.policy(),
+            OverflowPolicy::RejectNew
+        );
+        assert_eq!(state.login_throttle.max_keys(), THROTTLE_MAX_KEYS);
+        assert_eq!(
+            state.public_live_trails_throttle.max_keys(),
+            THROTTLE_MAX_KEYS
+        );
+    }
+
+    #[test]
+    fn login_throttle_evict_soonest_pins_saturated_keys_under_flood_and_rejects_when_all_pinned() {
+        let cap = 4;
+        let limit = 3;
+        let throttle = LoginThrottle::with_max_keys(cap);
+        assert_eq!(throttle.policy(), OverflowPolicy::EvictSoonestExpiring);
+        let t0 = 40_000_u64;
+
+        // Saturate "ip-limited" FIRST (earliest timestamp t0) so old EvictSoonest would evict it first.
+        for _ in 0..limit {
+            assert_eq!(throttle.check_up_to("ip-limited", t0, limit), Ok(()));
+        }
+        assert!(throttle.check_up_to("ip-limited", t0, limit).is_err());
+
+        // Fill remaining cap slots with under-limit keys at newer timestamps.
+        for i in 1..cap {
+            assert_eq!(
+                throttle.check_up_to(&format!("ip-under-{i}"), t0 + i as u64, limit),
+                Ok(())
+            );
+        }
+        assert_eq!(throttle.len(), cap);
+
+        // Flood 2*cap brand-new keys: under-limit keys rotate out, memory stays bounded at cap,
+        // and the pinned saturated key "ip-limited" MUST NEVER be evicted or reset!
+        for j in 0..(2 * cap) {
+            assert_eq!(
+                throttle.check_up_to(&format!("ip-flood-{j}"), t0 + 10 + j as u64, limit),
+                Ok(())
+            );
+            assert!(throttle.len() <= cap);
+        }
+        assert_eq!(throttle.len(), cap);
+        assert!(
+            throttle.check_up_to("ip-limited", t0 + 20, limit).is_err(),
+            "L-87: saturated key must stay pinned through 2x-cap flood"
+        );
+
+        // Now saturate EVERY slot in the map so all `cap` keys are pinned.
+        let all_pinned = LoginThrottle::with_max_keys(cap);
+        for i in 0..cap {
+            let k = format!("ip-pin-{i}");
+            for _ in 0..limit {
+                assert_eq!(all_pinned.check_up_to(&k, t0 + i as u64, limit), Ok(()));
+            }
+            assert!(all_pinned.check_up_to(&k, t0 + i as u64, limit).is_err());
+        }
+        assert_eq!(all_pinned.len(), cap);
+
+        // With every key pinned, a new unknown key MUST be rejected with Retry-After and NOT inserted.
+        let retry = all_pinned
+            .check_up_to("ip-new-while-all-pinned", t0 + 10, limit)
+            .expect_err("L-87: all-pinned map must reject new keys");
+        assert_eq!(retry, LOGIN_WINDOW_SECS - 10);
+        assert_eq!(all_pinned.len(), cap);
+
+        // All originally pinned keys remain saturated.
+        for i in 0..cap {
+            assert!(all_pinned
+                .check_up_to(&format!("ip-pin-{i}"), t0 + 10, limit)
+                .is_err());
+        }
+
+        // Once the earliest pinned key's window expires, stale pruning frees a slot cleanly.
+        assert_eq!(
+            all_pinned.check_up_to("ip-after-expiry", t0 + LOGIN_WINDOW_SECS, limit),
+            Ok(())
+        );
+        assert_eq!(all_pinned.len(), cap);
+        // Newer pinned keys (t0 + 1..cap) are still within window and still limited.
+        assert!(all_pinned
+            .check_up_to("ip-pin-1", t0 + LOGIN_WINDOW_SECS, limit)
+            .is_err());
     }
 }

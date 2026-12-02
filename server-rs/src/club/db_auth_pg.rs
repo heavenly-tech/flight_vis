@@ -18,6 +18,8 @@ pub enum MagicConsumeError {
     Expired,
     Used,
     ClubUnavailable,
+    /// App-bound token: caller sent a nonce that does not match (token not consumed).
+    NonceMismatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -289,7 +291,7 @@ impl ClubDb {
         &self,
         raw_token: &str,
         now: i64,
-    ) -> Result<(), MagicConsumeError> {
+    ) -> Result<String, MagicConsumeError> {
         let token_hash = digest_token(raw_token.trim());
         let row = sqlx::query(
             "SELECT id, pilot_id, expires_at, used_at, purpose FROM magic_login_tokens WHERE token_hash = $1",
@@ -335,7 +337,59 @@ impl ClubDb {
             .execute(&self.pool)
             .await
             .map_err(|_| MagicConsumeError::Invalid)?;
-        Ok(())
+        Ok(pilot_id)
+    }
+
+    pub async fn peek_club_magic_web(
+        &self,
+        raw_token: &str,
+        now: i64,
+    ) -> crate::club::magic_web::MagicTokenView {
+        let token_hash = digest_token(raw_token.trim());
+        let row = sqlx::query(
+            "SELECT email, expires_at, used_at, purpose FROM magic_login_tokens WHERE token_hash = $1",
+        )
+        .bind(&token_hash)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let Some(row) = row else {
+            return crate::club::magic_web::MagicTokenView {
+                email: String::new(),
+                purpose: String::new(),
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            };
+        };
+        let email: String = row.try_get(0).unwrap_or_default();
+        let expires_at: i64 = row.try_get(1).unwrap_or(0);
+        let used_at: Option<i64> = row.try_get(2).ok().flatten();
+        let purpose: String = row.try_get(3).unwrap_or_else(|_| "login".to_string());
+        let ok_purpose = matches!(
+            purpose.as_str(),
+            "login" | "verify_email" | crate::club::db_club_lifecycle::CLUB_SIGNUP_PURPOSE
+        );
+        if !ok_purpose {
+            return crate::club::magic_web::MagicTokenView {
+                email,
+                purpose,
+                invalid: true,
+                expired: false,
+                used: false,
+                app_bound: false,
+            };
+        }
+        crate::club::magic_web::MagicTokenView {
+            email,
+            purpose,
+            invalid: false,
+            expired: now > expires_at,
+            used: used_at.is_some(),
+            app_bound: false,
+        }
     }
 
     pub async fn consume_magic_login(

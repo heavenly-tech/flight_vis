@@ -1,9 +1,13 @@
-//! Per-page HTML Content-Security-Policy (strict vs globe). Keep in sync with
+//! Per-page HTML Content-Security-Policy (strict, map, globe). Keep in sync with
 //! `scripts/html-csp-routes.mjs` and Playwright `e2e/csp-constants.ts`.
 
 /// Strict policy (auth, admin, club forms). Matches `server-rs/csp/html-strict.csp`.
 pub const HTML_STRICT_CSP: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/csp/html-strict.csp"));
+
+/// 2D tile-map policy (strict + ArcGIS imagery `img-src`). Matches `server-rs/csp/html-map.csp`.
+pub const HTML_MAP_CSP: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/csp/html-map.csp"));
 
 /// Globe / map viewer policy. Matches `server-rs/csp/html-globe.csp`.
 pub const HTML_GLOBE_CSP: &str =
@@ -15,6 +19,7 @@ pub const SENSITIVE_REFERRER_POLICY: &str = "no-referrer";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HtmlCspKind {
     Strict,
+    Map,
     Globe,
 }
 
@@ -25,11 +30,16 @@ pub enum HtmlCspKind {
 ///
 /// Unknown `dist/*.html` files without a table row return HTTP 500 from static file serving (fail closed).
 pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
-    // Globe: Cesium viewer (main SPA, shared flight view)
+    // Globe: Cesium viewer (main SPA, shared flight view, mobile 3D embed)
     ("/index.html", HtmlCspKind::Globe),
     ("/__spa_index__", HtmlCspKind::Globe),
-    ("/club-globe-screen.html", HtmlCspKind::Globe),
     ("/share-flight.html", HtmlCspKind::Globe),
+    ("/embed/3d", HtmlCspKind::Globe),
+    ("/embed-3d.html", HtmlCspKind::Globe),
+    // Map: 2D ArcGIS tile-map pages (kiosk, public map, admin live map)
+    ("/club-admin-map.html", HtmlCspKind::Map),
+    ("/public-map.html", HtmlCspKind::Map),
+    ("/club-screen.html", HtmlCspKind::Globe),
     // Strict: auth, account, admin, lists, club registration, QR / check-in, e2e fixtures
     ("/login", HtmlCspKind::Strict),
     ("/login.html", HtmlCspKind::Strict),
@@ -40,6 +50,8 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     ("/account.html", HtmlCspKind::Strict),
     ("/api/account/auth/magic", HtmlCspKind::Strict),
     ("/api/club/auth/magic", HtmlCspKind::Strict),
+    ("/auth/web/magic", HtmlCspKind::Strict),
+    ("/auth/web/club-magic", HtmlCspKind::Strict),
     ("/app.html", HtmlCspKind::Strict),
     ("/club-pilot.html", HtmlCspKind::Strict),
     ("/club-flight.html", HtmlCspKind::Strict),
@@ -50,13 +62,9 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     ("/club-admin-tails.html", HtmlCspKind::Strict),
     ("/club-admin-pilots.html", HtmlCspKind::Strict),
     ("/club-admin-checkouts.html", HtmlCspKind::Strict),
-    ("/club-admin-map.html", HtmlCspKind::Strict),
-    ("/club-admin-kiosk-layout.html", HtmlCspKind::Strict),
     ("/club-admin-requests.html", HtmlCspKind::Strict),
     ("/club-admin-checkin-qr.html", HtmlCspKind::Strict),
     ("/club-map.html", HtmlCspKind::Strict),
-    ("/public-map.html", HtmlCspKind::Strict),
-    ("/club-screen.html", HtmlCspKind::Strict),
     ("/e2e-live.html", HtmlCspKind::Strict),
     ("/club-checkin-landing.html", HtmlCspKind::Strict),
     ("/club-checkin-expired.html", HtmlCspKind::Strict),
@@ -71,7 +79,6 @@ pub const DIST_HTML_FILES: &[&str] = &[
     "account-clubs.html",
     "account.html",
     "app.html",
-    "club-globe-screen.html",
     "club-pilot.html",
     "club-flight.html",
     "signup.html",
@@ -87,17 +94,28 @@ pub const DIST_HTML_FILES: &[&str] = &[
     "club-admin-checkouts.html",
     "club-admin-checkin-qr.html",
     "club-admin-map.html",
-    "club-admin-kiosk-layout.html",
     "club-admin-requests.html",
     "club-checkin-landing.html",
     "club-checkin-expired.html",
     "share-flight.html",
+    "embed-3d.html",
     "e2e-live.html",
 ];
+
+/// Strict CSP with a one-off inline `script` nonce (magic-link confirm pages).
+/// Adds one script nonce. Confirm pages do not use it; keep it for a page that must run a script.
+#[allow(dead_code)]
+pub fn strict_csp_with_script_nonce(nonce: &str) -> String {
+    HTML_STRICT_CSP.replace(
+        "script-src 'self'",
+        &format!("script-src 'self' 'nonce-{nonce}'"),
+    )
+}
 
 pub fn csp_string(kind: HtmlCspKind) -> &'static str {
     match kind {
         HtmlCspKind::Strict => HTML_STRICT_CSP,
+        HtmlCspKind::Map => HTML_MAP_CSP,
         HtmlCspKind::Globe => HTML_GLOBE_CSP,
     }
 }
@@ -145,11 +163,18 @@ pub fn csp_for_spa_fallback() -> &'static str {
 mod tests {
     use super::*;
 
-    const MAIN_D4281D3_STRICT: &str = "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    const MAIN_D4281D3_STRICT: &str = "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
     #[test]
     fn html_strict_matches_main_d4281d3() {
         assert_eq!(HTML_STRICT_CSP.trim(), MAIN_D4281D3_STRICT);
+    }
+
+    #[test]
+    fn script_nonce_does_not_open_unsafe_inline() {
+        let csp = strict_csp_with_script_nonce("abc");
+        assert!(csp.contains("script-src 'self' 'nonce-abc'"));
+        assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
     }
 
     #[test]
@@ -159,11 +184,71 @@ mod tests {
         assert!(HTML_GLOBE_CSP.contains("https://elevation3d.arcgis.com"));
     }
 
+    /// Cesium UrlTemplateImageryProvider fetches Esri tiles via XHR/fetch (connect-src), not only <img>.
+    #[test]
+    fn globe_policy_connect_and_img_allow_esri_imagery() {
+        assert!(
+            HTML_GLOBE_CSP.contains("connect-src 'self' https://services.arcgisonline.com"),
+            "Cesium imagery needs connect-src to services.arcgisonline.com"
+        );
+        assert!(
+            HTML_GLOBE_CSP.contains("img-src 'self' https://services.arcgisonline.com"),
+            "2D kiosk <img data-tile> needs img-src"
+        );
+        assert!(
+            HTML_GLOBE_CSP.contains("worker-src 'self' blob:"),
+            "Cesium workers need blob:"
+        );
+    }
+
     #[test]
     fn strict_policy_has_no_wasm_or_third_party_hosts() {
         assert!(!HTML_STRICT_CSP.contains("wasm-unsafe-eval"));
         assert!(!HTML_STRICT_CSP.contains("https://"));
         assert!(!HTML_STRICT_CSP.contains("blob:"));
+    }
+
+    #[test]
+    fn map_policy_equals_strict_except_arcgis_img_src() {
+        assert!(!HTML_MAP_CSP.ends_with('\n') && !HTML_MAP_CSP.ends_with('\r'));
+        let strict_dirs: Vec<&str> = HTML_STRICT_CSP.split(';').map(str::trim).collect();
+        let map_dirs: Vec<&str> = HTML_MAP_CSP.split(';').map(str::trim).collect();
+        assert_eq!(strict_dirs.len(), map_dirs.len());
+
+        let mut img_src_seen = 0usize;
+        for (strict_dir, map_dir) in strict_dirs.iter().zip(map_dirs.iter()) {
+            if let Some(rest) = map_dir.strip_prefix("img-src ") {
+                img_src_seen += 1;
+                assert_eq!(*strict_dir, "img-src 'self'");
+                assert_eq!(rest, "'self' https://services.arcgisonline.com");
+            } else {
+                assert_eq!(map_dir, strict_dir, "non-img-src directive diverged");
+                assert!(
+                    !map_dir.contains("arcgisonline") && !map_dir.contains("https://"),
+                    "unexpected host in non-img-src directive: {map_dir}"
+                );
+            }
+        }
+        assert_eq!(img_src_seen, 1, "map CSP must have exactly one img-src");
+        assert_eq!(
+            HTML_MAP_CSP.matches("arcgisonline").count(),
+            1,
+            "arcgisonline must appear only in img-src"
+        );
+        assert_eq!(
+            HTML_MAP_CSP.replacen(
+                "img-src 'self' https://services.arcgisonline.com",
+                "img-src 'self'",
+                1
+            ),
+            HTML_STRICT_CSP
+        );
+        assert!(!HTML_MAP_CSP.contains("wasm-unsafe-eval"));
+        assert!(!HTML_MAP_CSP.contains("blob:"));
+        assert!(!HTML_MAP_CSP.contains("elevation3d.arcgis.com"));
+        assert!(!HTML_MAP_CSP.contains("connect-src"));
+        assert!(HTML_MAP_CSP.contains("worker-src 'self'"));
+        assert!(HTML_MAP_CSP.contains("media-src 'self'"));
     }
 
     #[test]
@@ -189,31 +274,67 @@ mod tests {
     fn login_and_account_pages_are_strict() {
         for path in [
             "/login",
+            "/login.html",
+            "/login-legacy.html",
             "/signup",
+            "/signup.html",
             "/account-clubs.html",
+            "/account.html",
+            "/api/account/auth/magic",
+            "/api/club/auth/magic",
+            "/auth/web/magic",
+            "/auth/web/club-magic",
             "/club-admin-types.html",
+            "/club-admin-tails.html",
+            "/club-admin-pilots.html",
+            "/club-admin-checkouts.html",
+            "/club-admin-requests.html",
+            "/club-admin-checkin-qr.html",
+            "/club-map.html",
+            "/e2e-live.html",
         ] {
-            assert_eq!(policy_for_route(path), Some(HtmlCspKind::Strict));
+            assert_eq!(
+                policy_for_route(path),
+                Some(HtmlCspKind::Strict),
+                "{path} must remain Strict"
+            );
         }
     }
 
     #[test]
     fn globe_pages_use_globe_policy() {
-        for path in ["/index.html", "/share-flight.html", "/__spa_index__"] {
+        for path in [
+            "/index.html",
+            "/share-flight.html",
+            "/__spa_index__",
+            "/embed/3d",
+            "/embed-3d.html",
+            "/club-screen.html",
+        ] {
             assert_eq!(policy_for_route(path), Some(HtmlCspKind::Globe));
         }
+        assert_eq!(csp_for_dist_relative("embed-3d.html"), Ok(HTML_GLOBE_CSP));
     }
 
     #[test]
-    fn list_map_pages_use_strict_policy() {
-        for path in [
-            "/club-map.html",
-            "/public-map.html",
-            "/club-screen.html",
-            "/e2e-live.html",
-        ] {
-            assert_eq!(policy_for_route(path), Some(HtmlCspKind::Strict));
+    fn tile_map_pages_use_map_policy_exclusively() {
+        let expected_map = ["/club-admin-map.html", "/public-map.html"];
+        for path in expected_map {
+            assert_eq!(
+                policy_for_route(path),
+                Some(HtmlCspKind::Map),
+                "{path} must use Map policy"
+            );
+            assert_eq!(csp_string(HtmlCspKind::Map), HTML_MAP_CSP);
         }
+        let mut actual_map: Vec<&str> = HTML_CSP_ROUTE_TABLE
+            .iter()
+            .filter_map(|(path, kind)| (*kind == HtmlCspKind::Map).then_some(*path))
+            .collect();
+        actual_map.sort();
+        let mut expected_sorted = expected_map.to_vec();
+        expected_sorted.sort();
+        assert_eq!(actual_map, expected_sorted);
     }
 
     #[test]

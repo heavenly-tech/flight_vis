@@ -5,7 +5,7 @@ import { PNG } from "pngjs";
 export const E2E_GLOBE_HOOKS = "e2eGlobeHooks=1";
 
 /** 1×1 opaque blue PNG (no network). */
-const STUB_TILE = Buffer.from(
+export const STUB_TILE = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64",
 );

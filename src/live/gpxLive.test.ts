@@ -44,6 +44,7 @@ describe("live GPX ellipsoid round-trip", () => {
     const flight = await fixesToFlight(fixes, { name: "t", fileName: "t.gpx" });
     const gpx = flightToGpx(flight);
     expect(gpx).toContain("<fv:msl>");
+    expect(gpx).toContain("<fv:speed>");
     expect(gpx).toContain("wgs84_ellipsoid");
     const replay = await parseGpx(gpx, "t.gpx");
     expect(replay.points[0].positionAlt).toBeCloseTo(1027.5, 1);

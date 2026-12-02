@@ -18,6 +18,15 @@ pub const MAX_FUTURE_MS: i64 = 60 * 1000;
 pub const MIN_FIX_MS: i64 = 1_577_836_800_000; // 2020-01-01 UTC
 pub const MAX_INGEST_BATCH: usize = 120;
 pub const MAX_INGEST_PER_MINUTE: usize = 600;
+/// Sliding window for per-device DB-backed position ingest rate limiting (club and club-less flights).
+pub const CLUB_INGEST_WINDOW_MS: i64 = 60_000;
+/// Maximum fixes accepted per device per `CLUB_INGEST_WINDOW_MS` (120 fixes/min = 2 Hz sustained).
+/// Batches count by fix count (`fixes.len().max(1)`); any request that would exceed the cap
+/// (including a single batch > 120 fixes) is rejected atomically with HTTP 429 without ending the flight.
+pub const MAX_CLUB_INGEST_FIXES_PER_MINUTE: usize = 120;
+/// Maximum `409 flight_mismatch` responses allowed per device per 60 s sliding window
+/// before returning `429 Too Many Requests` + `Retry-After` (L-91).
+pub const MAX_INGEST_FLIGHT_MISMATCH_PER_MINUTE: usize = 10;
 
 #[derive(Clone, Debug)]
 pub struct SseFixEvent {
@@ -57,6 +66,7 @@ pub struct LiveEngine {
     sessions: RwLock<HashMap<String, SessionRuntime>>,
     device_active: RwLock<HashMap<String, String>>,
     ingest_hits: RwLock<HashMap<String, Vec<i64>>>,
+    ingest_mismatch_throttle: crate::LoginThrottle,
     clock_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -74,6 +84,9 @@ impl LiveEngine {
             sessions: RwLock::new(HashMap::new()),
             device_active: RwLock::new(HashMap::new()),
             ingest_hits: RwLock::new(HashMap::new()),
+            ingest_mismatch_throttle: crate::LoginThrottle::with_policy(
+                crate::OverflowPolicy::RejectNew,
+            ),
             clock_ms,
         }
     }
@@ -160,19 +173,77 @@ impl LiveEngine {
     }
 
     pub async fn allow_ingest(&self, device_key: &str) -> bool {
+        self.allow_ingest_fixes(device_key, 1, MAX_INGEST_PER_MINUTE)
+            .await
+            .is_ok()
+    }
+
+    /// Bounded per-device sliding-window throttle for `409 flight_mismatch` attempts (L-91).
+    /// Reuses `LoginThrottle` with `OverflowPolicy::RejectNew` and the engine's clock so
+    /// mismatch probing cannot loop open-flight lookups cheaply.
+    pub fn allow_flight_mismatch(&self, device_key: &str) -> Result<(), u64> {
+        let now_secs = (self.now_ms() / 1000).max(0) as u64;
+        self.ingest_mismatch_throttle.check_up_to(
+            device_key,
+            now_secs,
+            MAX_INGEST_FLIGHT_MISMATCH_PER_MINUTE,
+        )
+    }
+
+    /// Returns `Err(retry_after)` when the device is already at the mismatch cap, without charging.
+    pub fn peek_flight_mismatch_throttle(&self, device_key: &str) -> Result<(), u64> {
+        let now_secs = (self.now_ms() / 1000).max(0) as u64;
+        self.ingest_mismatch_throttle.peek_up_to(
+            device_key,
+            now_secs,
+            MAX_INGEST_FLIGHT_MISMATCH_PER_MINUTE,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mismatch_throttle_policy(&self) -> crate::OverflowPolicy {
+        self.ingest_mismatch_throttle.policy()
+    }
+
+    /// Sliding-window per-device fix budget. Counts batches by fix count (`fix_count.max(1)`).
+    /// Rejects atomically (recording no hits) if the batch would push the 60s window above `max_per_minute`,
+    /// returning `Err(retry_after_secs)` (rounded up, minimum 1) until the window has room for this request.
+    pub async fn allow_ingest_fixes(
+        &self,
+        device_key: &str,
+        fix_count: usize,
+        max_per_minute: usize,
+    ) -> Result<(), u64> {
+        let units = fix_count.max(1);
+        let window_secs = (CLUB_INGEST_WINDOW_MS.max(1) as u64).div_ceil(1000);
+        if units > max_per_minute {
+            return Err(window_secs);
+        }
         let now = self.now_ms();
-        let cutoff = now - 60_000;
+        let cutoff = now.saturating_sub(CLUB_INGEST_WINDOW_MS);
         let mut hits = self.ingest_hits.write().await;
         let entry = hits.entry(device_key.to_string()).or_default();
         entry.retain(|t| *t > cutoff);
-        if entry.len() >= MAX_INGEST_PER_MINUTE {
-            return false;
+        let room_allowed = max_per_minute - units;
+        if entry.len() > room_allowed {
+            let need_to_expire = entry.len() - room_allowed;
+            let expire_ts = entry[need_to_expire - 1];
+            let remaining_ms = expire_ts
+                .saturating_add(CLUB_INGEST_WINDOW_MS)
+                .saturating_sub(now)
+                .max(1) as u64;
+            let retry_after = remaining_ms.div_ceil(1000).clamp(1, window_secs);
+            return Err(retry_after);
         }
-        entry.push(now);
+        let needs_sort = entry.last().is_some_and(|&last| now < last);
+        entry.resize(entry.len() + units, now);
+        if needs_sort {
+            entry.sort_unstable();
+        }
         if hits.len() > 4096 {
             hits.retain(|_, v| v.last().is_some_and(|t| *t > cutoff));
         }
-        true
+        Ok(())
     }
 
     pub fn validate_fix(&self, fix: &LiveFix) -> Result<(), &'static str> {
@@ -468,6 +539,62 @@ impl LiveEngine {
         drop(sessions);
         drop(device_active);
         let _ = self.persist.replace_index(&index).await;
+    }
+
+    /// Immediately terminate and purge all live sessions, disk logs, and ingest rate-limit
+    /// entries associated with `device_ids` (used on account deletion so nothing keeps
+    /// broadcasting or retaining telemetry in memory or on disk).
+    pub async fn purge_devices(&self, device_ids: &[String]) {
+        if device_ids.is_empty() {
+            return;
+        }
+        let targets: HashSet<&str> = device_ids.iter().map(String::as_str).collect();
+        let matches_device = |key: &str| -> bool {
+            if targets.contains(key) {
+                return true;
+            }
+            if let Some(rest) = key.strip_prefix("club-flight:") {
+                return targets.contains(rest);
+            }
+            if let Some((_, tail)) = key.rsplit_once(':') {
+                return targets.contains(tail);
+            }
+            false
+        };
+
+        {
+            let mut hits = self.ingest_hits.write().await;
+            hits.retain(|k, _| !matches_device(k));
+        }
+
+        let removed_ids: Vec<String> = {
+            let mut sessions = self.sessions.write().await;
+            let mut device_active = self.device_active.write().await;
+            let ids: Vec<String> = sessions
+                .iter()
+                .filter(|(_, rt)| matches_device(&rt.record.device))
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &ids {
+                if let Some(mut rt) = sessions.remove(id) {
+                    rt.record.phase = SessionPhase::Ended;
+                    let _ = rt.bus.send(SseSessionEvent::End);
+                    if device_active.get(&rt.record.device) == Some(id) {
+                        device_active.remove(&rt.record.device);
+                    }
+                }
+            }
+            device_active.retain(|dev, _| !matches_device(dev));
+            ids
+        };
+
+        for id in &removed_ids {
+            let _ = self.persist.delete_session_files(id).await;
+        }
+        if !removed_ids.is_empty() {
+            let index = self.snapshot_index().await;
+            let _ = self.persist.replace_index(&index).await;
+        }
     }
 
     pub fn input_to_fix(input: crate::live::types::IngestFixInput) -> LiveFix {

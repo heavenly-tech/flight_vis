@@ -85,10 +85,25 @@ pub(crate) async fn setup_with_superadmins(emails: &[&str]) -> Fixture {
         share_lookup_throttle: crate::LoginThrottle::default(),
         account_password_throttle: crate::LoginThrottle::default(),
         account_password_account_throttle: crate::LoginThrottle::default(),
+        public_live_trails_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
+        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
+            crate::OverflowPolicy::RejectNew,
+        ),
         mailer: mailer.clone(),
         webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails.iter().map(|e| e.to_string()).collect(),
+        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
+        web_push: None,
     };
     Fixture {
         _dir: data_dir,
@@ -366,19 +381,16 @@ async fn server_qr_svg_endpoints() {
     assert!(svg.contains("<svg"));
     assert!(!svg.contains("qrserver"));
 
-    let (_sess, display_token) = fx
-        .club
-        .create_display_session(&fx.pilot_a, "kiosk")
-        .await
-        .unwrap();
-    let display_cookie = format!("{}={}", crate::club::auth::DISPLAY_COOKIE, display_token);
+    let club_id = fx.club.default_club_id().await.unwrap();
+    let pilot_a = fx.pilot_a.clone();
+    let admin_cookie = make_admin(&mut fx, &pilot_a, &club_id, "a@test").await;
 
     let screen_qr = fx
         .router
         .call(
             Request::builder()
                 .uri("/api/club/screen/qr.svg")
-                .header(header::COOKIE, display_cookie)
+                .header(header::COOKIE, admin_cookie)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -411,19 +423,15 @@ async fn club_screen_qr_encodes_https_app_link_not_intent() {
         .execute(&fx.club.pool)
         .await
         .unwrap();
-    let (_sess, display_token) = fx
-        .club
-        .create_display_session(&fx.pilot_a, "kiosk")
-        .await
-        .unwrap();
-    let display_cookie = format!("{}={}", crate::club::auth::DISPLAY_COOKIE, display_token);
+    let pilot_a = fx.pilot_a.clone();
+    let admin_cookie = make_admin(&mut fx, &pilot_a, &club_id, "a@test").await;
     let res = fx
         .router
         .call(
             Request::builder()
                 .uri("/api/club/screen/qr.svg")
                 .header(header::HOST, "flight.heavenly.cl")
-                .header(header::COOKIE, display_cookie)
+                .header(header::COOKIE, admin_cookie)
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -604,6 +612,7 @@ async fn kiosk_layout_admin_clamps_and_display_sse_rev() {
                 .method("PATCH")
                 .uri("/api/admin/kiosk-layout")
                 .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
                 .header(header::COOKIE, cookie.clone())
                 .body(Body::from(
                     r#"{"x":0.99,"y":0.99,"size":0.9,"aspect":1.7777777778}"#,
@@ -619,22 +628,12 @@ async fn kiosk_layout_admin_clamps_and_display_sse_rev() {
     assert!(size <= 0.5 + 1e-9);
     let rev1 = layout.get("rev").and_then(|v| v.as_i64()).unwrap();
 
-    let (session_id, display_token) = fx
-        .club
-        .create_display_session(&fx.pilot_a, "k")
-        .await
-        .unwrap();
-    let _ = session_id;
-    let display_cookie = format!(
-        "{}={display_token}; Path=/",
-        crate::club::auth::DISPLAY_COOKIE
-    );
     let disp = fx
         .router
         .call(
             Request::builder()
                 .uri("/api/display/kiosk-layout")
-                .header(header::COOKIE, display_cookie.clone())
+                .header(header::COOKIE, cookie.clone())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -644,6 +643,258 @@ async fn kiosk_layout_admin_clamps_and_display_sse_rev() {
     let disp_body = to_bytes(disp.into_body(), usize::MAX).await.unwrap();
     let disp_layout: serde_json::Value = serde_json::from_slice(&disp_body).unwrap();
     assert_eq!(disp_layout.get("rev").and_then(|v| v.as_i64()), Some(rev1));
+}
+
+#[tokio::test]
+#[serial]
+async fn kiosk_layout_patch_rejects_non_admin_and_invalid_body() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    fx.club.ensure_kiosk_qr_defaults(&club_id).await.unwrap();
+    sqlx::query("UPDATE pilots SET role = 'admin' WHERE id = $1")
+        .bind(&fx.pilot_a)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    fx.club
+        .ensure_membership_row(&fx.pilot_a, &club_id, "admin", "approved")
+        .await
+        .unwrap();
+    let admin_cookie = login_cookie(&mut fx.router, "a@test").await;
+
+    sqlx::query("UPDATE pilots SET role = 'pilot' WHERE id = $1")
+        .bind(&fx._pilot_b)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    fx.club
+        .ensure_membership_row(&fx._pilot_b, &club_id, "pilot", "approved")
+        .await
+        .unwrap();
+    let pilot_cookie = login_cookie(&mut fx.router, "b@test").await;
+
+    let forbidden = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, pilot_cookie)
+                .body(Body::from(
+                    r#"{"x":0.5,"y":0.5,"size":0.22,"aspect":1.7777777778}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+
+    let bad = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::from(
+                    r#"{"x":null,"y":0.5,"size":0.22,"aspect":1.7777777778}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(bad.status().is_client_error());
+}
+
+#[tokio::test]
+#[serial]
+async fn kiosk_layout_draw_distance_default_clamp_and_l145() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    fx.club.ensure_kiosk_qr_defaults(&club_id).await.unwrap();
+    sqlx::query("UPDATE pilots SET role = 'admin' WHERE id = $1")
+        .bind(&fx.pilot_a)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    fx.club
+        .ensure_membership_row(&fx.pilot_a, &club_id, "admin", "approved")
+        .await
+        .unwrap();
+    let admin_cookie = login_cookie(&mut fx.router, "a@test").await;
+
+    let disp0 = fx
+        .router
+        .call(
+            Request::builder()
+                .uri("/api/display/kiosk-layout")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(disp0.status(), StatusCode::OK);
+    let disp0_body = to_bytes(disp0.into_body(), usize::MAX).await.unwrap();
+    let disp0_json: serde_json::Value = serde_json::from_slice(&disp0_body).unwrap();
+    assert_eq!(
+        disp0_json.get("drawDistanceKm").and_then(|v| v.as_i64()),
+        Some(20)
+    );
+
+    let patch = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::from(
+                    r#"{"x":0.76,"y":0.76,"size":0.22,"aspect":1.7777777778,"draw_distance_km":77}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(patch.status(), StatusCode::OK);
+    let patch_body = to_bytes(patch.into_body(), usize::MAX).await.unwrap();
+    let layout: serde_json::Value = serde_json::from_slice(&patch_body).unwrap();
+    assert_eq!(
+        layout.get("drawDistanceKm").and_then(|v| v.as_i64()),
+        Some(75)
+    );
+
+    let cross_site = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, admin_cookie.clone())
+                .header("sec-fetch-site", "cross-site")
+                .body(Body::from(
+                    r#"{"x":0.76,"y":0.76,"size":0.22,"aspect":1.7777777778}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cross_site.status(), StatusCode::FORBIDDEN);
+
+    let wrong_ct = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "text/plain")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::from(
+                    r#"{"x":0.76,"y":0.76,"size":0.22,"aspect":1.7777777778}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wrong_ct.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    let snap = fx
+        .router
+        .call(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/admin/kiosk-layout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie)
+                .body(Body::from(
+                    r#"{"x":0.76,"y":0.76,"size":0.22,"aspect":1.7777777778,"draw_distance_km":22}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(snap.status(), StatusCode::OK);
+    let snap_body = to_bytes(snap.into_body(), usize::MAX).await.unwrap();
+    let snap_json: serde_json::Value = serde_json::from_slice(&snap_body).unwrap();
+    assert_eq!(
+        snap_json.get("drawDistanceKm").and_then(|v| v.as_i64()),
+        Some(20)
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn kiosk_layout_reset_l145_and_admin_success() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    fx.club.ensure_kiosk_qr_defaults(&club_id).await.unwrap();
+    sqlx::query("UPDATE pilots SET role = 'admin' WHERE id = $1")
+        .bind(&fx.pilot_a)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    fx.club
+        .ensure_membership_row(&fx.pilot_a, &club_id, "admin", "approved")
+        .await
+        .unwrap();
+    let admin_cookie = login_cookie(&mut fx.router, "a@test").await;
+
+    let ok = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/kiosk-layout/reset")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+
+    let cross = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/kiosk-layout/reset")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, admin_cookie.clone())
+                .header("sec-fetch-site", "cross-site")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cross.status(), StatusCode::FORBIDDEN);
+
+    let wrong_ct = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/kiosk-layout/reset")
+                .header(header::CONTENT_TYPE, "text/plain")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, admin_cookie)
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wrong_ct.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
 
 async fn seed_second_club(db: &ClubDb, slug: &str) -> String {
@@ -1486,21 +1737,12 @@ async fn kiosk_checkin_qr_visible_admin_can_set_and_display_reads() {
         Some(false)
     );
 
-    let (_sid, display_token) = fx
-        .club
-        .create_display_session(&fx.pilot_a, "kiosk")
-        .await
-        .unwrap();
-    let display_cookie = format!(
-        "{}={display_token}; Path=/",
-        crate::club::auth::DISPLAY_COOKIE
-    );
     let disp = fx
         .router
         .call(
             Request::builder()
                 .uri("/api/display/kiosk-layout")
-                .header(header::COOKIE, display_cookie.clone())
+                .header(header::COOKIE, admin_cookie.clone())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -1521,7 +1763,7 @@ async fn kiosk_checkin_qr_visible_admin_can_set_and_display_reads() {
         .call(
             Request::builder()
                 .uri("/api/club/screen/qr.svg")
-                .header(header::COOKIE, display_cookie)
+                .header(header::COOKIE, admin_cookie.clone())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -2450,7 +2692,9 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
         "/api/me/tails",
         "/api/admin/pilots",
         "/api/admin/memberships",
-        "/api/admin/display-sessions",
+        "/api/display/map",
+        "/api/display/base",
+        "/api/club/screen/qr.svg",
     ] {
         let (st, _) = call_json(&mut fx.router, "GET", denied_uri, Some(&acct_cookie), "").await;
         assert!(
@@ -2957,4 +3201,734 @@ async fn signup_without_club_works_for_both_magic_and_password() {
     )
     .await;
     assert_eq!(counts["pilots"], 0);
+}
+
+#[tokio::test]
+#[serial]
+async fn club_me_includes_club_name_for_own_club() {
+    let mut fx = setup().await;
+    let club_a_id = fx.club.default_club_id().await.unwrap();
+    sqlx::query("UPDATE clubs SET name = 'Club Aéreo Alfa' WHERE id = $1")
+        .bind(&club_a_id)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+
+    // Anonymous returns pilot: null with no clubName.
+    let (st, anon) = call_json(&mut fx.router, "GET", "/api/club/me", None, "").await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(anon["pilot"].is_null());
+    assert!(anon.get("clubName").is_none());
+
+    // Signed-in member of club A gets Club Aéreo Alfa.
+    let cookie_a = login_cookie(&mut fx.router, "a@test").await;
+    let (st, me_a) = call_json(&mut fx.router, "GET", "/api/club/me", Some(&cookie_a), "").await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(me_a["pilot"]["email"], "a@test");
+    assert_eq!(me_a["clubName"], "Club Aéreo Alfa");
+    assert!(me_a["clubSlug"].as_str().is_some_and(|s| !s.is_empty()));
+
+    // Create a second club and member; verify /api/club/me returns that member's own club name.
+    let now = now_ms();
+    let slug_b = format!("club-b-{}", &crate::club::auth::new_id()[..8]);
+    let (club_b_id, tok_b) = fx
+        .club
+        .signup_club("Club Aéreo Sur", &slug_b, "owner-sur@test", None, now)
+        .await
+        .unwrap();
+    fx.club
+        .try_consume_magic_club_verify(&tok_b, now)
+        .await
+        .unwrap();
+    let pilot_b2 = fx
+        .club
+        .register(&club_b_id, "Sur Pilot", "sur@test", "", "password12")
+        .await
+        .unwrap();
+    fx.club.mark_email_verified(&pilot_b2, now).await.unwrap();
+    fx.club.approve_pilot(&pilot_b2).await.unwrap();
+    let sess_b = fx.club.create_pilot_session(&pilot_b2, now).await.unwrap();
+    let cookie_b = format!("{}={sess_b}", crate::club::auth::COOKIE);
+    let (st, me_b) = call_json(&mut fx.router, "GET", "/api/club/me", Some(&cookie_b), "").await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(me_b["pilot"]["email"], "sur@test");
+    assert_eq!(me_b["clubName"], "Club Aéreo Sur");
+    assert_eq!(me_b["clubSlug"], slug_b);
+
+    // Suspended club revokes existing sessions and returns 403 for any session on that club.
+    fx.club.set_club_suspended(&club_b_id, now).await.unwrap();
+    let suspended_sess = fx.club.create_pilot_session(&pilot_b2, now).await.unwrap();
+    let suspended_cookie = format!("{}={suspended_sess}", crate::club::auth::COOKIE);
+    let (st, _) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/club/me",
+        Some(&suspended_cookie),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+#[serial]
+async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enforces_csrf() {
+    let mut fx = setup().await;
+    let now = now_ms();
+    fx.club.backfill_accounts_from_pilots().await.unwrap();
+
+    // Ensure a@test and b@test have verified accounts with password12.
+    let acct_a = fx
+        .club
+        .account_id_for_email("a@test")
+        .await
+        .expect("acct_a");
+    let acct_b = fx
+        .club
+        .account_id_for_email("b@test")
+        .await
+        .expect("acct_b");
+    let hash = crate::club::auth::hash_password("password12").unwrap();
+    for aid in [&acct_a, &acct_b] {
+        sqlx::query(
+            "UPDATE accounts SET password_hash = $1, email_verified_at = COALESCE(email_verified_at, $2) WHERE id = $3",
+        )
+        .bind(&hash)
+        .bind(now)
+        .bind(aid)
+        .execute(&fx.club.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn login_account(router: &mut axum::Router, email: &str) -> String {
+        let res = router
+            .call(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/account/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::ACCEPT, "application/json")
+                    .header("sec-fetch-site", "same-origin")
+                    .body(Body::from(
+                        serde_json::json!({ "email": email, "password": "password12" }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        extract_cookie_pair(res.headers(), crate::club::auth::ACCOUNT_COOKIE)
+            .expect("account session cookie")
+    }
+
+    async fn legacy_logout_clear_cookie(
+        router: &mut axum::Router,
+        forwarded_proto: Option<&str>,
+    ) -> String {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/logout")
+            .header(header::ACCEPT, "application/json");
+        if let Some(proto) = forwarded_proto {
+            req = req.header("x-forwarded-proto", proto);
+        }
+        let res = router.call(req.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        res.headers()
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .map(String::from)
+            .expect("legacy logout Set-Cookie")
+    }
+
+    fn apply_set_cookies(
+        jar: &mut std::collections::BTreeMap<String, String>,
+        set_cookies: &[String],
+    ) {
+        for raw in set_cookies {
+            let mut parts = raw.split(';').map(str::trim);
+            let Some(pair) = parts.next() else {
+                continue;
+            };
+            let Some((name, value)) = pair.split_once('=') else {
+                continue;
+            };
+            let expired = parts.any(|attr| attr.eq_ignore_ascii_case("Max-Age=0"));
+            if expired || value.is_empty() {
+                jar.remove(name);
+            } else {
+                jar.insert(name.to_string(), value.to_string());
+            }
+        }
+    }
+
+    fn jar_header(jar: &std::collections::BTreeMap<String, String>) -> Option<String> {
+        if jar.is_empty() {
+            None
+        } else {
+            Some(
+                jar.iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        }
+    }
+
+    // 1. Idempotent with no cookies -> 200 {"ok":true}, no Location, and clears account, club,
+    //    and legacy fv_session cookies with exact attribute parity to POST /logout.
+    for forwarded_proto in ["https", "https, http"] {
+        let expected_legacy_clear =
+            legacy_logout_clear_cookie(&mut fx.router, Some(forwarded_proto)).await;
+        assert_eq!(
+            expected_legacy_clear,
+            "fv_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure"
+        );
+        let empty_logout = fx
+            .router
+            .call(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/account/logout")
+                    .header("sec-fetch-site", "same-origin")
+                    .header("x-forwarded-proto", forwarded_proto)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(empty_logout.status(), StatusCode::OK);
+        assert!(empty_logout.headers().get(header::LOCATION).is_none());
+        let set_cookies: Vec<String> = empty_logout
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok().map(String::from))
+            .collect();
+        assert!(
+            set_cookies
+                .iter()
+                .any(|c| c.starts_with("fv_account_session=;")
+                    && c.contains("Max-Age=0")
+                    && c.contains("Secure")),
+            "missing account clear cookie: {set_cookies:?}"
+        );
+        assert!(
+            set_cookies
+                .iter()
+                .any(|c| c.starts_with("fv_club_session=;")
+                    && c.contains("Max-Age=0")
+                    && c.contains("Secure")),
+            "missing club clear cookie: {set_cookies:?}"
+        );
+        assert!(
+            set_cookies.iter().any(|c| c == &expected_legacy_clear),
+            "missing legacy fv_session clear matching POST /logout ({expected_legacy_clear}): {set_cookies:?}"
+        );
+        let empty_body: serde_json::Value = serde_json::from_slice(
+            &to_bytes(empty_logout.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(empty_body, serde_json::json!({ "ok": true }));
+    }
+
+    // 2. Create two sessions for account A (sess1 + sess2), switch sess1 into club, plus session for account B and a legacy fv_session.
+    let acct_a_sess1 = login_account(&mut fx.router, "a@test").await;
+    let acct_a_sess2 = login_account(&mut fx.router, "a@test").await;
+    let acct_b_sess = login_account(&mut fx.router, "b@test").await;
+
+    let (st, me_a1) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/account/me",
+        Some(&acct_a_sess1),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let mem_a_id = me_a1["memberships"][0]["id"]
+        .as_str()
+        .expect("membership id")
+        .to_string();
+
+    let sw = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/switch-club")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, &acct_a_sess1)
+                .body(Body::from(
+                    serde_json::json!({ "membershipId": mem_a_id }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sw.status(), StatusCode::OK);
+    let club_a_sess1 =
+        extract_cookie_pair(sw.headers(), crate::club::auth::COOKIE).expect("club cookie");
+
+    // Legacy fv_session cookie (password is "x" in fixture).
+    let legacy_res = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json")
+                .body(Body::from(r#"{"password":"x"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(legacy_res.status(), StatusCode::OK);
+    let legacy_cookie =
+        extract_cookie_pair(legacy_res.headers(), "fv_session").expect("legacy fv_session");
+
+    let mut jar = std::collections::BTreeMap::new();
+    for pair in [&acct_a_sess1, &club_a_sess1, &legacy_cookie] {
+        let (k, v) = pair.split_once('=').expect("cookie pair");
+        jar.insert(k.to_string(), v.to_string());
+    }
+    let combined_a1 = jar_header(&jar).expect("combined cookie jar");
+
+    let (st, auth_before) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/auth/me",
+        Some(&combined_a1),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(auth_before["authenticated"], true);
+    assert_eq!(auth_before["legacyAuthenticated"], true);
+
+    // 3. CSRF rejection with a foreign Origin must return 403 and keep sessions alive.
+    let csrf_res = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/logout")
+                .header(header::HOST, "app.example")
+                .header(header::ORIGIN, "https://evil.example")
+                .header(header::COOKIE, &combined_a1)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(csrf_res.status(), StatusCode::FORBIDDEN);
+    assert!(csrf_res.headers().get(header::SET_COOKIE).is_none());
+    let (st, _) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/account/me",
+        Some(&acct_a_sess1),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, club_me_before) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/club/me",
+        Some(&club_a_sess1),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!club_me_before["pilot"].is_null());
+
+    // 4. Legitimate logout revokes sess1 (account + club) and clears account, club, and legacy
+    //    fv_session cookies (matching POST /logout), leaving sess2 and account B untouched.
+    let expected_legacy_clear_http = legacy_logout_clear_cookie(&mut fx.router, None).await;
+    assert_eq!(
+        expected_legacy_clear_http,
+        "fv_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+    );
+    let logout_res = fx
+        .router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/logout")
+                .header("sec-fetch-site", "same-origin")
+                .header(header::COOKIE, &combined_a1)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout_res.status(), StatusCode::OK);
+    assert!(logout_res.headers().get(header::LOCATION).is_none());
+    let logout_cookies: Vec<String> = logout_res
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok().map(String::from))
+        .collect();
+    assert!(logout_cookies
+        .iter()
+        .any(|c| c.starts_with("fv_account_session=;") && c.contains("Max-Age=0")));
+    assert!(logout_cookies
+        .iter()
+        .any(|c| c.starts_with("fv_club_session=;") && c.contains("Max-Age=0")));
+    assert!(
+        logout_cookies
+            .iter()
+            .any(|c| c == &expected_legacy_clear_http),
+        "missing legacy fv_session clear matching POST /logout ({expected_legacy_clear_http}): {logout_cookies:?}"
+    );
+    let logout_body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(logout_res.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(logout_body, serde_json::json!({ "ok": true }));
+
+    // A client honoring Set-Cookie drops fv_account_session, fv_club_session, and fv_session,
+    // so /api/auth/me no longer authenticates (neither overall nor legacy).
+    apply_set_cookies(&mut jar, &logout_cookies);
+    assert!(!jar.contains_key("fv_session"));
+    assert!(!jar.contains_key("fv_account_session"));
+    assert!(!jar.contains_key("fv_club_session"));
+    let jar_after = jar_header(&jar);
+    let (st, auth_after) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/auth/me",
+        jar_after.as_deref(),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(auth_after["legacyAuthenticated"], false);
+    assert_eq!(auth_after["authenticated"], false);
+    assert_eq!(auth_after["canManageLibrary"], false);
+
+    // sess1 account session is now 401 and club session is anonymous.
+    let (st, _) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/account/me",
+        Some(&acct_a_sess1),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, club_me_after) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/club/me",
+        Some(&club_a_sess1),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(club_me_after["pilot"].is_null());
+
+    // sess2 of the SAME account is still valid.
+    let (st, me_a2) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/account/me",
+        Some(&acct_a_sess2),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(me_a2["account"]["email"], "a@test");
+
+    // Another account's session is still valid.
+    let (st, me_b) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/account/me",
+        Some(&acct_b_sess),
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(me_b["account"]["email"], "b@test");
+}
+
+#[tokio::test]
+#[serial]
+async fn display_base_returns_club_name_scoped_to_display_cookie() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    let expected_name = fx
+        .club
+        .club_public_row(&club_id)
+        .await
+        .expect("default club row")
+        .name;
+    fx.club
+        .set_club_base_aerodrome(&club_id, "SCTB", -33.456, -70.548)
+        .await
+        .unwrap();
+
+    // Create a second club so we verify scoping returns only the activated club's name.
+    let now = now_ms();
+    let other_slug = format!("other-club-{}", &crate::club::auth::new_id()[..8]);
+    let (_, _) = fx
+        .club
+        .signup_club("Other Flying Club", &other_slug, "other@test", None, now)
+        .await
+        .unwrap();
+
+    // Unauthenticated /api/display/base must still reject with 401.
+    let (st_unauth, _) = call_json(&mut fx.router, "GET", "/api/display/base", None, "").await;
+    assert_eq!(st_unauth, StatusCode::UNAUTHORIZED);
+
+    let pilot_a = fx.pilot_a.clone();
+    let admin_cookie = make_admin(&mut fx, &pilot_a, &club_id, "a@test").await;
+
+    let (st_base, base_body) = call_json(
+        &mut fx.router,
+        "GET",
+        "/api/display/base",
+        Some(&admin_cookie),
+        "",
+    )
+    .await;
+    assert_eq!(st_base, StatusCode::OK);
+    assert_eq!(base_body["icao"], "SCTB");
+    assert_eq!(base_body["lat"], -33.456);
+    assert_eq!(base_body["lon"], -70.548);
+    assert_eq!(base_body["clubName"], expected_name);
+}
+
+#[tokio::test]
+#[serial]
+async fn club_globe_screen_routes_redirect_to_club_screen() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    let slug = fx.club.club_slug(&club_id).await.expect("default slug");
+
+    let cases = [
+        ("/club-globe-screen.html", "/club-screen.html"),
+        (
+            "/club-globe-screen.html?kiosk=1&lang=es",
+            "/club-screen.html?kiosk=1&lang=es",
+        ),
+        ("/club/globe-screen", "/club/screen"),
+        ("/club/globe-screen?kiosk=1", "/club/screen?kiosk=1"),
+        (
+            &format!("/c/{slug}/globe-screen"),
+            &format!("/c/{slug}/screen"),
+        ),
+        (
+            &format!("/c/{slug}/globe-screen?kiosk=1"),
+            &format!("/c/{slug}/screen?kiosk=1"),
+        ),
+    ];
+
+    for (from, expected_loc) in cases {
+        let res = fx
+            .router
+            .call(Request::builder().uri(from).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FOUND, "GET {from}");
+        assert_eq!(
+            res.headers()
+                .get(header::LOCATION)
+                .and_then(|v| v.to_str().ok()),
+            Some(expected_loc),
+            "Location for GET {from}"
+        );
+    }
+
+    let missing = fx
+        .router
+        .call(
+            Request::builder()
+                .uri("/c/no-such-club-slug-xyz/globe-screen")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+#[serial]
+async fn club_screen_dynamic_routes_serve_globe_csp() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    let slug = fx.club.club_slug(&club_id).await.expect("default slug");
+    let pilot_a = fx.pilot_a.clone();
+    let admin_cookie = make_admin(&mut fx, &pilot_a, &club_id, "a@test").await;
+    std::fs::create_dir_all(&fx.dist_dir).expect("dist dir");
+    std::fs::write(
+        fx.dist_dir.join("club-screen.html"),
+        "<!doctype html><html lang=\"es-CL\"><body>screen</body></html>",
+    )
+    .expect("write club-screen.html");
+
+    for uri in [
+        "/club-screen.html".to_string(),
+        "/club/screen".to_string(),
+        format!("/c/{slug}/screen"),
+    ] {
+        let unauth = fx
+            .router
+            .call(Request::builder().uri(&uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::FOUND, "unauth GET {uri}");
+        let loc = unauth
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            loc.starts_with("/login?next="),
+            "unauth GET {uri} must redirect to login, got {loc}"
+        );
+
+        let res = fx
+            .router
+            .call(
+                Request::builder()
+                    .uri(&uri)
+                    .header(header::COOKIE, &admin_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "admin GET {uri}");
+        assert_eq!(
+            res.headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some(crate::html_csp::HTML_GLOBE_CSP),
+            "GET {uri} must serve HTML_GLOBE_CSP"
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::REFERRER_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some(crate::html_csp::SENSITIVE_REFERRER_POLICY),
+            "GET {uri} must keep no-referrer"
+        );
+    }
+}
+
+#[tokio::test]
+#[serial]
+async fn club_admin_map_redirects_unauthenticated_and_serves_map_csp_for_admin() {
+    let mut fx = setup().await;
+    let club_id = fx.club.default_club_id().await.unwrap();
+    let pilot_a = fx.pilot_a.clone();
+    std::fs::create_dir_all(&fx.dist_dir).expect("dist dir");
+    std::fs::write(
+        fx.dist_dir.join("club-admin-map.html"),
+        "<!doctype html><html lang=\"es-CL\"><body>admin map</body></html>",
+    )
+    .expect("write club-admin-map.html");
+    std::fs::write(
+        fx.dist_dir.join("club-admin-pilots.html"),
+        "<!doctype html><html lang=\"es-CL\"><body>admin pilots</body></html>",
+    )
+    .expect("write club-admin-pilots.html");
+
+    let unauth = fx
+        .router
+        .call(
+            Request::builder()
+                .uri("/club-admin-map.html")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        unauth.status(),
+        StatusCode::FOUND,
+        "unauthenticated GET /club-admin-map.html must redirect to login"
+    );
+    let location = unauth
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        location.starts_with("/login?next="),
+        "expected /login?next= redirect, got {location:?}"
+    );
+    assert!(
+        location.contains("club-admin-map.html"),
+        "expected next param for /club-admin-map.html, got {location:?}"
+    );
+
+    let admin_cookie = make_admin(&mut fx, &pilot_a, &club_id, "a@test").await;
+
+    let admin_map = fx
+        .router
+        .call(
+            Request::builder()
+                .uri("/club-admin-map.html")
+                .header(header::COOKIE, admin_cookie.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        admin_map.status(),
+        StatusCode::OK,
+        "authenticated admin GET /club-admin-map.html must succeed"
+    );
+    assert!(
+        admin_map.headers().get(header::LOCATION).is_none(),
+        "authenticated admin GET /club-admin-map.html must not redirect"
+    );
+    assert_eq!(
+        admin_map
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|v| v.to_str().ok()),
+        Some(crate::html_csp::HTML_MAP_CSP),
+        "authenticated GET /club-admin-map.html must serve HTML_MAP_CSP"
+    );
+
+    let admin_pilots = fx
+        .router
+        .call(
+            Request::builder()
+                .uri("/club-admin-pilots.html")
+                .header(header::COOKIE, admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        admin_pilots.status(),
+        StatusCode::OK,
+        "authenticated admin GET /club-admin-pilots.html must succeed"
+    );
+    assert!(
+        admin_pilots.headers().get(header::LOCATION).is_none(),
+        "authenticated admin GET /club-admin-pilots.html must not redirect"
+    );
+    assert_eq!(
+        admin_pilots
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|v| v.to_str().ok()),
+        Some(crate::html_csp::HTML_STRICT_CSP),
+        "authenticated GET /club-admin-pilots.html must serve HTML_STRICT_CSP"
+    );
 }

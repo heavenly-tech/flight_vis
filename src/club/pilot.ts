@@ -1,4 +1,5 @@
 import { startClubPage } from "./i18nPage";
+import { notifyKioskLogout } from "./kioskSync";
 import { t } from "../i18n/index";
 
 const who = document.querySelector<HTMLParagraphElement>("#who")!;
@@ -49,6 +50,7 @@ async function boot(): Promise<void> {
         email: string;
         licenseNo: string;
       } | null;
+      email_verified?: boolean;
     }>("/api/club/me");
     if (!me.pilot) {
       who.textContent = t("pilot.notSignedIn");
@@ -123,6 +125,7 @@ newDeviceBtn.addEventListener("click", async () => {
 
 logoutBtn?.addEventListener("click", async () => {
   await api("/api/club/logout", { method: "POST" });
+  notifyKioskLogout();
   location.href = "/login?mode=pilot";
 });
 

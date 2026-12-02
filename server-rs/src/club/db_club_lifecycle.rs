@@ -5,12 +5,25 @@ use crate::club::{
     db::{ClubDb, DbError},
     slug::{normalize_slug, validate_slug},
 };
-use sqlx::Row;
+use serde::Serialize;
+use sqlx::{postgres::PgTransaction, Row};
+use std::collections::BTreeSet;
 
 pub const CLUB_SIGNUP_PURPOSE: &str = "club_verify";
 const MAGIC_TTL_MS: i64 = 15 * 60 * 1000;
 /// Unverified self-serve clubs older than this are purged so the slug can be reused.
 pub const PENDING_CLUB_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClubDeleteTombstone {
+    pub id: String,
+    pub club_id: String,
+    pub name: String,
+    pub slugs: Vec<String>,
+    pub actor_account_id: Option<String>,
+    pub deleted_at: i64,
+}
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -36,6 +49,13 @@ pub enum ClubSignupError {
     SlugTaken,
     InvalidIcao,
     InvalidEmail,
+    Db,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClubDeleteError {
+    NotFound,
+    SlugMismatch,
     Db,
 }
 
@@ -121,6 +141,38 @@ impl ClubDb {
             .collect()
     }
 
+    pub async fn list_club_delete_tombstones(&self) -> Result<Vec<ClubDeleteTombstone>, DbError> {
+        let rows = sqlx::query(
+            "SELECT t.id,
+                    t.club_id,
+                    t.club_name,
+                    t.actor_account_id,
+                    t.deleted_at,
+                    COALESCE(
+                        ARRAY_AGG(s.slug ORDER BY s.slug ASC) FILTER (WHERE s.slug IS NOT NULL),
+                        ARRAY[]::text[]
+                    ) AS slugs
+             FROM club_delete_tombstones t
+             LEFT JOIN club_delete_tombstone_slugs s ON s.tombstone_id = t.id
+             GROUP BY t.id, t.club_id, t.club_name, t.actor_account_id, t.deleted_at
+             ORDER BY t.deleted_at DESC, t.id DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            out.push(ClubDeleteTombstone {
+                id: r.try_get(0)?,
+                club_id: r.try_get(1)?,
+                name: r.try_get(2)?,
+                actor_account_id: r.try_get(3)?,
+                deleted_at: r.try_get(4)?,
+                slugs: r.try_get(5)?,
+            });
+        }
+        Ok(out)
+    }
+
     pub async fn set_club_suspended(&self, club_id: &str, now: i64) -> Result<bool, DbError> {
         let mut tx = self.pool.begin().await?;
         let r = sqlx::query(
@@ -160,14 +212,6 @@ impl ClubDb {
         .bind(club_id)
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
-            "UPDATE display_sessions SET revoked_at = $1
-             WHERE club_id = $2 AND revoked_at IS NULL",
-        )
-        .bind(now)
-        .bind(club_id)
-        .execute(&mut *tx)
-        .await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -180,6 +224,434 @@ impl ClubDb {
         .execute(&self.pool)
         .await?;
         Ok(r.rows_affected() > 0)
+    }
+
+    pub async fn pilot_account_id(&self, pilot_id: &str) -> Option<String> {
+        sqlx::query_scalar("SELECT account_id FROM pilots WHERE id = $1")
+            .bind(pilot_id)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+            .flatten()
+    }
+
+    /// Pick another active membership on an operational club after a club is deleted.
+    /// Prefers an `admin` membership when multiple operational clubs remain.
+    pub async fn next_operational_membership(
+        &self,
+        account_id: &str,
+    ) -> Option<crate::club::db_account::MembershipRow> {
+        let memberships = self.list_account_memberships(account_id).await;
+        let mut fallback = None;
+        for m in memberships {
+            if !crate::club::membership_status::MembershipStatus::parse(&m.status).allows_club_api()
+            {
+                continue;
+            }
+            if self.club_operational(&m.club_id).await.is_err() {
+                continue;
+            }
+            if m.role == "admin" {
+                return Some(m);
+            }
+            if fallback.is_none() {
+                fallback = Some(m);
+            }
+        }
+        fallback
+    }
+
+    /// Permanently hard-delete a club and all of its club-scoped rows in one Postgres transaction.
+    ///
+    /// Before deleting any club-scoped rows, inserts a platform-level tombstone
+    /// (`club_delete_tombstones` + `club_delete_tombstone_slugs`) recording the club id, name,
+    /// current + historical slugs, actor account id, and deletion timestamp. Those slugs remain
+    /// blocked from re-registration, rename, and confusable lookalikes for
+    /// [`crate::club::db_club_slug::CLUB_SLUG_DELETE_COOLDOWN_MS`] (90 days), unlike `purge_stale_pending_clubs` which
+    /// releases unverified pending slugs immediately without writing a tombstone.
+    ///
+    /// Soft vs hard delete:
+    /// - `clubs.suspended_at` is reserved for reversible platform-operator suspension.
+    /// - `clubs.status` only models `live` / `pending`; adding a `deleted` state would require
+    ///   changes across every operational/signup/session check.
+    /// - Hard-deleting in a single transaction with an atomic tombstone cleans up club PII while
+    ///   preserving a platform audit record and slug cooldown.
+    ///
+    /// Club-scoped tables deleted (in FK-safe child-first order):
+    /// `fixes`, `flight_devices`, `flight_shares`, `flights`, `checkins`,
+    /// `checkin_handoff_tokens` (no FK), `checkouts`, `device_pair_tokens`, `devices`,
+    /// `admin_map_prefs`, `access_requests`, `audit_log`,
+    /// `magic_login_tokens` (club/pilot-scoped), `guest_sessions`, `aircraft`, `aircraft_types`,
+    /// `pilot_sessions` (invalidates `fv_club_session`), `webauthn_credentials`,
+    /// `club_memberships` (`account_sessions.active_membership_id` falls back via `ON DELETE SET NULL`),
+    /// `pilots`, `club_slug_history`, `club_slug_registry`, and `clubs`.
+    ///
+    /// Preserved global/platform tables: `accounts`, `account_sessions`, `email_suppressions`,
+    /// `login_attempts`, `magic_send_log`, `club_delete_tombstones`,
+    /// `club_delete_tombstone_slugs`, and all other clubs' rows.
+    ///
+    /// Security: callers must enforce exact JSON `Content-Type`, `csrf::cookie_post_allowed`,
+    /// active-club-only scoping (never a club id from request input), and
+    /// `require_active_club_admin_role`. Re-validates the normalized club slug under `FOR UPDATE`.
+    pub async fn delete_club(
+        &self,
+        club_id: &str,
+        confirm_slug: &str,
+        actor_account_id: Option<&str>,
+        now: i64,
+    ) -> Result<(), ClubDeleteError> {
+        let mut tx = self.pool.begin().await.map_err(|_| ClubDeleteError::Db)?;
+        match Self::delete_club_in_tx(&mut tx, club_id, confirm_slug, actor_account_id, now).await {
+            Ok(()) => {
+                tx.commit().await.map_err(|_| ClubDeleteError::Db)?;
+                Ok(())
+            }
+            Err(e) => {
+                let _ = tx.rollback().await;
+                Err(e)
+            }
+        }
+    }
+
+    async fn delete_club_in_tx(
+        tx: &mut PgTransaction<'_>,
+        club_id: &str,
+        confirm_slug: &str,
+        actor_account_id: Option<&str>,
+        now: i64,
+    ) -> Result<(), ClubDeleteError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(club_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+
+        let club_row = sqlx::query("SELECT slug, name FROM clubs WHERE id = $1 FOR UPDATE")
+            .bind(club_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+        let Some(club_row) = club_row else {
+            return Err(ClubDeleteError::NotFound);
+        };
+        let current_slug: String = club_row.try_get(0).map_err(|_| ClubDeleteError::Db)?;
+        let club_name: String = club_row.try_get(1).map_err(|_| ClubDeleteError::Db)?;
+        let expected = normalize_slug(&current_slug);
+        let provided = normalize_slug(confirm_slug);
+        if expected.is_empty() || provided != expected {
+            return Err(ClubDeleteError::SlugMismatch);
+        }
+
+        // Collect current + historical slugs and record platform tombstone before any DELETE.
+        let historical_slugs: Vec<String> = sqlx::query_scalar(
+            "SELECT old_slug FROM club_slug_history WHERE club_id = $1 ORDER BY old_slug ASC",
+        )
+        .bind(club_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        let mut tombstone_slugs = BTreeSet::new();
+        tombstone_slugs.insert(expected);
+        for old in historical_slugs {
+            let norm = normalize_slug(&old);
+            if !norm.is_empty() {
+                tombstone_slugs.insert(norm);
+            }
+        }
+
+        let tombstone_id = new_id();
+        sqlx::query(
+            "INSERT INTO club_delete_tombstones (id, club_id, club_name, actor_account_id, deleted_at)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(&tombstone_id)
+        .bind(club_id)
+        .bind(&club_name)
+        .bind(actor_account_id)
+        .bind(now)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        for slug in &tombstone_slugs {
+            sqlx::query(
+                "INSERT INTO club_delete_tombstone_slugs (tombstone_id, slug)
+                 VALUES ($1, $2)",
+            )
+            .bind(&tombstone_id)
+            .bind(slug)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+        }
+
+        // Flight telemetry, device links, shares, and flights (including legacy rows where club_id IS NULL).
+        sqlx::query(
+            "DELETE FROM fixes
+             WHERE flight_id IN (
+                 SELECT id FROM flights
+                 WHERE club_id = $1
+                    OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+                    OR aircraft_id IN (SELECT id FROM aircraft WHERE club_id = $1)
+             )
+             OR device_id IN (
+                 SELECT id FROM devices WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+             )",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM flight_devices
+             WHERE flight_id IN (
+                 SELECT id FROM flights
+                 WHERE club_id = $1
+                    OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+                    OR aircraft_id IN (SELECT id FROM aircraft WHERE club_id = $1)
+             )
+             OR device_id IN (
+                 SELECT id FROM devices WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+             )",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM flight_shares
+             WHERE club_id = $1
+                OR flight_id IN (
+                    SELECT id FROM flights
+                    WHERE club_id = $1
+                       OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+                       OR aircraft_id IN (SELECT id FROM aircraft WHERE club_id = $1)
+                )
+                OR created_by IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM flights
+             WHERE club_id = $1
+                OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+                OR aircraft_id IN (SELECT id FROM aircraft WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        // Check-ins and check-in handoff tokens (checkin_handoff_tokens has no FK).
+        sqlx::query(
+            "DELETE FROM checkins
+             WHERE club_id = $1
+                OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+                OR device_id IN (
+                    SELECT id FROM devices WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+                )",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM checkin_handoff_tokens
+             WHERE club_id = $1
+                OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        // Type ratings / checkouts.
+        sqlx::query(
+            "DELETE FROM checkouts
+             WHERE club_id = $1
+                OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+                OR type_id IN (SELECT id FROM aircraft_types WHERE club_id = $1)
+                OR aircraft_id IN (SELECT id FROM aircraft WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        // Devices, pairing tokens, and admin map preferences.
+        sqlx::query(
+            "DELETE FROM device_pair_tokens
+             WHERE device_id IN (
+                 SELECT id FROM devices WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+             )",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM devices
+             WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM admin_map_prefs
+             WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        // Access requests and audit log (null out cross-club actor references without deleting other clubs' rows).
+        sqlx::query(
+            "UPDATE access_requests SET decided_by_pilot_id = NULL
+             WHERE club_id <> $1
+               AND decided_by_pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM access_requests
+             WHERE club_id = $1
+                OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)
+                OR type_id IN (SELECT id FROM aircraft_types WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "UPDATE audit_log SET actor_pilot_id = NULL
+             WHERE club_id <> $1
+               AND actor_pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM audit_log WHERE club_id = $1")
+            .bind(club_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+
+        // Club/pilot-scoped magic tokens and guest sessions.
+        sqlx::query(
+            "DELETE FROM magic_login_tokens
+             WHERE club_id = $1
+                OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM guest_sessions
+             WHERE club_id = $1
+                OR guest_pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        // Fleet.
+        sqlx::query("DELETE FROM aircraft WHERE club_id = $1")
+            .bind(club_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM aircraft_types WHERE club_id = $1")
+            .bind(club_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+
+        // Pilot sessions (invalidates fv_club_session server-side), passkeys, memberships, and pilots.
+        sqlx::query(
+            "DELETE FROM pilot_sessions
+             WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM webauthn_credentials
+             WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "UPDATE account_sessions SET compat_pilot_session = NULL
+             WHERE active_membership_id IN (SELECT id FROM club_memberships WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query(
+            "DELETE FROM club_memberships
+             WHERE club_id = $1
+                OR pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
+        )
+        .bind(club_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM pilots WHERE club_id = $1")
+            .bind(club_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+
+        // Slug history/registry and finally the club row itself.
+        sqlx::query("DELETE FROM club_slug_history WHERE club_id = $1")
+            .bind(club_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM club_slug_registry WHERE club_id = $1")
+            .bind(club_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+
+        sqlx::query("DELETE FROM clubs WHERE id = $1")
+            .bind(club_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ClubDeleteError::Db)?;
+
+        Ok(())
     }
 
     pub async fn purge_stale_pending_clubs(&self, now: i64) -> Result<u64, DbError> {
@@ -230,7 +702,7 @@ impl ClubDb {
             return Err(ClubSignupError::InvalidSlug);
         }
         if self
-            .club_slug_globally_taken(&slug, None)
+            .club_slug_globally_taken_at(&slug, None, now)
             .await
             .map_err(|_| ClubSignupError::Db)?
         {
@@ -248,7 +720,27 @@ impl ClubDb {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|s| s.to_ascii_uppercase());
+        let pre_account_id = self.account_id_for_email(&email).await;
         let mut tx = self.pool.begin().await.map_err(|_| ClubSignupError::Db)?;
+        if let Some(ref aid) = pre_account_id {
+            if !crate::club::db_account::lock_account_for_membership_change(&mut tx, aid)
+                .await
+                .map_err(|_| ClubSignupError::Db)?
+            {
+                let _ = tx.rollback().await;
+                return Err(ClubSignupError::Db);
+            }
+        }
+        if Self::slug_taken_in_tx(&mut tx, &slug, None, now)
+            .await
+            .map_err(|_| ClubSignupError::Db)?
+            || Self::confusable_taken_in_tx(&mut tx, &slug, None, now)
+                .await
+                .map_err(|_| ClubSignupError::Db)?
+        {
+            let _ = tx.rollback().await;
+            return Err(ClubSignupError::SlugTaken);
+        }
         let ins = sqlx::query(
             "INSERT INTO clubs (id, name, slug, created_at, status, contact_email, aerodrome_icao,
              checkin_window_hours, latitude, longitude)
@@ -273,9 +765,27 @@ impl ClubDb {
             return Err(ClubSignupError::Db);
         }
         let admin_name = format!("Admin · {name}");
-        let account_id = if let Some(a) = self.account_by_email(&email).await {
-            a.id
+        let existing_acct: Option<String> =
+            sqlx::query_scalar("SELECT id FROM accounts WHERE lower(email) = lower($1)")
+                .bind(&email)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|_| ClubSignupError::Db)?;
+        let account_id = if let Some(aid) = existing_acct {
+            if pre_account_id.as_deref() != Some(aid.as_str())
+                && !crate::club::db_account::lock_account_for_membership_change(&mut tx, &aid)
+                    .await
+                    .map_err(|_| ClubSignupError::Db)?
+            {
+                let _ = tx.rollback().await;
+                return Err(ClubSignupError::Db);
+            }
+            aid
         } else {
+            if pre_account_id.is_some() {
+                let _ = tx.rollback().await;
+                return Err(ClubSignupError::Db);
+            }
             let aid = new_id();
             sqlx::query(
                 "INSERT INTO accounts (id, email, created_at)
@@ -287,6 +797,13 @@ impl ClubDb {
             .execute(&mut *tx)
             .await
             .map_err(|_| ClubSignupError::Db)?;
+            if !crate::club::db_account::lock_account_for_membership_change(&mut tx, &aid)
+                .await
+                .map_err(|_| ClubSignupError::Db)?
+            {
+                let _ = tx.rollback().await;
+                return Err(ClubSignupError::Db);
+            }
             aid
         };
         sqlx::query(
@@ -381,21 +898,46 @@ impl ClubDb {
         if now > expires_at {
             return Err(MagicConsumeError::Expired);
         }
+        let pre_admin_accounts: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT account_id FROM pilots
+             WHERE club_id = $1 AND role = 'admin' AND account_id IS NOT NULL
+             ORDER BY account_id ASC",
+        )
+        .bind(&club_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| MagicConsumeError::Invalid)?;
+
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| MagicConsumeError::Invalid)?;
+        for aid in &pre_admin_accounts {
+            if !crate::club::db_account::lock_account_for_membership_change(&mut tx, aid)
+                .await
+                .map_err(|_| MagicConsumeError::Invalid)?
+            {
+                let _ = tx.rollback().await;
+                return Err(MagicConsumeError::Invalid);
+            }
+        }
         let updated = sqlx::query(
             "UPDATE magic_login_tokens SET used_at = $1 WHERE id = $2 AND used_at IS NULL",
         )
         .bind(now)
         .bind(&id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|_| MagicConsumeError::Invalid)?;
         if updated.rows_affected() == 0 {
+            let _ = tx.rollback().await;
             return Err(MagicConsumeError::Used);
         }
         sqlx::query("UPDATE clubs SET status = 'live', email_verified_at = $1 WHERE id = $2")
             .bind(now)
             .bind(&club_id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(|_| MagicConsumeError::Invalid)?;
         sqlx::query(
@@ -404,7 +946,7 @@ impl ClubDb {
         )
         .bind(now)
         .bind(&club_id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|_| MagicConsumeError::Invalid)?;
         sqlx::query(
@@ -412,7 +954,7 @@ impl ClubDb {
              WHERE club_id = $1 AND role = 'admin'",
         )
         .bind(&club_id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|_| MagicConsumeError::Invalid)?;
         sqlx::query(
@@ -422,9 +964,10 @@ impl ClubDb {
         )
         .bind(now)
         .bind(&club_id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|_| MagicConsumeError::Invalid)?;
+        tx.commit().await.map_err(|_| MagicConsumeError::Invalid)?;
         Ok(club_id)
     }
 }

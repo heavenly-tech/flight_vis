@@ -6,6 +6,9 @@ use crate::club::{
 };
 use crate::live::LiveFix;
 
+/// Default minimum altitude floor (ft AGL) applied to public tracks on public surfaces.
+pub const DEFAULT_PUBLIC_ALTITUDE_MIN_FT: f64 = 300.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AltitudeMode {
     Agl,
@@ -48,7 +51,7 @@ pub fn evaluate_public_altitude(
     min_ft: f64,
     dem: &DemIndex,
 ) -> AltitudeEval {
-    let Some(alt_m) = fix.alt else {
+    let Some(alt_m) = fix.alt.filter(|a| a.is_finite()) else {
         return AltitudeEval::Fail;
     };
     let und = egm96_undulation_m(fix.lat, fix.lon);
@@ -144,7 +147,11 @@ mod tests {
             pilot_id: "p1".into(),
             pilot_name: "Guest".into(),
             visibility: "public".into(),
-            club_id: "c1".into(),
+            club_id: Some("c1".into()),
+            is_club_aircraft: true,
+            clubless_public_eligible: false,
+            last_fix_at: Some(0),
+            trail_minutes: 5,
             fix: LiveFix {
                 t: 0,
                 lat,
@@ -183,8 +190,9 @@ mod tests {
         let pos = vec![
             TailLivePosition {
                 tail: "FAR".into(),
+                tail_source: crate::club::map::TAIL_SOURCE_CLUB,
                 flight_id: "1".into(),
-                pilot_id: "p".into(),
+                pilot_id: Some("p".into()),
                 pilot_name: None,
                 fix: LiveFix {
                     t: 0,
@@ -197,11 +205,18 @@ mod tests {
                     accuracy: None,
                 },
                 visibility: "public".into(),
+                trail_minutes: 5,
+                non_club: false,
+                other_club: false,
+                club_name: None,
+                club_slug: None,
+                distress_alert_id: None,
             },
             TailLivePosition {
                 tail: "NEAR".into(),
+                tail_source: crate::club::map::TAIL_SOURCE_CLUB,
                 flight_id: "2".into(),
-                pilot_id: "p".into(),
+                pilot_id: Some("p".into()),
                 pilot_name: None,
                 fix: LiveFix {
                     t: 0,
@@ -214,6 +229,12 @@ mod tests {
                     accuracy: None,
                 },
                 visibility: "public".into(),
+                trail_minutes: 5,
+                non_club: false,
+                other_club: false,
+                club_name: None,
+                club_slug: None,
+                distress_alert_id: None,
             },
         ];
         let capped = apply_public_cap(pos, 1, center);

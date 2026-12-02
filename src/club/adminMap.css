@@ -1,0 +1,302 @@
+/* Admin live map stage, tile markers, tail filter, and settings drawer. */
+
+.admin-map-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.admin-map-header .section-heading {
+  margin: 0;
+}
+
+.admin-base-badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(103, 232, 249, 0.15);
+  color: #67e8f9;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+}
+
+.admin-map-stage {
+  position: relative;
+  width: 100%;
+  height: min(44vh, 22rem);
+  min-height: 15rem;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.12));
+  background:
+    radial-gradient(circle at center, rgba(103, 232, 249, 0.06) 0%, transparent 65%),
+    linear-gradient(180deg, #0b111b 0%, #121c2a 100%);
+  margin-bottom: 0.9rem;
+}
+
+.admin-map-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.tile-map-layer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+.tile-map-img {
+  position: absolute;
+  pointer-events: none;
+}
+
+.tile-map-aircraft {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  background: #ff5500;
+  color: #fff;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  z-index: 3;
+}
+
+.tile-map-base {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 28px;
+  height: 28px;
+  padding: 0 0.35rem;
+  background: #22c55e;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #052e16;
+  z-index: 2;
+}
+
+.tile-map-attribution {
+  position: absolute;
+  bottom: 0.5rem;
+  right: 0.5rem;
+  font-size: 0.75rem;
+  opacity: 0.75;
+  background: rgba(0, 0, 0, 0.55);
+  color: #e8ecf1;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.live-empty {
+  margin: 0.25rem 0 0;
+  font-size: 0.92rem;
+}
+
+.admin-shell ul.live-list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.admin-shell ul.live-list:empty {
+  display: none;
+}
+
+.admin-shell ul.live-list li {
+  margin: 0;
+  padding: 0.38rem 0.75rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.14));
+  font-size: 0.9rem;
+}
+
+.admin-shell ul.live-list li.is-non-club {
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, 0.48);
+  background: rgba(51, 65, 85, 0.35);
+  color: #cbd5e1;
+}
+
+.admin-settings-details {
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.12));
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  margin: 1rem 0;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.admin-settings-summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--text, #f4f7fb);
+  list-style: revert;
+}
+
+.admin-settings-details[open] .admin-settings-summary {
+  margin-bottom: 0.75rem;
+}
+
+.admin-settings-details > section:last-child {
+  margin-bottom: 0;
+}
+
+.trail-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.55rem 0 0.35rem;
+}
+
+.admin-shell button.trail-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.38rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.18));
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text, #f4f7fb);
+  font: 600 0.88rem Outfit, system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.admin-shell button.trail-chip:hover:not(:disabled):not([aria-pressed="true"]) {
+  border-color: rgba(103, 232, 249, 0.6);
+  background: rgba(103, 232, 249, 0.12);
+}
+
+.admin-shell button.trail-chip[aria-pressed="true"],
+.admin-shell button.trail-chip.active {
+  background: #ecebff;
+  color: #15132a;
+  border-color: transparent;
+}
+
+.admin-shell button.trail-chip[aria-pressed="true"]:hover:not(:disabled) {
+  background: #ffffff;
+  color: #15132a;
+  border-color: transparent;
+}
+
+.admin-shell button.trail-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.nearby-public-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin: 0.55rem 0 0.35rem;
+}
+
+.nearby-public-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--text, #f4f7fb);
+}
+
+.nearby-public-toggle-label input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: #67e8f9;
+  cursor: pointer;
+}
+
+.nearby-public-radius-field {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.nearby-public-radius-field select {
+  min-width: 6.25rem;
+}
+
+.nearby-public-radius-field select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-shell section.danger-zone {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.danger-zone-heading {
+  color: #fca5a5;
+}
+
+.danger-zone-warning {
+  margin: 0 0 0.75rem;
+  font-size: 0.92rem;
+  color: #fecaca;
+  line-height: 1.45;
+}
+
+.danger-zone-slug-code {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.88rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 6px;
+  background: rgba(248, 113, 113, 0.18);
+  color: #fecaca;
+}
+
+.admin-shell button.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.65rem 1.05rem;
+  border: 1px solid rgba(248, 113, 113, 0.75);
+  border-radius: 10px;
+  background: #dc2626;
+  color: #ffffff;
+  font: 650 0.95rem Outfit, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.admin-shell button.btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #f87171;
+}
+
+.admin-shell button.btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: rgba(220, 38, 38, 0.35);
+  color: rgba(255, 255, 255, 0.7);
+  border-color: rgba(248, 113, 113, 0.35);
+}
