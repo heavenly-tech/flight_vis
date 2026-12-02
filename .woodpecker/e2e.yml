@@ -1,4 +1,4 @@
-# Woodpecker workflow: Playwright e2e (linux/arm64).
+# Woodpecker workflow: Playwright e2e (omarchibald, linux/amd64).
 # Skips draft PRs unless the `ready` label is present (matches former GHA `if`).
 when:
   - event: push
@@ -9,7 +9,7 @@ when:
     evaluate: 'CI_COMMIT_PULL_REQUEST_DRAFT == "false" || CI_COMMIT_PULL_REQUEST_LABELS contains "ready"'
 
 labels:
-  platform: linux/arm64
+  platform: linux/amd64
 
 services:
   - name: postgres

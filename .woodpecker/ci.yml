@@ -1,11 +1,11 @@
-# Woodpecker workflow: check (linux/arm64 Mac mini agent).
+# Woodpecker workflow: check (omarchibald agent, linux/amd64). Label style matches heavenly-tech/ledger .woodpecker/ci.yml.
 when:
   - event: pull_request
   - event: push
     branch: main
 
 labels:
-  platform: linux/arm64
+  platform: linux/amd64
 
 services:
   - name: postgres
@@ -40,34 +40,17 @@ steps:
         CREATE DATABASE flight_vis_owner_test OWNER flightvis;
         SQL
 
-  - name: owner-migration-cargo-test
+  - name: rust-check
     image: fv-ci:rust-1.89-bookworm
     pull: false
     environment:
-      DATABASE_URL: postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
     commands:
-      - cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
-
-  - name: cargo-fmt
-    image: fv-ci:rust-1.89-bookworm
-    pull: false
-    commands:
+      - |
+        DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
+          cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
       - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
-
-  - name: cargo-test
-    image: fv-ci:rust-1.89-bookworm
-    pull: false
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
-    commands:
       - cargo test --manifest-path server-rs/Cargo.toml
-
-  - name: cargo-clippy
-    image: fv-ci:rust-1.89-bookworm
-    pull: false
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
-    commands:
       - cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
 
   - name: frontend
@@ -76,12 +59,11 @@ steps:
     commands:
       - npm ci
       - npm run build
-
-  - name: dist-inline-scripts
-    image: node:22-alpine
-    pull: false
-    commands:
       - node scripts/check-dist-inline.mjs
+      - npm run lint
+      - node scripts/voseo-check.mjs
+      - node scripts/check-globe-csp.mjs
+      - node scripts/check-csp-html-dist.mjs
 
   - name: dist-bundle-checks
     image: alpine:3.20
@@ -101,30 +83,6 @@ steps:
             exit 1
           fi
         done
-
-  - name: frontend-lint
-    image: node:22-alpine
-    pull: false
-    commands:
-      - npm run lint
-
-  - name: voseo-check
-    image: node:22-alpine
-    pull: false
-    commands:
-      - node scripts/voseo-check.mjs
-
-  - name: globe-csp
-    image: node:22-alpine
-    pull: false
-    commands:
-      - node scripts/check-globe-csp.mjs
-
-  - name: csp-html-dist
-    image: node:22-alpine
-    pull: false
-    commands:
-      - node scripts/check-csp-html-dist.mjs
 
   - name: cleanup
     image: alpine:3.20

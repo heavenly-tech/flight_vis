@@ -1,16 +1,12 @@
-# Woodpecker workflow: release-style docker build + check-i18n (push to main only).
-# Matrix dispatches amd64 and arm64 workflows to agents via `labels.platform`.
+# Woodpecker workflow: docker build + check-i18n on omarchibald (linux/amd64).
+# Former GHA `docker-arm64` job is omitted (no linux/arm64 agent).
 when:
+  - event: pull_request
   - event: push
     branch: main
 
-matrix:
-  ARCH:
-    - amd64
-    - arm64
-
 labels:
-  platform: linux/${ARCH}
+  platform: linux/amd64
 
 steps:
   - name: docker-build
@@ -19,14 +15,8 @@ steps:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
-      - export TAG="flight_vis:ci-${ARCH}"
-      - |
-        if [ "${ARCH}" = "arm64" ]; then
-          docker buildx build --platform linux/arm64 -t "${TAG}" --load .
-        else
-          docker build -t "${TAG}" .
-        fi
-      - docker run --rm "${TAG}" /app/flight_vis check-i18n
+      - docker build -t flight_vis:ci-amd64 .
+      - docker run --rm flight_vis:ci-amd64 /app/flight_vis check-i18n
 
   - name: cleanup
     image: alpine:3.20
