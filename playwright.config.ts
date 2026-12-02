@@ -40,6 +40,7 @@ export default defineConfig({
         /embed-3d\.spec\.ts/,
         /admin-checkin-qr\.spec\.ts/,
         /kiosk-cesium-artifacts\.spec\.ts/,
+        /kiosk-real-tiles-artifacts\.spec\.ts/,
       ],
       use: {
         baseURL: "http://127.0.0.1:5173",

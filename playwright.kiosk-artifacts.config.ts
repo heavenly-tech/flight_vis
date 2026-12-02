@@ -39,6 +39,21 @@ export default defineConfig({
         },
       },
     },
+    {
+      name: "kiosk-real-tiles",
+      testMatch: /kiosk-real-tiles-artifacts\.spec\.ts/,
+      use: {
+        baseURL: `http://127.0.0.1:${apiPort}`,
+        launchOptions: {
+          args: [
+            "--use-gl=angle",
+            "--use-angle=swiftshader",
+            "--enable-unsafe-swiftshader",
+            "--ignore-gpu-blocklist",
+          ],
+        },
+      },
+    },
   ],
   webServer: [
     {

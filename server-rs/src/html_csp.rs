@@ -175,6 +175,23 @@ mod tests {
         assert!(HTML_GLOBE_CSP.contains("https://elevation3d.arcgis.com"));
     }
 
+    /// Cesium UrlTemplateImageryProvider fetches Esri tiles via XHR/fetch (connect-src), not only <img>.
+    #[test]
+    fn globe_policy_connect_and_img_allow_esri_imagery() {
+        assert!(
+            HTML_GLOBE_CSP.contains("connect-src 'self' https://services.arcgisonline.com"),
+            "Cesium imagery needs connect-src to services.arcgisonline.com"
+        );
+        assert!(
+            HTML_GLOBE_CSP.contains("img-src 'self' https://services.arcgisonline.com"),
+            "2D kiosk <img data-tile> needs img-src"
+        );
+        assert!(
+            HTML_GLOBE_CSP.contains("worker-src 'self' blob:"),
+            "Cesium workers need blob:"
+        );
+    }
+
     #[test]
     fn strict_policy_has_no_wasm_or_third_party_hosts() {
         assert!(!HTML_STRICT_CSP.contains("wasm-unsafe-eval"));

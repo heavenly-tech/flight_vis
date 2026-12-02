@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
-import { stubArcgisTiles } from "./globe-csp-helpers";
+import { installCspObservers, stubArcgisTiles } from "./globe-csp-helpers";
+
+export { installCspObservers };
 
 export const KIOSK_ARTIFACT_DIR =
   process.env.FV_KIOSK_ARTIFACT_DIR ||
