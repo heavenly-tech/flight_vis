@@ -57,6 +57,7 @@ steps:
     image: rust:1.98.0-bookworm
     pull: false
     environment:
+      DEBIAN_FRONTEND: noninteractive
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
     commands:
       - apt-get update
