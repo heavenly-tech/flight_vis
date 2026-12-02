@@ -55,15 +55,24 @@ steps:
       DEBIAN_FRONTEND: noninteractive
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
+      PATH: /usr/local/bin:/root/.cargo/bin:/usr/bin:/bin
     commands:
       - export PLAYWRIGHT_BROWSERS_PATH="$CI_WORKSPACE/.cache/ms-playwright"
       - apt-get update
-      - apt-get install -y --no-install-recommends curl ca-certificates ffmpeg libssl-dev pkg-config gnupg
-      - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-      - apt-get install -y --no-install-recommends nodejs
-      - node --version
+      - apt-get install -y --no-install-recommends curl ca-certificates ffmpeg libssl-dev pkg-config xz-utils
+      - |
+        set -eu
+        NODE_VER=22.12.0
+        ARCH=linux-x64
+        curl -fsSL "https://nodejs.org/dist/v$${NODE_VER}/node-v$${NODE_VER}-$${ARCH}.tar.xz" \
+          | tar -xJ -C /usr/local --strip-components=1
+        node --version
+        case "$$(node --version)" in v22.*) ;; *)
+          echo "expected Node.js v22.x, got $$(node --version)"
+          exit 1
+          ;;
+        esac
       - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.98.0
-      - export PATH="$$HOME/.cargo/bin:$$PATH"
       - rustc --version
       - node scripts/e2e-seed.mjs
       - npm ci
