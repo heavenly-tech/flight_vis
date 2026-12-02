@@ -35,6 +35,8 @@ const PRESESSION_COOKIE: &str = "__Host-fv_pwreset";
 const CSRF_SALT: &[u8] = b"flight-vis-password-reset-csrf-v1";
 const PRESESSION_CAP: usize = 1024;
 
+/// `/recuperar` is one path segment. An unknown segment is served as the globe
+/// SPA, so this route and `/auth/web/password-reset` stay on the strict CSP table.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(REQUEST_PATH, get(get_request_page))
