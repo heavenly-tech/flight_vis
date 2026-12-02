@@ -54,7 +54,7 @@ test("signed-in admin sees kiosk immediately, polls aircraft with no reload, and
   await expect(page.locator("#btn-local-qr")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("#status-bar")).toContainText(/rota cada \d+ segundos/i);
 
-  const headingBox = await page.locator(".kiosk-header h2").boundingBox();
+  const headingBox = await page.locator(".kiosk-heading-row h2").boundingBox();
   const statusBox = await page.locator("#status-bar").boundingBox();
   expect(headingBox).not.toBeNull();
   expect(statusBox).not.toBeNull();

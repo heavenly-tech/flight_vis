@@ -4283,11 +4283,7 @@ async fn admin_patch_kiosk_layout(
         return (status, Json(json!({ "error": "csrf" }))).into_response();
     }
     if let Err(status) = super::csrf::exact_json_content_type(&headers) {
-        return (
-            status,
-            Json(json!({ "error": "unsupported media type" })),
-        )
-            .into_response();
+        return (status, Json(json!({ "error": "unsupported media type" }))).into_response();
     }
     let v = viewer(&state, &headers).await;
     let Some(db) = club_db(&state) else {

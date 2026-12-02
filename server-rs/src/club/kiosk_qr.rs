@@ -17,10 +17,9 @@ pub fn clamp_kiosk_draw_distance_km(km: Option<i32>) -> i32 {
         return KIOSK_DRAW_DISTANCE_KM_DEFAULT;
     }
     let clamped = raw.clamp(KIOSK_DRAW_DISTANCE_KM_MIN, KIOSK_DRAW_DISTANCE_KM_MAX);
-    (((clamped + KIOSK_DRAW_DISTANCE_KM_STEP / 2) / KIOSK_DRAW_DISTANCE_KM_STEP) * KIOSK_DRAW_DISTANCE_KM_STEP).clamp(
-        KIOSK_DRAW_DISTANCE_KM_MIN,
-        KIOSK_DRAW_DISTANCE_KM_MAX,
-    )
+    (((clamped + KIOSK_DRAW_DISTANCE_KM_STEP / 2) / KIOSK_DRAW_DISTANCE_KM_STEP)
+        * KIOSK_DRAW_DISTANCE_KM_STEP)
+        .clamp(KIOSK_DRAW_DISTANCE_KM_MIN, KIOSK_DRAW_DISTANCE_KM_MAX)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

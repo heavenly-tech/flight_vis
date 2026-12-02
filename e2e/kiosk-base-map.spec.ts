@@ -53,7 +53,7 @@ test("legacy club-globe-screen URLs redirect to club-screen", async ({ page }) =
 
   await page.goto("/club-globe-screen.html");
   await expect(page).toHaveURL(/\/club-screen\.html$/);
-  await expect(page.locator(".kiosk-header h2")).toHaveText("Aeronaves en vivo");
+  await expect(page.locator(".kiosk-heading-row h2")).toHaveText("Aeronaves en vivo");
   await expect(page.locator("#activate")).toHaveCount(0);
   await expect(page.locator("#activate-token")).toHaveCount(0);
 });
