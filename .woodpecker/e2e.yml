@@ -55,8 +55,8 @@ steps:
       DEBIAN_FRONTEND: noninteractive
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
-      PLAYWRIGHT_BROWSERS_PATH: ${CI_WORKSPACE}/.cache/ms-playwright
     commands:
+      - export PLAYWRIGHT_BROWSERS_PATH="$CI_WORKSPACE/.cache/ms-playwright"
       - apt-get update
       - apt-get install -y --no-install-recommends curl ca-certificates ffmpeg libssl-dev pkg-config
       - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.98.0
