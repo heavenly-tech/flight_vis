@@ -156,6 +156,19 @@ fn has_unsafe_path_chars(s: &str) -> bool {
     s.bytes().any(|b| b < 0x20 || b == 0x7f) || s.contains('\\')
 }
 
+const LEGACY_KIOSK_LAYOUT_ADMIN: &str = "/club-admin-kiosk-layout.html";
+
+pub fn login_destination_after_account_auth(input: &str) -> String {
+    let safe = safe_next(input);
+    if safe == LEGACY_KIOSK_LAYOUT_ADMIN {
+        return "/club-screen.html?layoutEdit=1".to_string();
+    }
+    if let Some(query) = safe.strip_prefix(&format!("{LEGACY_KIOSK_LAYOUT_ADMIN}?")) {
+        return format!("/club-screen.html?layoutEdit=1&{query}");
+    }
+    safe
+}
+
 pub fn safe_next(input: &str) -> String {
     let raw = input.trim();
     let value = percent_decode_path(raw);
@@ -320,5 +333,13 @@ mod tests {
         assert_eq!(safe_next("/%5Cevil"), "/");
         assert_eq!(safe_next("/\t/evil"), "/");
         assert_eq!(safe_next("/\n/evil"), "/");
+        assert_eq!(
+            login_destination_after_account_auth("/club-admin-kiosk-layout.html"),
+            "/club-screen.html?layoutEdit=1"
+        );
+        assert_eq!(
+            login_destination_after_account_auth("/club-admin-types.html"),
+            "/club-admin-types.html"
+        );
     }
 }

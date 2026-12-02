@@ -1,0 +1,198 @@
+import {
+  applyLayoutToEl,
+  clampKioskQrLayout,
+  type KioskQrLayout,
+} from "./kioskQrLayout";
+import { notifyKioskRefetch } from "./kioskSync";
+import { t } from "../i18n/index";
+
+const RESIZE_HANDLE_CLASS = "kiosk-qr-resize-handle";
+
+export type KioskQrLayoutEditorOptions = {
+  qrWrap: HTMLElement;
+  qrImg: HTMLElement;
+  viewport: HTMLElement;
+  getLayout: () => KioskQrLayout;
+  setLayout: (layout: KioskQrLayout) => void;
+  paintQr: () => void;
+  getAspect: () => number;
+  canEdit: () => boolean;
+  isUnattendedKiosk: () => boolean;
+};
+
+export type KioskQrLayoutEditor = {
+  setEditMode: (on: boolean) => void;
+  isEditMode: () => boolean;
+  syncChrome: () => void;
+  destroy: () => void;
+};
+
+async function persistLayout(layout: KioskQrLayout, aspect: number): Promise<KioskQrLayout> {
+  const res = await fetch("/api/admin/kiosk-layout", {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ x: layout.x, y: layout.y, size: layout.size, aspect }),
+  });
+  if (!res.ok) throw new Error(`save failed: ${res.status}`);
+  return (await res.json()) as KioskQrLayout;
+}
+
+function pointerLayoutFromRect(
+  left: number,
+  top: number,
+  side: number,
+  viewport: HTMLElement,
+  aspect: number,
+  layout: KioskQrLayout,
+): KioskQrLayout {
+  const rect = viewport.getBoundingClientRect();
+  const short = Math.min(rect.width, rect.height);
+  const size = side / short;
+  const x = (left - rect.left) / rect.width;
+  const y = (top - rect.top) / rect.height;
+  return {
+    ...clampKioskQrLayout(x, y, size, aspect),
+    checkinQrVisible: layout.checkinQrVisible,
+    rev: layout.rev,
+  };
+}
+
+export function createKioskQrLayoutEditor(opts: KioskQrLayoutEditorOptions): KioskQrLayoutEditor {
+  const { qrWrap, qrImg, viewport } = opts;
+  let editMode = false;
+  let saveTimer: number | undefined;
+  let mode: "move" | "resize" | null = null;
+  let startX = 0;
+  let startY = 0;
+  let startLayout: KioskQrLayout = opts.getLayout();
+  let startSide = 0;
+
+  let resizeHandle = qrWrap.querySelector<HTMLElement>(`.${RESIZE_HANDLE_CLASS}`);
+  if (!resizeHandle) {
+    resizeHandle = document.createElement("span");
+    resizeHandle.className = RESIZE_HANDLE_CLASS;
+    resizeHandle.setAttribute("aria-hidden", "true");
+    resizeHandle.hidden = true;
+    qrWrap.appendChild(resizeHandle);
+  }
+
+  const scheduleSave = () => {
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const layout = opts.getLayout();
+          const updated = await persistLayout(layout, opts.getAspect());
+          opts.setLayout(updated);
+          opts.paintQr();
+          notifyKioskRefetch();
+        } catch (e) {
+          console.error("[kioskQrLayoutEditor] save failed:", e);
+        }
+      })();
+    }, 400);
+  };
+
+  const onPointerDown = (ev: PointerEvent) => {
+    if (!editMode || !opts.canEdit()) return;
+    ev.stopPropagation();
+    if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+    if (ev.target === resizeHandle) {
+      mode = "resize";
+      startSide = qrWrap.offsetWidth;
+    } else {
+      mode = "move";
+    }
+    startLayout = { ...opts.getLayout() };
+    startX = ev.clientX;
+    startY = ev.clientY;
+    const captureTarget = ev.target === resizeHandle ? resizeHandle! : qrWrap;
+    captureTarget.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  };
+
+  const onPointerMove = (ev: PointerEvent) => {
+    if (!mode || !editMode) return;
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    const rect = viewport.getBoundingClientRect();
+    const short = Math.min(rect.width, rect.height);
+    const aspect = opts.getAspect();
+    let next: KioskQrLayout;
+    if (mode === "move") {
+      const left = rect.left + startLayout.x * rect.width + dx;
+      const top = rect.top + startLayout.y * rect.height + dy;
+      const side = startLayout.size * short;
+      next = pointerLayoutFromRect(left, top, side, viewport, aspect, startLayout);
+    } else {
+      const side = Math.max(short * 0.18, startSide + Math.max(dx, dy));
+      const left = rect.left + startLayout.x * rect.width;
+      const top = rect.top + startLayout.y * rect.height;
+      next = pointerLayoutFromRect(left, top, side, viewport, aspect, startLayout);
+    }
+    opts.setLayout(next);
+    applyLayoutToEl(qrWrap, next, viewport);
+  };
+
+  const onPointerUp = () => {
+    if (!mode) return;
+    mode = null;
+    scheduleSave();
+  };
+
+  qrWrap.addEventListener("pointerdown", onPointerDown);
+  resizeHandle.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+
+  const syncChrome = () => {
+    const editing = editMode && opts.canEdit() && !opts.isUnattendedKiosk();
+    qrWrap.classList.toggle("is-layout-editing", editing);
+    qrWrap.dataset.layoutEditing = editing ? "true" : "false";
+    if (resizeHandle) resizeHandle.hidden = !editing;
+    qrWrap.style.pointerEvents = editing ? "auto" : "none";
+    qrImg.style.pointerEvents = editing ? "none" : "auto";
+  };
+
+  const setEditMode = (on: boolean) => {
+    editMode = on;
+    syncChrome();
+  };
+
+  const destroy = () => {
+    window.clearTimeout(saveTimer);
+    qrWrap.removeEventListener("pointerdown", onPointerDown);
+    resizeHandle?.removeEventListener("pointerdown", onPointerDown);
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+  };
+
+  syncChrome();
+
+  return {
+    setEditMode,
+    isEditMode: () => editMode,
+    syncChrome,
+    destroy,
+  };
+}
+
+export function createEditLayoutToggleButton(
+  toolbar: HTMLElement,
+  onToggle: (next: boolean) => void,
+): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "btn-edit-layout";
+  btn.className = "btn-secondary kiosk-edit-layout-btn";
+  btn.setAttribute("aria-pressed", "false");
+  btn.textContent = t("kiosk.editLayout");
+  btn.addEventListener("click", () => {
+    const next = btn.getAttribute("aria-pressed") !== "true";
+    btn.setAttribute("aria-pressed", next ? "true" : "false");
+    onToggle(next);
+  });
+  toolbar.appendChild(btn);
+  return btn;
+}

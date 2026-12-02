@@ -90,7 +90,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
 
     try {
       // 1. Open admin page and kiosk screen in two pages sharing one browser context.
-      await adminPage.goto("/club-admin-kiosk-layout.html", { waitUntil: "networkidle" });
+      await adminPage.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       await screenPage.goto("/club-screen.html", { waitUntil: "networkidle" });
 
       await expect(screenPage.locator("#activate")).toHaveCount(0);
@@ -99,51 +99,27 @@ test.describe("kiosk account session and two-window admin sync", () => {
 
       // Both stay authenticated across multiple navigations and reloads.
       await adminPage.reload({ waitUntil: "networkidle" });
-      await expect(adminPage).toHaveURL(/\/club-admin-kiosk-layout\.html/);
-      await adminPage.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       await expect(adminPage).toHaveURL(/\/club-admin-map\.html/);
-      await adminPage.goto("/club-admin-kiosk-layout.html", { waitUntil: "networkidle" });
-      await expect(adminPage).toHaveURL(/\/club-admin-kiosk-layout\.html/);
+      await adminPage.goto("/club-admin-types.html", { waitUntil: "networkidle" });
+      await expect(adminPage).toHaveURL(/\/club-admin-types\.html/);
 
       await screenPage.reload({ waitUntil: "networkidle" });
       await expect(screenPage).toHaveURL(/\/club-screen\.html/);
       await expect(screenPage.locator('[data-testid="kiosk-map"]')).toBeVisible({ timeout: 15_000 });
 
-      // 2. Admin saves a layout change -> screen refetches promptly (< 2s) via BroadcastChannel/storage.
-      const visibleCheckbox = adminPage.locator("#checkin-qr-visible");
-      await expect(visibleCheckbox).toBeVisible();
-      const initiallyChecked = await visibleCheckbox.isChecked();
-      const toggledTarget = !initiallyChecked;
-
+      // 2. Live screen layout save -> screen refetches promptly (< 2s) via BroadcastChannel/storage.
+      await adminPage.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
       const layoutRefetchPromise = screenPage.waitForRequest(
         (req) => req.url().includes("/api/display/kiosk-layout") && !req.url().includes("/stream"),
         { timeout: 2_500 },
       );
-      if (toggledTarget) {
-        await visibleCheckbox.check();
-      } else {
-        await visibleCheckbox.uncheck();
-      }
-      await adminPage.locator("#btn-save").click();
-      await expect(adminPage.locator("#save-status")).toHaveText("Guardado", { timeout: 10_000 });
+      const handle = adminPage.locator("#qr-wrap .kiosk-qr-resize-handle");
+      const hbox = (await handle.boundingBox())!;
+      await adminPage.mouse.move(hbox.x + hbox.width / 2, hbox.y + hbox.height / 2);
+      await adminPage.mouse.down();
+      await adminPage.mouse.move(hbox.x + 20, hbox.y + 20, { steps: 3 });
+      await adminPage.mouse.up();
       await layoutRefetchPromise;
-
-      if (toggledTarget) {
-        await expect(screenPage.locator("#qr-wrap")).toBeVisible({ timeout: 5_000 });
-      } else {
-        await expect(screenPage.locator("#qr-wrap")).toBeHidden({ timeout: 5_000 });
-      }
-
-      // Restore visibility back to checked so demo club stays in default state.
-      const restoreRefetchPromise = screenPage.waitForRequest(
-        (req) => req.url().includes("/api/display/kiosk-layout") && !req.url().includes("/stream"),
-        { timeout: 2_500 },
-      );
-      await visibleCheckbox.check();
-      await adminPage.locator("#btn-save").click();
-      await expect(adminPage.locator("#save-status")).toHaveText("Guardado", { timeout: 10_000 });
-      await restoreRefetchPromise;
-      await expect(screenPage.locator("#qr-wrap")).toBeVisible({ timeout: 5_000 });
 
       // Also verify tail filter save on admin map triggers prompt /api/display/map refetch on screen.
       await adminPage.goto("/club-admin-map.html", { waitUntil: "networkidle" });

@@ -23,7 +23,7 @@ test("club login honours safe next when session already exists", async ({ page }
   });
   expect(sw.ok()).toBeTruthy();
   await page.goto("/login?next=/club-admin-kiosk-layout.html", { waitUntil: "load" });
-  await page.waitForURL(/\/club-admin-kiosk-layout\.html/, { timeout: 20_000 });
+  await page.waitForURL(/\/club-screen\.html\?layoutEdit=1/, { timeout: 20_000 });
 });
 
 test("password login honours safe next after sign-in", async ({ page }) => {
@@ -33,7 +33,7 @@ test("password login honours safe next after sign-in", async ({ page }) => {
   await page.locator("#login-form input[name=email]").fill("admin@demo.test");
   await page.locator("#login-form input[name=password]").fill("password12");
   await Promise.all([
-    page.waitForURL(/\/club-admin-kiosk-layout\.html/, { timeout: 25_000 }),
+    page.waitForURL(/\/club-screen\.html\?layoutEdit=1/, { timeout: 25_000 }),
     page.locator("#submit-password").click(),
   ]);
 });

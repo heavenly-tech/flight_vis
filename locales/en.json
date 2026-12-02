@@ -422,7 +422,9 @@
     "noAircraft": "No aircraft in flight.",
     "detailAltitude": "Altitude",
     "detailSpeed": "Speed",
-    "focusedAircraftAria": "Selected aircraft details"
+    "focusedAircraftAria": "Selected aircraft details",
+    "editLayout": "Edit layout",
+    "recenter": "Recenter"
   },
   "globe": {
     "metaDescription": "3D flight visualization for IGC and GPX tracks.",

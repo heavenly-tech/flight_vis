@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clubLoginRedirectUrl, safeNextPath } from "./safeNext";
+import { clubLoginRedirectUrl, loginDestinationAfterAccountAuth, safeNextPath } from "./safeNext";
 
 describe("safeNextPath", () => {
   it("allows same-origin paths", () => {
@@ -27,6 +27,18 @@ describe("safeNextPath", () => {
     expect(safeNextPath("/login?next=/")).toBe("/");
     expect(safeNextPath("/club-login.html")).toBe("/");
     expect(safeNextPath("/login-legacy.html")).toBe("/");
+  });
+});
+
+describe("loginDestinationAfterAccountAuth", () => {
+  it("maps removed kiosk layout admin URL to live layout edit", () => {
+    expect(loginDestinationAfterAccountAuth("/club-admin-kiosk-layout.html")).toBe(
+      "/club-screen.html?layoutEdit=1",
+    );
+    expect(loginDestinationAfterAccountAuth("/club-admin-kiosk-layout.html?kiosk=1")).toBe(
+      "/club-screen.html?layoutEdit=1&kiosk=1",
+    );
+    expect(loginDestinationAfterAccountAuth("/club-admin-types.html")).toBe("/club-admin-types.html");
   });
 });
 

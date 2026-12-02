@@ -182,7 +182,7 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
     });
     expect(login.ok()).toBeTruthy();
 
-    for (const path of ["/club-admin-kiosk-layout.html", "/club-admin-checkin-qr.html"]) {
+    for (const path of ["/club-admin-checkin-qr.html"]) {
       await page.goto(path, { waitUntil: "load" });
       const link = page.locator("a[data-open-kiosk-link]");
       await expect(link, `${path} kiosk link`).toBeVisible({ timeout: 15_000 });

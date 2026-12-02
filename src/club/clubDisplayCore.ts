@@ -1,5 +1,15 @@
 import { CHECKIN_STEP_SEC } from "./checkinStep";
 import { applyLayoutToEl, type KioskQrLayout } from "./kioskQrLayout";
+import {
+  createKioskMapPanController,
+  stampAutoMapView,
+  type KioskMapPanController,
+} from "./kioskMapPan";
+import {
+  createEditLayoutToggleButton,
+  createKioskQrLayoutEditor,
+  type KioskQrLayoutEditor,
+} from "./kioskQrLayoutEditor";
 import { startClubPage } from "./i18nPage";
 import {
   computeKioskView,
@@ -85,6 +95,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     localToggleBtn,
     qrEnabled,
   } = opts;
+  const toolbarLocal = viewport.querySelector<HTMLDivElement>("#toolbar-local") ?? undefined;
   const onRedirectToLogin =
     opts.onRedirectToLogin ?? ((url: string) => window.location.replace(url));
   const kioskLoginUrl = clubStaffLoginRedirectUrl("/club-screen.html");
@@ -106,8 +117,18 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
   let unsubscribeSignals: (() => void) | null = null;
   let activeLoopStarted = false;
   let sessionEnded = false;
+  let canEditKioskLayout = false;
+  let layoutEditor: KioskQrLayoutEditor | null = null;
+  let mapPanController: KioskMapPanController | null = null;
+  let recenterBtn: HTMLButtonElement | null = null;
+  let editLayoutBtn: HTMLButtonElement | null = null;
+  const urlParams = new URLSearchParams(window.location.search);
+  const unattendedKiosk = urlParams.get("kiosk") === "1";
+  const openInLayoutEdit = urlParams.get("layoutEdit") === "1";
   let base: BaseAerodrome | null = null;
   let mapContainer: HTMLElement | null = null;
+  let mapRenderRaf: number | undefined;
+  const tileImageCache = new Map<string, HTMLImageElement>();
   let lastAircraft: AircraftPosition[] = [];
   let lastTrails: FlightTrail[] = [];
   let focusedKey: string | null = null;
@@ -138,6 +159,10 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       unsubscribeSignals();
       unsubscribeSignals = null;
     }
+    layoutEditor?.destroy();
+    layoutEditor = null;
+    mapPanController?.unbind();
+    mapPanController = null;
     onRedirectToLogin(kioskLoginUrl);
   }
 
@@ -220,9 +245,21 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
   }
 
   function clearFocus(): void {
-    if (focusedKey === null) return;
+    const hadFocus = focusedKey !== null;
     focusedKey = null;
+    if (hadFocus || mapPanController?.isFollowPaused()) {
+      mapPanController?.resumeFollow();
+    }
     renderCurrentState();
+  }
+
+  function scheduleMapRender(): void {
+    if (sessionEnded) return;
+    if (mapRenderRaf !== undefined) return;
+    mapRenderRaf = window.requestAnimationFrame(() => {
+      mapRenderRaf = undefined;
+      renderTileMap(lastAircraft);
+    });
   }
 
   function startQrRefreshLoop(): void {
@@ -246,6 +283,13 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     mapLayer.classList.toggle("map-expanded", !showQr());
   }
 
+  function viewportAspect(): number {
+    const rect = viewport.getBoundingClientRect();
+    const w = rect.width > 0 ? rect.width : viewport.clientWidth || 16;
+    const h = rect.height > 0 ? rect.height : viewport.clientHeight || 9;
+    return w / h;
+  }
+
   function paintQr(): void {
     const visible = showQr();
     qrWrap.hidden = !visible;
@@ -255,6 +299,65 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     } else {
       qr.removeAttribute("src");
     }
+    layoutEditor?.syncChrome();
+  }
+
+  function ensureLayoutChrome(): void {
+    if (!toolbarLocal || unattendedKiosk) return;
+
+    if (!recenterBtn) {
+      recenterBtn = document.createElement("button");
+      recenterBtn.type = "button";
+      recenterBtn.id = "btn-recenter-map";
+      recenterBtn.className = "btn-secondary";
+      recenterBtn.hidden = true;
+      recenterBtn.textContent = t("kiosk.recenter");
+      recenterBtn.addEventListener("click", () => {
+        mapPanController?.resumeFollow();
+        scheduleMapRender();
+      });
+      toolbarLocal.appendChild(recenterBtn);
+    }
+
+    if (canEditKioskLayout && !editLayoutBtn) {
+      toolbarLocal.classList.add("kiosk-toolbar-can-edit");
+      editLayoutBtn = createEditLayoutToggleButton(toolbarLocal, (on) => {
+        layoutEditor?.setEditMode(on);
+        layoutEditor?.syncChrome();
+      });
+    }
+
+    if (!layoutEditor) {
+      layoutEditor = createKioskQrLayoutEditor({
+        qrWrap,
+        qrImg: qr,
+        viewport,
+        getLayout: () => layout,
+        setLayout: (next) => {
+          layout = next;
+        },
+        paintQr,
+        getAspect: viewportAspect,
+        canEdit: () => canEditKioskLayout && !unattendedKiosk,
+        isUnattendedKiosk: () => unattendedKiosk,
+      });
+    }
+
+    if (openInLayoutEdit && canEditKioskLayout && editLayoutBtn && layoutEditor) {
+      editLayoutBtn.setAttribute("aria-pressed", "true");
+      layoutEditor.setEditMode(true);
+    }
+  }
+
+  async function probeLayoutAdmin(): Promise<void> {
+    if (unattendedKiosk) return;
+    const res = await fetch("/api/admin/kiosk-layout", { credentials: "same-origin" });
+    if (res.status === 401 || res.status === 403) {
+      canEditKioskLayout = false;
+      return;
+    }
+    canEditKioskLayout = res.ok;
+    if (canEditKioskLayout) ensureLayoutChrome();
   }
 
   function syncLocalToggleLabel(): void {
@@ -521,6 +624,23 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       `;
       mapLayer.prepend(mapContainer);
 
+      mapPanController = createKioskMapPanController({
+        followIdleMs:
+          typeof (window as unknown as { __fvKioskFollowIdleMs?: number })
+            .__fvKioskFollowIdleMs === "number"
+            ? (window as unknown as { __fvKioskFollowIdleMs: number }).__fvKioskFollowIdleMs
+            : undefined,
+        onFollowPausedChange: (paused) => {
+          if (recenterBtn) recenterBtn.hidden = !paused;
+          mapContainer?.setAttribute("data-user-view", paused ? "true" : "false");
+          if (!paused && !sessionEnded) scheduleMapRender();
+        },
+        onManualViewChange: () => {
+          if (!sessionEnded) scheduleMapRender();
+        },
+      });
+      mapPanController.bind(mapContainer);
+
       const attribution = document.createElement("div");
       attribution.style.cssText = `
         position: absolute;
@@ -538,8 +658,6 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       mapContainer.appendChild(attribution);
     }
 
-    const existingTiles = mapContainer.querySelectorAll("img[data-tile]");
-    existingTiles.forEach((tile) => tile.remove());
     const existingMarkers = mapContainer.querySelectorAll("[data-marker]");
     existingMarkers.forEach((m) => m.remove());
     const existingTrails = mapContainer.querySelectorAll("[data-trails-canvas], [data-trails-layer]");
@@ -577,10 +695,32 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       ? aircraftPositions.find((a) => a.focusKey === focusedKey) ?? null
       : null;
 
-    const view = computeKioskView(baseCoords, aircraftPositions, mapPx, {
+    const autoView = computeKioskView(baseCoords, aircraftPositions, mapPx, {
       focus: focusedPos ? { lat: focusedPos.lat, lon: focusedPos.lon } : null,
       padding,
     });
+    stampAutoMapView(mapContainer, autoView);
+
+    const manual = mapPanController?.getManualView();
+    const view =
+      mapPanController?.isFollowPaused() && manual
+        ? {
+            ...autoView,
+            centerLat: manual.centerLat,
+            centerLon: manual.centerLon,
+            zoom: manual.zoom,
+          }
+        : autoView;
+
+    if (mapPanController?.isFollowPaused() && manual) {
+      mapContainer.dataset.userCenterLat = String(manual.centerLat);
+      mapContainer.dataset.userCenterLon = String(manual.centerLon);
+      mapContainer.dataset.userZoom = String(manual.zoom);
+    } else {
+      mapContainer.removeAttribute("data-user-center-lat");
+      mapContainer.removeAttribute("data-user-center-lon");
+      mapContainer.removeAttribute("data-user-zoom");
+    }
 
     mapContainer.setAttribute("data-view", view.viewType);
     if (focusedPos) {
@@ -697,9 +837,15 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
         const wrappedX = ((x % worldSize) + worldSize) % worldSize;
         const clampedY = Math.max(0, Math.min(y, worldSize - 1));
 
-        const tile = document.createElement("img");
-        tile.setAttribute("data-tile", "");
-        tile.src = `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${clampedY}/${wrappedX}`;
+        const cacheKey = `${zoom}/${clampedY}/${wrappedX}`;
+        let tile = tileImageCache.get(cacheKey);
+        if (!tile) {
+          tile = document.createElement("img");
+          tile.setAttribute("data-tile", "");
+          tile.src = `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${clampedY}/${wrappedX}`;
+          tile.alt = "";
+          tileImageCache.set(cacheKey, tile);
+        }
         tile.style.cssText = `
           position: absolute;
           left: ${x * tileSize}px;
@@ -708,7 +854,6 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
           height: ${tileSize}px;
           pointer-events: none;
         `;
-        tile.alt = "";
         tilesContainer.appendChild(tile);
       }
     }
@@ -907,8 +1052,9 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     activeLoopStarted = true;
     await refreshBase();
     if (sessionEnded) return;
-    await fetchLayout();
+    await Promise.all([fetchLayout(), probeLayoutAdmin()]);
     if (sessionEnded) return;
+    ensureLayoutChrome();
     if (localToggleBtn) {
       localToggleBtn.hidden = false;
       syncLocalToggleLabel();
@@ -931,6 +1077,11 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (mapContainer) {
       renderTileMap(lastAircraft);
     }
+  });
+
+  window.addEventListener("fv-locale-change", () => {
+    if (recenterBtn) recenterBtn.textContent = t("kiosk.recenter");
+    if (editLayoutBtn) editLayoutBtn.textContent = t("kiosk.editLayout");
   });
 
   localToggleBtn?.addEventListener("click", () => {

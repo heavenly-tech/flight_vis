@@ -1,4 +1,4 @@
-import { safeNextPath } from "../club/safeNext";
+import { loginDestinationAfterAccountAuth, safeNextPath } from "../club/safeNext";
 
 export const MAGIC_LEAD_KEY = "entrar.magicLead";
 export const PASSWORD_LEAD_KEY = "entrar.passwordLead";
@@ -153,7 +153,7 @@ export function bootUnifiedLogin(opts: BootUnifiedLoginOptions = {}): void {
     await bootI18n({ switcher: "#lang-slot", persistUser: false });
     translateFn = t;
     applyI18nDocument(document);
-    nextAfterLogin = safeNextPath(
+    nextAfterLogin = loginDestinationAfterAccountAuth(
       new URLSearchParams(location.search).get("next") ?? "/",
     );
     syncNext();
@@ -176,8 +176,23 @@ export function bootUnifiedLogin(opts: BootUnifiedLoginOptions = {}): void {
     }
     const meRes = await fetch("/api/account/me", { credentials: "same-origin" });
     if (meRes.ok) {
+      const me = (await meRes.json()) as {
+        activeMembershipId?: string | null;
+        memberships?: Array<{ id: string; status: string }>;
+      };
+      const activeId = me.activeMembershipId ?? null;
+      const active = activeId
+        ? (me.memberships ?? []).find((m) => m.id === activeId && m.status === "active")
+        : undefined;
+      if (active && nextAfterLogin !== "/") {
+        location.replace(nextAfterLogin);
+        return;
+      }
+      const rawNext = safeNextPath(params.get("next") ?? "/");
       location.replace(
-        `/account-clubs.html?next=${encodeURIComponent(nextAfterLogin)}`,
+        rawNext !== "/"
+          ? `/account-clubs.html?next=${encodeURIComponent(rawNext)}`
+          : "/account-clubs.html",
       );
     }
   })();

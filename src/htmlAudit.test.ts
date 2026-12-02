@@ -149,7 +149,6 @@ describe("root HTML accessibility and shared styling audit", () => {
       "account.html": ["#msg"],
       "account-clubs.html": ["#join-msg", "#clubs-msg"],
       "app.html": ["#status"],
-      "club-admin-kiosk-layout.html": ["#save-status"],
       "club-admin-map.html": [
         "#club-locale-msg",
         "#club-slug-msg",
@@ -186,14 +185,10 @@ describe("root HTML accessibility and shared styling audit", () => {
     expect(missingLive).toEqual([]);
   }, HTML_AUDIT_TIMEOUT_MS);
 
-  it("kiosk layout editor merges save actions into one Guardar button and includes keyboard controls", () => {
-    const { html, doc } = getParsedHtml("club-admin-kiosk-layout.html");
-    expect(doc.querySelector("#btn-save")).not.toBeNull();
-    expect(doc.querySelector("#btn-save-visible")).toBeNull();
-    expect(doc.querySelector("#qr-x")).not.toBeNull();
-    expect(doc.querySelector("#qr-y")).not.toBeNull();
-    expect(doc.querySelector("#qr-size")).not.toBeNull();
-    expect(html).not.toContain("Arrastre");
+  it("club screen loads kiosk interaction stylesheet without inline layout editor form", () => {
+    const { doc } = getParsedHtml("club-screen.html");
+    expect(doc.querySelector('link[href="/src/club/clubScreenKiosk.css"]')).not.toBeNull();
+    expect(doc.querySelector("#qr-x")).toBeNull();
   });
 
   it("shared stylesheet defines dark-theme link color and visually-hidden utility", () => {

@@ -433,6 +433,16 @@ async fn club_globe_screen_html_redirect(uri: Uri) -> impl IntoResponse {
     redirect_found(&location)
 }
 
+async fn club_admin_kiosk_layout_html_redirect(uri: Uri) -> impl IntoResponse {
+    let location = match uri.query() {
+        Some(q) if !q.is_empty() && !q.bytes().any(|b| b < 0x20 || b == 0x7f) => {
+            format!("/club-screen.html?layoutEdit=1&{q}")
+        }
+        _ => "/club-screen.html?layoutEdit=1".to_string(),
+    };
+    redirect_found(&location)
+}
+
 async fn login_legacy_redirect(Query(query): Query<HashMap<String, String>>) -> impl IntoResponse {
     redirect_found(&login_redirect_query(&query, true))
 }
@@ -540,7 +550,7 @@ async fn login_page(
         .unwrap_or(false)
     {
         let next = query.get("next").map(String::as_str).unwrap_or("/");
-        return redirect_found(&auth::safe_next(next)).into_response();
+        return redirect_found(&auth::login_destination_after_account_auth(next)).into_response();
     }
     let raw = read_login_page(&state.dist_dir, state.auth.configured()).await;
     let html = apply_login_mode_html(&raw, &query);
@@ -1115,6 +1125,10 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/club-globe-screen.html",
             get(club_globe_screen_html_redirect),
+        )
+        .route(
+            "/club-admin-kiosk-layout.html",
+            get(club_admin_kiosk_layout_html_redirect),
         )
         .route("/logout", get(logout).post(logout));
     if state.club.is_some() {
