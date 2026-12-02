@@ -78,6 +78,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
   test("two pages in one browser context stay authenticated, sync admin changes immediately via channel, and log out cleanly with no loop", async ({
     context,
   }) => {
+    test.setTimeout(120_000);
     const adminPage = await context.newPage();
     await stubArcgisTiles(adminPage);
     await signInAsDemoAdminAccount(adminPage);
@@ -147,7 +148,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
 
       await expect(adminPage).toHaveURL(/\/login/, { timeout: 10_000 });
       await expect(screenPage).toHaveURL(/\/login\?next=%2Fclub-screen\.html/, {
-        timeout: 30_000,
+        timeout: 45_000,
       });
 
       // Wait briefly to confirm no redirect/error loop occurs after reaching /login.

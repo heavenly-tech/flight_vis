@@ -14,6 +14,7 @@ export type KioskQrLayout = {
   size: number;
   rev?: number;
   checkinQrVisible?: boolean;
+  drawDistanceKm?: number;
 };
 
 export function qrFootprintFractions(

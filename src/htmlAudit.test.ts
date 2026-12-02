@@ -185,7 +185,7 @@ describe("root HTML accessibility and shared styling audit", () => {
     expect(missingLive).toEqual([]);
   }, HTML_AUDIT_TIMEOUT_MS);
 
-  it("club screen loads kiosk interaction stylesheet without inline layout editor form", () => {
+  it("club screen loads kiosk interaction stylesheet without inline visualization editor form", () => {
     const { doc } = getParsedHtml("club-screen.html");
     expect(doc.querySelector('link[href="/src/club/clubScreenKiosk.css"]')).not.toBeNull();
     expect(doc.querySelector("#qr-x")).toBeNull();

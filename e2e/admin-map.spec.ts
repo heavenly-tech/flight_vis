@@ -174,7 +174,7 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
     await expect(page.locator("#kiosk-display-token")).toHaveCount(0);
   });
 
-  test("Abrir pantalla del club link appears on kiosk layout and checkin QR admin pages", async ({
+  test("Abrir pantalla del club link appears on kiosk visualization admin and checkin QR pages", async ({
     page,
   }) => {
     const login = await page.request.post("/api/club/login", {

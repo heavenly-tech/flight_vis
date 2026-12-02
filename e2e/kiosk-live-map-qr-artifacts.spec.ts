@@ -62,7 +62,7 @@ test("writes kiosk PR screenshots to artifact dir", async ({ page }) => {
   await page.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
   const qrWrap = page.locator("#qr-wrap");
   await expect(qrWrap.locator(".kiosk-qr-resize-handle")).toBeVisible();
-  await saveKioskArtifactShot(page, "kiosk-02-edit-layout-handles.png");
+  await saveKioskArtifactShot(page, "kiosk-02-edit-visualization-handles.png");
 
   const handle = qrWrap.locator(".kiosk-qr-resize-handle");
   const handleBox = (await handle.boundingBox())!;

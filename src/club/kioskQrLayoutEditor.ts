@@ -148,8 +148,8 @@ export function createKioskQrLayoutEditor(opts: KioskQrLayoutEditorOptions): Kio
 
   const syncChrome = () => {
     const editing = editMode && opts.canEdit() && !opts.isUnattendedKiosk();
-    qrWrap.classList.toggle("is-layout-editing", editing);
-    qrWrap.dataset.layoutEditing = editing ? "true" : "false";
+    qrWrap.classList.toggle("is-visualization-editing", editing);
+    qrWrap.dataset.visualizationEditing = editing ? "true" : "false";
     if (resizeHandle) resizeHandle.hidden = !editing;
     qrWrap.style.pointerEvents = editing ? "auto" : "none";
     qrImg.style.pointerEvents = editing ? "none" : "auto";
@@ -184,10 +184,12 @@ export function createEditLayoutToggleButton(
 ): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.id = "btn-edit-layout";
-  btn.className = "btn-secondary kiosk-edit-layout-btn";
+  btn.id = "btn-edit-visualization";
+  btn.className = "btn-secondary kiosk-edit-visualization-btn";
   btn.setAttribute("aria-pressed", "false");
-  btn.textContent = t("kiosk.editLayout");
+  btn.setAttribute("aria-label", t("kiosk.editVisualizationToggleAria"));
+  btn.title = t("kiosk.editVisualization");
+  btn.textContent = t("kiosk.editVisualization");
   btn.addEventListener("click", () => {
     const next = btn.getAttribute("aria-pressed") !== "true";
     btn.setAttribute("aria-pressed", next ? "true" : "false");

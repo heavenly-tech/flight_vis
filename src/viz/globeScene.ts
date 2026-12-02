@@ -29,8 +29,16 @@ export type GlobeSceneOptions = {
   maximumZoomDistance?: number;
   /** When `ellipsoid`, skip fetching ArcGIS/Ion terrain (lighter for kiosk). */
   terrain?: "default" | "ellipsoid";
+  /** Override globe SSE when set (kiosk uses ~3 with ArcGIS terrain). */
+  terrainMaximumScreenSpaceError?: number;
+  depthTestAgainstTerrain?: boolean;
+  terrainLoadTimeoutMs?: number;
   onPostRender?: () => void;
 };
+
+export const GLOBE_TERRAIN_LOAD_TIMEOUT_MS = 10_000;
+
+export type GlobeTerrainMode = "arcgis" | "ellipsoid";
 
 export type ResolvedGlobeSceneOptions = {
   creditContainer: Element | string | undefined;
@@ -170,6 +178,7 @@ export type GlobeSceneHandle = {
   isPaused: () => boolean;
   resize: () => void;
   destroy: () => void;
+  getTerrainMode: () => GlobeTerrainMode;
 };
 
 export async function createGlobeScene(
@@ -225,7 +234,8 @@ export async function createGlobeScene(
   if (widget.scene.skyAtmosphere) widget.scene.skyAtmosphere.show = true;
   // Fill-rate and geometry budget: the globe is ~95% of every frame, so cap
   // pixel and terrain density where flight altitudes make it invisible.
-  widget.scene.globe.maximumScreenSpaceError = QUALITY_LEVELS[0].sse;
+  widget.scene.globe.maximumScreenSpaceError =
+    opts?.terrainMaximumScreenSpaceError ?? QUALITY_LEVELS[0].sse;
   // 2x MSAA by default (configurable for mobile): lines stay smooth, fill halves.
   widget.scene.msaaSamples = resolved.msaaSamples;
   // Imagery diet for flaky links: fewer parallel fetches competing (default 18/server)
@@ -235,16 +245,32 @@ export async function createGlobeScene(
   widget.scene.screenSpaceCameraController.minimumZoomDistance = resolved.minimumZoomDistance;
   widget.scene.screenSpaceCameraController.maximumZoomDistance = resolved.maximumZoomDistance;
 
+  let terrainMode: GlobeTerrainMode = "ellipsoid";
   if (opts?.terrain !== "ellipsoid") {
-    try {
+    const timeoutMs = opts?.terrainLoadTimeoutMs ?? GLOBE_TERRAIN_LOAD_TIMEOUT_MS;
+    const loadTerrain = async () => {
       if (useIonTerrain && ionToken) {
-        widget.terrainProvider = await createWorldTerrainAsync();
-      } else {
-        widget.terrainProvider = await ArcGISTiledElevationTerrainProvider.fromUrl(ESRI_TERRAIN_URL);
+        return createWorldTerrainAsync();
       }
+      return ArcGISTiledElevationTerrainProvider.fromUrl(ESRI_TERRAIN_URL);
+    };
+    try {
+      widget.terrainProvider = await Promise.race([
+        loadTerrain(),
+        new Promise<never>((_, reject) =>
+          window.setTimeout(() => reject(new Error("terrain load timeout")), timeoutMs),
+        ),
+      ]);
+      terrainMode = "arcgis";
     } catch (error) {
       console.warn("3D terrain unavailable, using ellipsoid", error);
+      widget.terrainProvider = new EllipsoidTerrainProvider();
+      terrainMode = "ellipsoid";
     }
+  }
+
+  if (opts?.depthTestAgainstTerrain) {
+    widget.scene.globe.depthTestAgainstTerrain = true;
   }
 
   let paused = false;
@@ -297,5 +323,6 @@ export async function createGlobeScene(
         widget.destroy();
       }
     },
+    getTerrainMode: () => terrainMode,
   };
 }

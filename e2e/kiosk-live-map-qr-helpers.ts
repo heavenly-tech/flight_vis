@@ -21,6 +21,103 @@ export async function saveKioskArtifactShot(
   });
 }
 
+function imageryZoomLevel(url: string): number | null {
+  const m = url.match(/World_Imagery\/MapServer\/tile\/(\d+)\//);
+  return m ? Number(m[1]) : null;
+}
+
+/** Refine Esri imagery before artifacts; hold 2s when `globe.tilesLoaded` is reported. */
+export async function waitForKioskGlobeTilesSettled(
+  page: import("@playwright/test").Page,
+  options?: { holdMs?: number; timeoutMs?: number; minZoom?: number },
+): Promise<{ maxImageryZoom: number | null }> {
+  const holdMs = options?.holdMs ?? 2_000;
+  const timeoutMs = options?.timeoutMs ?? 120_000;
+  const minZoom = options?.minZoom ?? 9;
+
+  let maxImageryZoom: number | null = null;
+  const onResponse = (res: import("@playwright/test").Response) => {
+    if (res.status() < 200 || res.status() >= 400) return;
+    const level = imageryZoomLevel(res.url());
+    if (level !== null && (maxImageryZoom === null || level > maxImageryZoom)) {
+      maxImageryZoom = level;
+    }
+  };
+  page.on("response", onResponse);
+
+  await page.evaluate(() => window.__fvKioskGlobe?.requestRender?.());
+  await page
+    .waitForResponse(
+      (res) => {
+        const level = imageryZoomLevel(res.url());
+        return level !== null && level >= minZoom && res.status() === 200;
+      },
+      { timeout: Math.min(timeoutMs, 90_000) },
+    )
+    .catch(() => undefined);
+
+  let loadedAt: number | null = null;
+  const deadline = Date.now() + Math.min(timeoutMs, 35_000);
+  while (Date.now() < deadline) {
+    await page.evaluate(() => window.__fvKioskGlobe?.requestRender?.());
+    const loaded = await page.evaluate(() => window.__fvKioskGlobe?.getTilesLoaded?.() ?? false);
+    if (loaded) {
+      if (loadedAt === null) loadedAt = Date.now();
+      if (Date.now() - loadedAt >= holdMs) {
+        page.off("response", onResponse);
+        return { maxImageryZoom };
+      }
+    } else {
+      loadedAt = null;
+    }
+    await page.waitForTimeout(400);
+  }
+
+  await page.waitForTimeout(holdMs);
+  page.off("response", onResponse);
+  return { maxImageryZoom };
+}
+
+/** Fixed 16:9 QR placement used by kiosk artifact specs (#63 parity). */
+export const KIOSK_ARTIFACT_QR_LAYOUT = {
+  x: 0.76,
+  y: 0.76,
+  size: 0.22,
+  rev: 1,
+  checkinQrVisible: true,
+} as const;
+
+export async function stubKioskArtifactQrLayout(
+  page: import("@playwright/test").Page,
+  base: typeof KIOSK_ARTIFACT_QR_LAYOUT = KIOSK_ARTIFACT_QR_LAYOUT,
+): Promise<void> {
+  let layout = { ...base, drawDistanceKm: 20 as number | undefined };
+  await page.route("**/api/display/kiosk-layout", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(layout),
+    });
+  });
+  await page.route("**/api/admin/kiosk-layout", async (route) => {
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as typeof layout;
+      layout = { ...layout, ...body, rev: (layout.rev ?? 1) + 1 };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(layout),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(layout),
+    });
+  });
+}
+
 export async function stubKioskDisplayApis(page: import("@playwright/test").Page) {
   await page.route("**/api/club/screen/qr.svg*", async (route) => {
     await route.fulfill({

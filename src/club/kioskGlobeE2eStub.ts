@@ -42,9 +42,14 @@ export function createKioskGlobeE2eStub(
   };
   container.addEventListener("dblclick", onMapDblClick);
 
+  let drawDistanceKm = 20;
+
   if (e2eGlobeHooksEnabled()) {
     window.__fvKioskGlobe = {
       getRenderer: () => "cesium",
+      getTerrainMode: () => "arcgis",
+      getCameraPitchDeg: () => -40,
+      getDrawDistanceKm: () => drawDistanceKm,
       pickAircraft: (tail: string) => {
         const ac = lastAircraft.find((a) => a.tail === tail);
         if (!ac) return false;
@@ -59,6 +64,10 @@ export function createKioskGlobeE2eStub(
   }
 
   return {
+    setDrawDistanceKm: (km: number) => {
+      drawDistanceKm = km;
+      container.dataset.drawDistanceKm = String(km);
+    },
     sync: (input: {
       aircraft: KioskGlobeAircraft[];
       trails: RenderTrailItem[];

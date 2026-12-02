@@ -4237,6 +4237,8 @@ struct KioskLayoutBody {
     size: f64,
     #[serde(default)]
     aspect: Option<f64>,
+    #[serde(default)]
+    draw_distance_km: Option<i32>,
 }
 
 fn layout_aspect(body: &KioskLayoutBody) -> f64 {
@@ -4277,6 +4279,12 @@ async fn admin_patch_kiosk_layout(
     headers: HeaderMap,
     Json(body): Json<KioskLayoutBody>,
 ) -> impl IntoResponse {
+    if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
+        return (status, Json(json!({ "error": "csrf" }))).into_response();
+    }
+    if let Err(status) = super::csrf::exact_json_content_type(&headers) {
+        return (status, Json(json!({ "error": "unsupported media type" }))).into_response();
+    }
     let v = viewer(&state, &headers).await;
     let Some(db) = club_db(&state) else {
         return (
@@ -4298,7 +4306,14 @@ async fn admin_patch_kiosk_layout(
     }
     let aspect = layout_aspect(&body);
     match db
-        .set_kiosk_qr_layout(&club_id, body.x, body.y, body.size, aspect)
+        .set_kiosk_qr_layout(
+            &club_id,
+            body.x,
+            body.y,
+            body.size,
+            aspect,
+            body.draw_distance_km,
+        )
         .await
     {
         Ok(row) => Json(row).into_response(),
@@ -4436,11 +4451,23 @@ async fn admin_checkin_consumed_since(
     Json(json!({ "consumed": consumed })).into_response()
 }
 
+#[derive(Deserialize, Default)]
+struct KioskLayoutResetBody {
+    #[serde(default)]
+    aspect: Option<f64>,
+}
+
 async fn admin_reset_kiosk_layout(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Option<Json<KioskLayoutBody>>,
+    Json(body): Json<KioskLayoutResetBody>,
 ) -> impl IntoResponse {
+    if let Err(status) = super::csrf::cookie_post_allowed(&headers) {
+        return (status, Json(json!({ "error": "csrf" }))).into_response();
+    }
+    if let Err(status) = super::csrf::exact_json_content_type(&headers) {
+        return (status, Json(json!({ "error": "unsupported media type" }))).into_response();
+    }
     let v = viewer(&state, &headers).await;
     let Some(db) = club_db(&state) else {
         return (
@@ -4454,8 +4481,8 @@ async fn admin_reset_kiosk_layout(
         Err(e) => return e.into_response(),
     };
     let aspect = body
-        .as_ref()
-        .map(|b| layout_aspect(b))
+        .aspect
+        .filter(|a| *a > 0.05 && *a < 8.0)
         .unwrap_or(crate::club::kiosk_qr::DEFAULT_PREVIEW_ASPECT);
     match db.reset_kiosk_qr_layout(&club_id, aspect).await {
         Ok(row) => Json(row).into_response(),
