@@ -848,6 +848,219 @@ async fn password_reset_success_revokes_sessions_and_sends_notice() {
         .is_ok());
 }
 
+#[tokio::test]
+#[serial]
+async fn password_reset_log_cap_prunes_expired_before_refuse() {
+    let db = ClubDb::open_test().await.unwrap();
+    let now = now_ms();
+    let expired_ts = now - PASSWORD_RESET_WINDOW_MS - 60_000;
+    sqlx::query(
+        "INSERT INTO password_reset_send_log (email, ip, ts)
+         SELECT 'expired-cap-' || g || '@example.com', '203.0.113.60', $1
+         FROM generate_series(1::bigint, $2) AS g",
+    )
+    .bind(expired_ts)
+    .bind(PASSWORD_RESET_LOG_CAP)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    assert!(db
+        .reserve_password_reset_send("after-expire@example.com", "203.0.113.61", now)
+        .await
+        .unwrap()
+        .is_none());
+    let expired_left: i64 =
+        sqlx::query_scalar("SELECT COUNT(*)::bigint FROM password_reset_send_log WHERE ts = $1")
+            .bind(expired_ts)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(expired_left, 0);
+
+    sqlx::query("DELETE FROM password_reset_send_log")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO password_reset_send_log (email, ip, ts)
+         SELECT 'fresh-cap-' || g || '@example.com', '203.0.113.62', $1
+         FROM generate_series(1::bigint, $2) AS g",
+    )
+    .bind(now)
+    .bind(PASSWORD_RESET_LOG_CAP)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO password_reset_send_log (email, ip, ts)
+         SELECT 'mixed-expired-' || g || '@example.com', '203.0.113.63', $1
+         FROM generate_series(1::bigint, 4) AS g",
+    )
+    .bind(expired_ts)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    assert!(db
+        .reserve_password_reset_send("blocked-cap@example.com", "203.0.113.64", now)
+        .await
+        .unwrap()
+        .is_some());
+    let expired_after: i64 =
+        sqlx::query_scalar("SELECT COUNT(*)::bigint FROM password_reset_send_log WHERE ts = $1")
+            .bind(expired_ts)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    let fresh_after: i64 =
+        sqlx::query_scalar("SELECT COUNT(*)::bigint FROM password_reset_send_log WHERE ts = $1")
+            .bind(now)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    let blocked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM password_reset_send_log WHERE email = 'blocked-cap@example.com'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(expired_after, 0);
+    assert_eq!(fresh_after, PASSWORD_RESET_LOG_CAP);
+    assert_eq!(blocked, 0);
+}
+
+#[tokio::test]
+#[serial]
+async fn password_reset_rate_limit_is_atomic_under_parallel_bursts() {
+    let db = ClubDb::open_test().await.unwrap();
+    let now = now_ms();
+    let mut email_jobs = Vec::new();
+    for i in 0..12 {
+        let db = db.clone();
+        email_jobs.push(tokio::spawn(async move {
+            db.reserve_password_reset_send(
+                "burst-email@example.com",
+                &format!("198.51.100.{i}"),
+                now,
+            )
+            .await
+            .unwrap()
+        }));
+    }
+    for job in email_jobs {
+        job.await.unwrap();
+    }
+    let email_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM password_reset_send_log WHERE email = 'burst-email@example.com'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(email_rows, PASSWORD_RESET_MAX_PER_EMAIL);
+
+    let mut ip_jobs = Vec::new();
+    for i in 0..30 {
+        let db = db.clone();
+        ip_jobs.push(tokio::spawn(async move {
+            db.reserve_password_reset_send(
+                &format!("burst-ip-{i}@example.com"),
+                "203.0.113.77",
+                now,
+            )
+            .await
+            .unwrap()
+        }));
+    }
+    for job in ip_jobs {
+        job.await.unwrap();
+    }
+    let ip_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM password_reset_send_log WHERE ip = '203.0.113.77'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(ip_rows, PASSWORD_RESET_MAX_PER_IP);
+}
+
+#[tokio::test]
+#[serial]
+async fn password_change_invalidates_pending_reset_tokens() {
+    let db = ClubDb::open_test().await.unwrap();
+    let mailer = test_mailer();
+    let probe = mailer.clone();
+    let email = "change-clears-reset@example.com";
+    let id = password_account(&db, email, "oldpassword1").await;
+    let mut router = test_router(db.clone(), mailer).await;
+    text_of(router.call(json_request(email, None)).await.unwrap()).await;
+    let reset_token = token_from_mail(&mail_for(&probe, email).unwrap().1);
+    let login_token = "login-token-should-stay-0123456789abcdef0123456789abcdef";
+    sqlx::query(
+        "INSERT INTO magic_login_tokens
+            (id, email, token_hash, created_at, expires_at, purpose, account_id)
+         VALUES ($1, $2, $3, $4, $5, 'login', $6)",
+    )
+    .bind(new_id())
+    .bind(email)
+    .bind(auth::digest_token(login_token))
+    .bind(now_ms())
+    .bind(now_ms() + 60_000)
+    .bind(&id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let sess = db
+        .create_account_session(&id, None, now_ms())
+        .await
+        .unwrap();
+    let cookie = format!("{}={sess}", crate::club::auth::ACCOUNT_COOKIE);
+    let wrong = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/password")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::HOST, "flight.example.com")
+                .header(header::COOKIE, &cookie)
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    r#"{"password":"newpassword1","current_password":"wrongpass1"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_ne!(wrong.status(), StatusCode::OK);
+    assert!(used_at(&db, &reset_token).await.is_none());
+
+    let ok = router
+        .call(
+            Request::builder()
+                .method("POST")
+                .uri("/api/account/password")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::HOST, "flight.example.com")
+                .header(header::COOKIE, &cookie)
+                .header("sec-fetch-site", "same-origin")
+                .body(axum::body::Body::from(
+                    r#"{"password":"newpassword1","current_password":"oldpassword1"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+    assert!(used_at(&db, &reset_token).await.is_some());
+    let login_used: Option<i64> =
+        sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
+            .bind(auth::digest_token(login_token))
+            .fetch_optional(&db.pool)
+            .await
+            .unwrap()
+            .flatten();
+    assert!(login_used.is_none());
+    assert!(db.peek_password_reset(&reset_token, now_ms()).await.used);
+}
+
 #[test]
 fn login_page_links_to_password_reset() {
     let html = include_str!("../../../login.html");

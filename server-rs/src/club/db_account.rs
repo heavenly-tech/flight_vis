@@ -916,13 +916,27 @@ impl ClubDb {
         .execute(&mut *tx)
         .await
         .map_err(|_| AccountSignupError::Db)?;
+        sqlx::query(
+            "UPDATE magic_login_tokens SET used_at = $1
+             WHERE purpose = $2 AND used_at IS NULL AND account_id = $3",
+        )
+        .bind(now)
+        .bind(PASSWORD_RESET_PURPOSE)
+        .bind(account_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AccountSignupError::Db)?;
         tx.commit().await.map_err(|_| AccountSignupError::Db)?;
         Ok(())
     }
 
     /// Reserve one password-reset request. `Ok(None)` means the caller may continue.
     /// `Ok(Some(retry_after_secs))` means the email or IP window, or the table cap, is full.
-    /// Rows older than the window are deleted first so the table stays bounded.
+    ///
+    /// The check and insert run under transaction-scoped advisory locks for this email and
+    /// this IP, so parallel bursts cannot pass the same limit twice. Rows older than the
+    /// one-hour window are deleted before the cap is applied, and that prune is kept even
+    /// when the request is refused.
     pub async fn reserve_password_reset_send(
         &self,
         email: &str,
@@ -932,6 +946,19 @@ impl ClubDb {
         let email = normalize_reset_email(email);
         let cutoff = now - PASSWORD_RESET_WINDOW_MS;
         let mut tx = self.pool.begin().await?;
+        // Fixed order: table cap, then this email, then this IP.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind("password-reset-send-log")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(format!("password-reset-email:{email}"))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(format!("password-reset-ip:{ip}"))
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM password_reset_send_log WHERE ts <= $1")
             .bind(cutoff)
             .execute(&mut *tx)
@@ -944,7 +971,7 @@ impl ClubDb {
                 sqlx::query_scalar("SELECT MIN(ts) FROM password_reset_send_log")
                     .fetch_one(&mut *tx)
                     .await?;
-            tx.rollback().await.ok();
+            tx.commit().await?;
             return Ok(Some(reset_retry_after(oldest.unwrap_or(now), now)));
         }
         let email_count: i64 = sqlx::query_scalar(
@@ -959,7 +986,7 @@ impl ClubDb {
                     .bind(&email)
                     .fetch_one(&mut *tx)
                     .await?;
-            tx.rollback().await.ok();
+            tx.commit().await?;
             return Ok(Some(reset_retry_after(oldest.unwrap_or(now), now)));
         }
         let ip_count: i64 = sqlx::query_scalar(
@@ -974,7 +1001,7 @@ impl ClubDb {
                     .bind(ip)
                     .fetch_one(&mut *tx)
                     .await?;
-            tx.rollback().await.ok();
+            tx.commit().await?;
             return Ok(Some(reset_retry_after(oldest.unwrap_or(now), now)));
         }
         sqlx::query("INSERT INTO password_reset_send_log (email, ip, ts) VALUES ($1, $2, $3)")
