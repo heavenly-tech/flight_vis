@@ -134,7 +134,7 @@ export function bootUnifiedLogin(opts: BootUnifiedLoginOptions = {}): void {
           Accept: "application/json",
         },
         credentials: "same-origin",
-        body: JSON.stringify({ email, locale: getLocale() }),
+        body: JSON.stringify({ email, locale: getLocale(), next: nextAfterLogin }),
       });
       if (formMsg) {
         formMsg.setAttribute("role", res.ok ? "status" : "alert");

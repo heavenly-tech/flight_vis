@@ -612,8 +612,8 @@
     },
     "magicLinkDual": {
       "subject": "Your flight_vis sign-in link",
-      "bodyPlain": "Hello,\n\nUse «Open in browser» to sign in here, or «Open in app» if you have the app installed. The link works only once.\n\nOpen in browser (expires in {minutes} minutes):\n{webUrl}\n\nOpen in app:\n{appUrl}\n\nIf you did not request this email, ignore it.",
-      "bodyHtml": "<p>Hello,</p><p>Use «Open in browser» to sign in here, or «Open in app» if you have the app installed. The link works only once.</p><p><a href=\"{webUrl}\">Open in browser</a> (expires in {minutes} minutes).</p><p><a href=\"{appUrl}\">Open in app</a></p><p>If you did not request this email, ignore it.</p>"
+      "bodyPlain": "Hello,\n\nWe sent you a sign-in link. Open it on the device where you want to sign in: any browser works, even if it is not the one you used to request it. The link works only once and expires in {minutes} minutes. Opening it shows a «Sign in» button; your session does not start until you press it.\n\nSign in in the browser:\n{webUrl}\n\nOpen in the app:\n{appUrl}\n\nIf you did not request this email, ignore it.",
+      "bodyHtml": "<p>Hello,</p><p>We sent you a sign-in link. Open it on the device where you want to sign in: any browser works, even if it is not the one you used to request it. The link works only once and expires in {minutes} minutes. Opening it shows a «Sign in» button; your session does not start until you press it.</p><p><a href=\"{webUrl}\">Sign in in the browser</a></p><p><a href=\"{appUrl}\">Open in the app</a></p><p>If you did not request this email, ignore it.</p>"
     },
     "magicLinkAppOnly": {
       "subject": "Your flight_vis sign-in link",

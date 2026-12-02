@@ -346,6 +346,7 @@ async fn account_magic_get_does_not_consume_token() {
         web_push: None,
     };
     let mut router = build_router(state);
+    crate::club::magic_web::ensure_test_magic_web_secret();
     let get_res = router
         .call(
             Request::builder()
@@ -357,7 +358,13 @@ async fn account_magic_get_does_not_consume_token() {
         )
         .await
         .unwrap();
-    assert_eq!(get_res.status(), StatusCode::OK);
+    assert_eq!(get_res.status(), StatusCode::FOUND);
+    let loc = get_res
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(loc.starts_with("/auth/web/magic?"));
     let _ = to_bytes(get_res.into_body(), usize::MAX).await;
     let used: Option<i64> =
         sqlx::query_scalar("SELECT used_at FROM magic_login_tokens WHERE token_hash = $1")
@@ -735,7 +742,7 @@ async fn webauthn_login_finish_rejects_invalid_nonce_via_http() {
 
 #[tokio::test]
 #[serial]
-async fn l81_account_magic_login_nonce_bound_redeems_only_with_matching_nonce() {
+async fn l81_account_magic_login_matching_nonce_sets_nonce_matched() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
     let email = "l81-login-nonce@test";
@@ -1007,6 +1014,7 @@ async fn account_login_magic_http_roundtrip_sets_session_cookie() {
         web_push: None,
     };
     let mut router = build_router(state);
+    crate::club::magic_web::ensure_test_magic_web_secret();
     let get_res = router
         .call(
             Request::builder()
@@ -1018,11 +1026,7 @@ async fn account_login_magic_http_roundtrip_sets_session_cookie() {
         )
         .await
         .unwrap();
-    assert_eq!(get_res.status(), StatusCode::OK);
-    assert!(get_res
-        .headers()
-        .get(header::CONTENT_SECURITY_POLICY)
-        .is_some());
+    assert_eq!(get_res.status(), StatusCode::FOUND);
     let post_res = router
         .call(
             Request::builder()

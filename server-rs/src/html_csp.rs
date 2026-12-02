@@ -103,6 +103,8 @@ pub const DIST_HTML_FILES: &[&str] = &[
 ];
 
 /// Strict CSP with a one-off inline `script` nonce (magic-link confirm pages).
+/// Adds one script nonce. Confirm pages do not use it; keep it for a page that must run a script.
+#[allow(dead_code)]
 pub fn strict_csp_with_script_nonce(nonce: &str) -> String {
     HTML_STRICT_CSP.replace(
         "script-src 'self'",
@@ -166,6 +168,13 @@ mod tests {
     #[test]
     fn html_strict_matches_main_d4281d3() {
         assert_eq!(HTML_STRICT_CSP.trim(), MAIN_D4281D3_STRICT);
+    }
+
+    #[test]
+    fn script_nonce_does_not_open_unsafe_inline() {
+        let csp = strict_csp_with_script_nonce("abc");
+        assert!(csp.contains("script-src 'self' 'nonce-abc'"));
+        assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
     }
 
     #[test]

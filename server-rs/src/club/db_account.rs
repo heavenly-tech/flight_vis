@@ -458,7 +458,7 @@ impl ClubDb {
         let expires_at: i64 = row.try_get(1).unwrap_or(0);
         let used_at: Option<i64> = row.try_get(2).ok().flatten();
         let purpose: String = row.try_get(3).unwrap_or_default();
-        let request_nonce_hash: Option<String> = row.try_get(4).ok().flatten();
+        let _request_nonce_hash: Option<String> = row.try_get(4).ok().flatten();
         let browser_account = matches!(purpose.as_str(), "account_signup" | "account_login");
         let membership_invite = matches!(
             purpose.as_str(),
@@ -481,8 +481,9 @@ impl ClubDb {
             invalid: false,
             expired: now > expires_at,
             used: used_at.is_some(),
-            app_bound: browser_account
-                && request_nonce_hash.as_deref().is_some_and(|s| !s.is_empty()),
+            // A stored request nonce proves the requesting app (`nonceMatched`).
+            // It does not bind the link to that device.
+            app_bound: false,
         }
     }
 
@@ -538,14 +539,17 @@ impl ClubDb {
         if now > expires_at {
             return Err(MagicConsumeError::Expired);
         }
+        // Missing nonce still redeems: whichever device opens the link may sign in.
+        // A presented nonce that does not match is rejected and does not consume the token.
         let nonce_matched = if let Some(ref stored) = token_request_nonce_hash {
-            let Some(cn) = client_request_nonce.filter(|s| !s.is_empty()) else {
-                return Err(MagicConsumeError::Invalid);
-            };
-            if !Self::stored_nonce_hash_matches(stored, cn) {
-                return Err(MagicConsumeError::NonceMismatch);
+            if let Some(cn) = client_request_nonce.filter(|s| !s.is_empty()) {
+                if !Self::stored_nonce_hash_matches(stored, cn) {
+                    return Err(MagicConsumeError::NonceMismatch);
+                }
+                true
+            } else {
+                false
             }
-            true
         } else {
             false
         };
