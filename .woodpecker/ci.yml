@@ -24,9 +24,21 @@ steps:
     pull: false
     commands:
       - |
-        until PGPASSWORD=postgres psql -h postgres -U postgres -d flight_vis_test -c 'SELECT 1' >/dev/null 2>&1; do
+        set -eu
+        i=0
+        while [ "$i" -lt 300 ]; do
+          if PGPASSWORD=postgres psql -h postgres -U postgres -d flight_vis_test -c 'SELECT 1' >/dev/null 2>&1; then
+            echo "postgres ready after ${i}s"
+            exit 0
+          fi
+          i=$((i + 1))
           sleep 1
         done
+        echo "postgres not ready after 300s"
+        echo "--- psql diagnostics (postgres service) ---"
+        PGPASSWORD=postgres psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=0 -c 'SELECT version();' 2>&1 || true
+        pg_isready -h postgres -U postgres 2>&1 || true
+        exit 1
 
   - name: postgres-owner-migration-smoke
     image: postgres:18-alpine
@@ -41,7 +53,7 @@ steps:
         SQL
 
   - name: rust-check
-    image: fv-ci:rust-1.89-bookworm
+    image: fv-ci:rust-1.98-bookworm
     pull: false
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
@@ -59,6 +71,7 @@ steps:
     commands:
       - npm ci
       - npm run build
+      - node scripts/verify-prod-no-kiosk-globe-stub.mjs
       - node scripts/check-dist-inline.mjs
       - npm run lint
       - node scripts/voseo-check.mjs

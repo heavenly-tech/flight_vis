@@ -1,6 +1,9 @@
 # Woodpecker workflow: docker build + check-i18n on omarchibald (linux/amd64).
 # Build context is CI_WORKSPACE (/woodpecker/src); plain `docker build .` is correct.
 # Former GHA `docker-arm64` job is omitted (no linux/arm64 agent).
+depends_on:
+  - ci
+
 when:
   - event: pull_request
   - event: push
@@ -16,7 +19,8 @@ steps:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
-      - export IMAGE="flight_vis:ci-${CI_PIPELINE_NUMBER}-${CI_COMMIT_SHA:0:12}"
+      - SHA12="$(printf '%.12s' "$CI_COMMIT_SHA")"
+      - export IMAGE="flight_vis:ci-${CI_PIPELINE_NUMBER}-${SHA12}"
       - export RUN_NAME="flight-vis-i18n-${CI_PIPELINE_NUMBER}"
       - docker build -t "${IMAGE}" .
       - docker run --rm --name "${RUN_NAME}" "${IMAGE}" /app/flight_vis check-i18n
@@ -29,7 +33,8 @@ steps:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
-      - export IMAGE="flight_vis:ci-${CI_PIPELINE_NUMBER}-${CI_COMMIT_SHA:0:12}"
+      - SHA12="$(printf '%.12s' "$CI_COMMIT_SHA")"
+      - export IMAGE="flight_vis:ci-${CI_PIPELINE_NUMBER}-${SHA12}"
       - export RUN_NAME="flight-vis-i18n-${CI_PIPELINE_NUMBER}"
       - docker rm -f "${RUN_NAME}" 2>/dev/null || true
       - docker rmi "${IMAGE}" 2>/dev/null || true

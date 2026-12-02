@@ -13,7 +13,7 @@ cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
 npm ci && npm run build
 ```
 
-`npm test` is the cargo test command. Woodpecker (`.woodpecker/`) runs `check` on every PR and `main` push, `docker` on `main` push (amd64 + arm64 matrix), and `e2e` on `main` push plus non-draft PRs (or PRs with the `ready` label).
+`npm test` is the cargo test command. Woodpecker (`.woodpecker/` on **ci.heavenly.cl**, `platform: linux/amd64`) runs workflow **`ci`** on every PR and `main` push; **`docker`** and **`e2e`** start only after **`ci`** succeeds (`depends_on`). **`docker`** also runs on PRs. **`e2e`** runs on `main` push plus non-draft PRs (or PRs with the `ready` label). There is no arm64 CI agent.
 
 Video round-trip tests spawn ffmpeg. If `ffmpeg` is missing they print `skipping video integration` and return. Slug, video-id, and body-limit tests do not need ffmpeg.
 

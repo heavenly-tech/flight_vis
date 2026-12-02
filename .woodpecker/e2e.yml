@@ -1,5 +1,8 @@
 # Woodpecker workflow: Playwright e2e (omarchibald, linux/amd64).
 # Skips draft PRs unless the `ready` label is present (matches former GHA `if`).
+depends_on:
+  - ci
+
 when:
   - event: push
     branch: main
@@ -28,9 +31,21 @@ steps:
     pull: false
     commands:
       - |
-        until PGPASSWORD=postgres psql -h postgres -U postgres -d flight_vis_test -c 'SELECT 1' >/dev/null 2>&1; do
+        set -eu
+        i=0
+        while [ "$i" -lt 300 ]; do
+          if PGPASSWORD=postgres psql -h postgres -U postgres -d flight_vis_test -c 'SELECT 1' >/dev/null 2>&1; then
+            echo "postgres ready after ${i}s"
+            exit 0
+          fi
+          i=$((i + 1))
           sleep 1
         done
+        echo "postgres not ready after 300s"
+        echo "--- psql diagnostics (postgres service) ---"
+        PGPASSWORD=postgres psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=0 -c 'SELECT version();' 2>&1 || true
+        pg_isready -h postgres -U postgres 2>&1 || true
+        exit 1
 
   - name: e2e
     image: mcr.microsoft.com/playwright:v1.61.1-noble
@@ -43,6 +58,7 @@ steps:
       - apt-get install -y --no-install-recommends curl ca-certificates ffmpeg libssl-dev pkg-config
       - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.98.0
       - export PATH="$HOME/.cargo/bin:$PATH"
+      - rustc --version
       - node scripts/e2e-seed.mjs
       - npm ci
       - npm run test:e2e
