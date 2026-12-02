@@ -1,6 +1,7 @@
 # Woodpecker workflow: docker build + check-i18n on omarchibald (linux/amd64).
 # Build context is CI_WORKSPACE (/woodpecker/src); plain `docker build .` is correct.
 # Former GHA `docker-arm64` job is omitted (no linux/arm64 agent).
+# Shell locals in commands use $$ — Woodpecker 3.20.1 substitutes $VAR before the shell runs.
 depends_on:
   - ci
 
@@ -19,11 +20,11 @@ steps:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
-      - SHA12="$(printf '%.12s' "$CI_COMMIT_SHA")"
-      - export IMAGE="flight_vis:ci-${CI_PIPELINE_NUMBER}-${SHA12}"
+      - SHA12="$$(printf '%.12s' "$CI_COMMIT_SHA")"
+      - export IMAGE="flight_vis:ci-${CI_PIPELINE_NUMBER}-$${SHA12}"
       - export RUN_NAME="flight-vis-i18n-${CI_PIPELINE_NUMBER}"
-      - docker build -t "${IMAGE}" .
-      - docker run --rm --name "${RUN_NAME}" "${IMAGE}" /app/flight_vis check-i18n
+      - docker build -t "$${IMAGE}" .
+      - docker run --rm --name "$${RUN_NAME}" "$${IMAGE}" /app/flight_vis check-i18n
 
   - name: docker-cleanup
     image: docker:27.4.0-cli
@@ -33,11 +34,11 @@ steps:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
-      - SHA12="$(printf '%.12s' "$CI_COMMIT_SHA")"
-      - export IMAGE="flight_vis:ci-${CI_PIPELINE_NUMBER}-${SHA12}"
+      - SHA12="$$(printf '%.12s' "$CI_COMMIT_SHA")"
+      - export IMAGE="flight_vis:ci-${CI_PIPELINE_NUMBER}-$${SHA12}"
       - export RUN_NAME="flight-vis-i18n-${CI_PIPELINE_NUMBER}"
-      - docker rm -f "${RUN_NAME}" 2>/dev/null || true
-      - docker rmi "${IMAGE}" 2>/dev/null || true
+      - docker rm -f "$${RUN_NAME}" 2>/dev/null || true
+      - docker rmi "$${IMAGE}" 2>/dev/null || true
 
   - name: cleanup
     image: alpine:3.20

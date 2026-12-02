@@ -1,4 +1,5 @@
 # Woodpecker workflow: check (omarchibald agent, linux/amd64). Label style matches heavenly-tech/ledger .woodpecker/ci.yml.
+# Shell locals in commands use $$ — Woodpecker 3.20.1 substitutes $VAR before the shell runs.
 when:
   - event: pull_request
   - event: push
@@ -26,12 +27,12 @@ steps:
       - |
         set -eu
         i=0
-        while [ "$i" -lt 300 ]; do
+        while [ "$$i" -lt 300 ]; do
           if PGPASSWORD=postgres psql -h postgres -U postgres -d flight_vis_test -c 'SELECT 1' >/dev/null 2>&1; then
-            echo "postgres ready after ${i}s"
+            echo "postgres ready after $${i}s"
             exit 0
           fi
-          i=$((i + 1))
+          i=$$((i + 1))
           sleep 1
         done
         echo "postgres not ready after 300s"
@@ -91,8 +92,8 @@ steps:
         fi
       - |
         for f in e2e-csp-hooks.js e2e-live-csp-sse.js; do
-          if [ -f "dist/$f" ]; then
-            echo "dist/ must not ship $f (scripts/e2e-gateway only)"
+          if [ -f "dist/$$f" ]; then
+            echo "dist/ must not ship $$f (scripts/e2e-gateway only)"
             exit 1
           fi
         done
