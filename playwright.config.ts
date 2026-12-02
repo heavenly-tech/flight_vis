@@ -42,6 +42,7 @@ export default defineConfig({
         /kiosk-cesium-artifacts\.spec\.ts/,
         /kiosk-real-tiles-artifacts\.spec\.ts/,
         /kiosk-terrain-artifacts\.spec\.ts/,
+        /kiosk-draw-limit-tile-benchmark\.spec\.ts/,
       ],
       use: {
         baseURL: "http://127.0.0.1:5173",

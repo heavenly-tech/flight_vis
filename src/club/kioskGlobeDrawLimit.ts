@@ -94,7 +94,8 @@ export function attachKioskGlobeDrawLimit(
       frustum.far = Math.min(2_000_000, radiusM * 1.2);
     }
     if (imageryLayer) {
-      Reflect.set(imageryLayer, "rectangle", limitRect);
+      // ImageryLayer.rectangle is getter-only; cull via internal _rectangle.
+      (imageryLayer as unknown as { _rectangle: Rectangle })._rectangle = limitRect;
     }
     scene.requestRender();
   };
