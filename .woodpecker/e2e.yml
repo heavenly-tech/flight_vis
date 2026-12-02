@@ -58,7 +58,10 @@ steps:
     commands:
       - export PLAYWRIGHT_BROWSERS_PATH="$CI_WORKSPACE/.cache/ms-playwright"
       - apt-get update
-      - apt-get install -y --no-install-recommends curl ca-certificates ffmpeg libssl-dev pkg-config
+      - apt-get install -y --no-install-recommends curl ca-certificates ffmpeg libssl-dev pkg-config gnupg
+      - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+      - apt-get install -y --no-install-recommends nodejs
+      - node --version
       - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.98.0
       - export PATH="$$HOME/.cargo/bin:$$PATH"
       - rustc --version
