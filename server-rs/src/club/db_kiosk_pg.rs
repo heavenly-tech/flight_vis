@@ -1,7 +1,10 @@
 use crate::club::{
     db::{ClubDb, DbError},
     db_club_lifecycle::validate_icao,
-    kiosk_qr::{clamp_kiosk_qr_layout, default_kiosk_qr_layout, DEFAULT_PREVIEW_ASPECT},
+    kiosk_qr::{
+        clamp_kiosk_draw_distance_km, clamp_kiosk_qr_layout, default_kiosk_qr_layout,
+        DEFAULT_PREVIEW_ASPECT,
+    },
 };
 use serde::Serialize;
 use sqlx::Row;
@@ -58,12 +61,14 @@ pub struct KioskQrLayoutRow {
     pub size: f64,
     pub rev: i64,
     pub checkin_qr_visible: bool,
+    pub draw_distance_km: i32,
 }
 
 impl ClubDb {
     pub async fn kiosk_qr_layout(&self, club_id: &str) -> Result<KioskQrLayoutRow, DbError> {
         let row = sqlx::query(
-            "SELECT kiosk_qr_x, kiosk_qr_y, kiosk_qr_size, kiosk_layout_rev, kiosk_checkin_qr_visible
+            "SELECT kiosk_qr_x, kiosk_qr_y, kiosk_qr_size, kiosk_layout_rev, kiosk_checkin_qr_visible,
+                    kiosk_draw_distance_km
              FROM clubs WHERE id = $1",
         )
         .bind(club_id)
@@ -74,6 +79,7 @@ impl ClubDb {
         let size: Option<f64> = row.try_get(2)?;
         let rev: i64 = row.try_get(3)?;
         let checkin_qr_visible: bool = row.try_get(4)?;
+        let draw_km: Option<i32> = row.try_get(5)?;
         let layout = match (x, y, size) {
             (Some(x), Some(y), Some(size)) => {
                 clamp_kiosk_qr_layout(x, y, size, DEFAULT_PREVIEW_ASPECT)
@@ -86,6 +92,7 @@ impl ClubDb {
             size: layout.size,
             rev,
             checkin_qr_visible,
+            draw_distance_km: clamp_kiosk_draw_distance_km(draw_km),
         })
     }
 
@@ -142,18 +149,34 @@ impl ClubDb {
         y: f64,
         size: f64,
         aspect: f64,
+        draw_distance_km: Option<i32>,
     ) -> Result<KioskQrLayoutRow, DbError> {
         let layout = clamp_kiosk_qr_layout(x, y, size, aspect);
-        sqlx::query(
-            "UPDATE clubs SET kiosk_qr_x = $1, kiosk_qr_y = $2, kiosk_qr_size = $3,
-             kiosk_layout_rev = kiosk_layout_rev + 1 WHERE id = $4",
-        )
-        .bind(layout.x)
-        .bind(layout.y)
-        .bind(layout.size)
-        .bind(club_id)
-        .execute(&self.pool)
-        .await?;
+        let draw_km = draw_distance_km.map(clamp_kiosk_draw_distance_km);
+        if let Some(km) = draw_km {
+            sqlx::query(
+                "UPDATE clubs SET kiosk_qr_x = $1, kiosk_qr_y = $2, kiosk_qr_size = $3,
+                 kiosk_draw_distance_km = $4, kiosk_layout_rev = kiosk_layout_rev + 1 WHERE id = $5",
+            )
+            .bind(layout.x)
+            .bind(layout.y)
+            .bind(layout.size)
+            .bind(km)
+            .bind(club_id)
+            .execute(&self.pool)
+            .await?;
+        } else {
+            sqlx::query(
+                "UPDATE clubs SET kiosk_qr_x = $1, kiosk_qr_y = $2, kiosk_qr_size = $3,
+                 kiosk_layout_rev = kiosk_layout_rev + 1 WHERE id = $4",
+            )
+            .bind(layout.x)
+            .bind(layout.y)
+            .bind(layout.size)
+            .bind(club_id)
+            .execute(&self.pool)
+            .await?;
+        }
         self.kiosk_qr_layout(club_id).await
     }
 

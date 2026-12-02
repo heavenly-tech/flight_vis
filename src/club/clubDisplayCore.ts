@@ -10,6 +10,8 @@ import {
   createKioskQrLayoutEditor,
   type KioskQrLayoutEditor,
 } from "./kioskQrLayoutEditor";
+import { createKioskLayoutDrawPanel, type KioskLayoutDrawPanel } from "./kioskLayoutDrawPanel";
+import { clampKioskDrawDistanceKm } from "./kioskDrawDistance";
 import { startClubPage } from "./i18nPage";
 import {
   computeKioskView,
@@ -122,6 +124,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
   let sessionEnded = false;
   let canEditKioskLayout = false;
   let layoutEditor: KioskQrLayoutEditor | null = null;
+  let drawDistancePanel: KioskLayoutDrawPanel | null = null;
   let mapPanController: KioskMapPanController | null = null;
   let recenterBtn: HTMLButtonElement | null = null;
   let editLayoutBtn: HTMLButtonElement | null = null;
@@ -169,6 +172,8 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     }
     layoutEditor?.destroy();
     layoutEditor = null;
+    drawDistancePanel?.destroy();
+    drawDistancePanel = null;
     mapPanController?.unbind();
     mapPanController = null;
     onRedirectToLogin(kioskLoginUrl);
@@ -345,6 +350,23 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       editLayoutBtn = createEditLayoutToggleButton(toolbarLocal, (on) => {
         layoutEditor?.setEditMode(on);
         layoutEditor?.syncChrome();
+        drawDistancePanel?.syncChrome();
+      });
+    }
+
+    if (!drawDistancePanel) {
+      drawDistancePanel = createKioskLayoutDrawPanel({
+        anchorToolbar: toolbarLocal,
+        getLayout: () => layout,
+        setLayout: (next) => {
+          layout = next;
+        },
+        getAspect: viewportAspect,
+        onDrawDistanceKmChange: (km) => {
+          globeHandle?.setDrawDistanceKm(km);
+        },
+        canEdit: () =>
+          Boolean(layoutEditor?.isEditMode()) && canEditKioskLayout && !unattendedKiosk,
       });
     }
 
@@ -1200,6 +1222,13 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     mapContainer?.appendChild(marker);
   }
 
+  function applyLayoutDrawDistanceFromServer(): void {
+    const km = clampKioskDrawDistanceKm(layout.drawDistanceKm);
+    layout.drawDistanceKm = km;
+    globeHandle?.setDrawDistanceKm(km);
+    drawDistancePanel?.syncChrome();
+  }
+
   async function fetchLayout(): Promise<void> {
     if (sessionEnded) return;
     const res = await fetch("/api/display/kiosk-layout", { credentials: "same-origin" });
@@ -1213,6 +1242,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (typeof layout.checkinQrVisible === "boolean") {
       clubQrVisible = layout.checkinQrVisible;
     }
+    applyLayoutDrawDistanceFromServer();
     paintQr();
     if (showQr() && !qr.src) refreshQrImage();
   }
@@ -1231,6 +1261,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       if (sessionEnded) return;
       try {
         layout = JSON.parse((ev as MessageEvent).data) as KioskQrLayout;
+        applyLayoutDrawDistanceFromServer();
         if (typeof layout.checkinQrVisible === "boolean") {
           clubQrVisible = layout.checkinQrVisible;
         }
@@ -1309,7 +1340,12 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
 
   window.addEventListener("fv-locale-change", () => {
     if (recenterBtn) recenterBtn.textContent = t("kiosk.recenter");
-    if (editLayoutBtn) editLayoutBtn.textContent = t("kiosk.editLayout");
+    if (editLayoutBtn) {
+      editLayoutBtn.textContent = t("kiosk.editVisualization");
+      editLayoutBtn.setAttribute("aria-label", t("kiosk.editVisualizationToggleAria"));
+      editLayoutBtn.title = t("kiosk.editVisualization");
+    }
+    drawDistancePanel?.syncLocale();
   });
 
   localToggleBtn?.addEventListener("click", () => {

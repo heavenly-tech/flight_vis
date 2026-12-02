@@ -612,6 +612,7 @@ async fn kiosk_layout_admin_clamps_and_display_sse_rev() {
                 .method("PATCH")
                 .uri("/api/admin/kiosk-layout")
                 .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
                 .header(header::COOKIE, cookie.clone())
                 .body(Body::from(
                     r#"{"x":0.99,"y":0.99,"size":0.9,"aspect":1.7777777778}"#,
@@ -679,6 +680,7 @@ async fn kiosk_layout_patch_rejects_non_admin_and_invalid_body() {
                 .method("PATCH")
                 .uri("/api/admin/kiosk-layout")
                 .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
                 .header(header::COOKIE, pilot_cookie)
                 .body(Body::from(
                     r#"{"x":0.5,"y":0.5,"size":0.22,"aspect":1.7777777778}"#,
@@ -696,6 +698,7 @@ async fn kiosk_layout_patch_rejects_non_admin_and_invalid_body() {
                 .method("PATCH")
                 .uri("/api/admin/kiosk-layout")
                 .header(header::CONTENT_TYPE, "application/json")
+                .header("sec-fetch-site", "same-origin")
                 .header(header::COOKIE, admin_cookie.clone())
                 .body(Body::from(
                     r#"{"x":null,"y":0.5,"size":0.22,"aspect":1.7777777778}"#,

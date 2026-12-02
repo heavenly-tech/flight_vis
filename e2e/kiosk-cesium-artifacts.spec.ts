@@ -85,7 +85,7 @@ test("capture real Cesium kiosk PR screenshots", async ({ page }) => {
   await page.goto("/club-screen.html?layoutEdit=1&e2eGlobeHooks=1", { waitUntil: "networkidle" });
   await waitForRealKioskGlobe(page);
   await expect(page.locator("#qr-wrap .kiosk-qr-resize-handle")).toBeVisible();
-  await saveKioskArtifactShot(page, "kiosk-cesium-edit-layout-over-3d.png");
+  await saveKioskArtifactShot(page, "kiosk-cesium-edit-visualization-over-3d.png");
 
   // 4. 2D WebGL failure fallback
   await page.addInitScript(() => {

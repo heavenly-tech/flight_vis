@@ -423,7 +423,13 @@
     "detailAltitude": "Altitude",
     "detailSpeed": "Speed",
     "focusedAircraftAria": "Selected aircraft details",
-    "editLayout": "Edit layout",
+    "editVisualization": "Edit visualization",
+    "editVisualizationPanelTitle": "Edit visualization",
+    "editVisualizationToggleAria": "Turn kiosk visualization editing on or off",
+    "editVisualizationPanelAria": "Kiosk visualization options",
+    "drawDistance": "Draw distance",
+    "drawDistanceKm": "{km} km",
+    "drawDistanceHelp": "Limits how much terrain and imagery load around the map in 3D.",
     "recenter": "Recenter"
   },
   "globe": {

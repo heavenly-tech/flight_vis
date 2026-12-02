@@ -31,7 +31,7 @@ describe("safeNextPath", () => {
 });
 
 describe("loginDestinationAfterAccountAuth", () => {
-  it("maps removed kiosk layout admin URL to live layout edit", () => {
+  it("maps removed kiosk layout admin URL to live visualization edit", () => {
     expect(loginDestinationAfterAccountAuth("/club-admin-kiosk-layout.html")).toBe(
       "/club-screen.html?layoutEdit=1",
     );

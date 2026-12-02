@@ -7,6 +7,7 @@ import {
   ConstantProperty,
   Entity,
   HeadingPitchRange,
+  HeightReference,
   HorizontalOrigin,
   LabelStyle,
   ColorGeometryInstanceAttribute,
@@ -22,7 +23,7 @@ import {
   GeometryInstance,
 } from "cesium";
 import { e2eGlobeHooksEnabled } from "../e2eGlobeHooks";
-import { createGlobeScene, ESRI_CREDIT_TEXT } from "../viz/globeScene";
+import { createGlobeScene, ESRI_CREDIT_TEXT, type GlobeTerrainMode } from "../viz/globeScene";
 import {
   configureMobileTouchControls,
   formatAircraftLabelText,
@@ -40,11 +41,13 @@ import {
   kioskGlobeDataView,
   resolveKioskGlobeCameraTarget,
 } from "./kioskGlobeLogic";
+import { attachKioskGlobeDrawLimit, type KioskDrawLimitController } from "./kioskGlobeDrawLimit";
+import { clampKioskDrawDistanceKm, KIOSK_DRAW_DISTANCE_KM_DEFAULT } from "./kioskDrawDistance";
 import type { KioskViewResult } from "./kioskMapView";
 
 export { KIOSK_GLOBE_FOLLOW_IDLE_MS };
 
-const FOLLOW_PITCH_RAD = CesiumMath.toRadians(-32);
+const FOLLOW_PITCH_RAD = CesiumMath.toRadians(-40);
 const BASE_RANGE_M = 12_000;
 const FOCUS_RANGE_M = 4_200;
 const OVERVIEW_MIN_RANGE_M = 8_500;
@@ -68,6 +71,7 @@ export type KioskGlobeSceneCallbacks = {
 };
 
 export type KioskGlobeSceneHandle = {
+  setDrawDistanceKm: (km: number) => void;
   sync: (input: {
     aircraft: KioskGlobeAircraft[];
     trails: RenderTrailItem[];
@@ -83,6 +87,9 @@ export type KioskGlobeSceneHandle = {
 
 export type FvKioskGlobeE2e = {
   getRenderer: () => "cesium";
+  getTerrainMode?: () => GlobeTerrainMode;
+  getCameraPitchDeg?: () => number;
+  getDrawDistanceKm?: () => number;
   pickAircraft: (tail: string) => boolean;
   getView: () => string;
   painted: boolean;
@@ -120,7 +127,9 @@ export async function createKioskGlobeScene(
     maxResolutionScale: 1.25,
     maximumRequestsPerServer: 6,
     tileCacheSize: 192,
-    terrain: "ellipsoid",
+    terrain: "default",
+    terrainMaximumScreenSpaceError: 3,
+    depthTestAgainstTerrain: true,
     onPostRender: () => {
       painted = true;
     },
@@ -128,6 +137,11 @@ export async function createKioskGlobeScene(
 
   const widget = globe.widget;
   configureMobileTouchControls(widget.scene.screenSpaceCameraController);
+
+  let drawLimitKm = KIOSK_DRAW_DISTANCE_KM_DEFAULT;
+  let drawLimitCtrl: KioskDrawLimitController | null = null;
+  const defaultCenter = { lat: -33.456, lon: -70.548 };
+  drawLimitCtrl = attachKioskGlobeDrawLimit(widget, defaultCenter, drawLimitKm);
 
   let destroyed = false;
   let painted = false;
@@ -220,6 +234,7 @@ export async function createKioskGlobeScene(
           color: isFocused ? Color.fromCssColorString("#0284c7") : Color.fromCssColorString("#ff5500"),
           outlineColor: Color.WHITE,
           outlineWidth: 2,
+          heightReference: HeightReference.NONE,
         }),
         label: {
           text: label,
@@ -262,6 +277,7 @@ export async function createKioskGlobeScene(
           color: Color.fromCssColorString("#22c55e"),
           outlineColor: Color.WHITE,
           outlineWidth: 2,
+          heightReference: HeightReference.CLAMP_TO_GROUND,
         }),
         label: {
           text: base.icao,
@@ -298,6 +314,12 @@ export async function createKioskGlobeScene(
     }
   }
 
+  function applyDrawLimitFromBase(base: { lat: number; lon: number } | null): void {
+    if (base) {
+      drawLimitCtrl?.setCenter({ lat: base.lat, lon: base.lon });
+    }
+  }
+
   function applyCamera(
     view: KioskViewResult,
     aircraft: KioskGlobeAircraft[],
@@ -305,6 +327,7 @@ export async function createKioskGlobeScene(
     focusedKey: string | null,
   ): void {
     if (followCtrl.isFollowPaused()) return;
+    applyDrawLimitFromBase(base);
 
     const target = resolveKioskGlobeCameraTarget({
       focusedKey,
@@ -426,6 +449,9 @@ export async function createKioskGlobeScene(
   if (e2eGlobeHooksEnabled()) {
     window.__fvKioskGlobe = {
       getRenderer: () => "cesium",
+      getTerrainMode: () => globe.getTerrainMode(),
+      getCameraPitchDeg: () => CesiumMath.toDegrees(widget.camera.pitch),
+      getDrawDistanceKm: () => drawLimitKm,
       pickAircraft: (tail: string) => {
         const ac = lastAircraft.find((a) => a.tail === tail);
         if (!ac) return false;
@@ -440,6 +466,12 @@ export async function createKioskGlobeScene(
   }
 
   return {
+    setDrawDistanceKm: (km: number) => {
+      drawLimitKm = clampKioskDrawDistanceKm(km);
+      drawLimitCtrl?.setDrawDistanceKm(drawLimitKm);
+      container.dataset.drawDistanceKm = String(drawLimitKm);
+      globe.requestRender();
+    },
     sync: (input) => {
       if (destroyed) return;
       lastView = input.view;
@@ -494,6 +526,8 @@ export async function createKioskGlobeScene(
       pickHandler.destroy();
       detachGestures();
       container.removeEventListener("dblclick", onDblClick);
+      drawLimitCtrl?.destroy();
+      drawLimitCtrl = null;
       followCtrl.detach();
       for (const key of [...trailPrimitives.keys()]) removeTrail(key);
       for (const ent of aircraftEntities.values()) widget.entities.remove(ent);

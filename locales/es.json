@@ -423,7 +423,13 @@
     "detailAltitude": "Altitud",
     "detailSpeed": "Velocidad",
     "focusedAircraftAria": "Detalle de aeronave seleccionada",
-    "editLayout": "Editar diseño",
+    "editVisualization": "Editar visualización",
+    "editVisualizationPanelTitle": "Editar visualización",
+    "editVisualizationToggleAria": "Activa o desactiva la edición de la visualización del quiosco",
+    "editVisualizationPanelAria": "Opciones de visualización del quiosco",
+    "drawDistance": "Distancia de dibujo",
+    "drawDistanceKm": "{km} km",
+    "drawDistanceHelp": "Limita cuánto terreno e imágenes se dibujan alrededor del mapa en 3D.",
     "recenter": "Recentrar"
   },
   "globe": {
