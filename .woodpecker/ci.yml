@@ -54,11 +54,14 @@ steps:
         SQL
 
   - name: rust-check
-    image: fv-ci:rust-1.98-bookworm
+    image: rust:1.98.0-bookworm
     pull: false
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
     commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config
+      - rustup component add rustfmt clippy
       - |
         DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
           cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
