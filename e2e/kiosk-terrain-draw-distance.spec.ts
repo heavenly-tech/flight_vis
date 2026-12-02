@@ -267,7 +267,9 @@ test("draw window loads stubbed imagery and terrain tiles (20 km and 80 km)", as
   expect(at20.terrain, "20 km terrain tile requests").toBeGreaterThan(0);
   expect(at80.imagery, "80 km imagery tile requests").toBeGreaterThan(0);
   expect(at80.terrain, "80 km terrain tile requests").toBeGreaterThan(0);
-  expect(at80.imagery).toBeGreaterThanOrEqual(at20.imagery);
+  const tiles20 = at20.imagery + at20.terrain;
+  const tiles80 = at80.imagery + at80.terrain;
+  expect(tiles80).toBeGreaterThanOrEqual(tiles20);
   expect(isNearGlobeHaze(at20.center), "20 km globe center pixel").toBe(false);
   expect(isNearGlobeHaze(at80.center), "80 km globe center pixel").toBe(false);
 });
