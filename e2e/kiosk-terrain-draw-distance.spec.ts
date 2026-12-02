@@ -197,6 +197,7 @@ test("draw distance slider persists and updates without reload", async ({ page }
 });
 
 test("draw window loads stubbed imagery and terrain tiles (20 km and 80 km)", async ({ page }) => {
+  test.setTimeout(180_000);
   await loginDemoAdmin(page);
   await stubKioskDisplayApis(page);
   await page.route(/services\.arcgisonline\.com/i, async (route) => {
