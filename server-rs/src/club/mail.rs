@@ -428,11 +428,7 @@ impl Mailer {
     }
 
     #[cfg(test)]
-    pub async fn wait_for_captured_to(
-        &self,
-        email: &str,
-        timeout: std::time::Duration,
-    ) -> String {
+    pub async fn wait_for_captured_to(&self, email: &str, timeout: std::time::Duration) -> String {
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             if let Some(body) = self

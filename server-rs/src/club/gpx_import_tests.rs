@@ -473,11 +473,8 @@ async fn gpx_import_rate_limited_with_retry_after() {
         .await
         .unwrap();
     let now = crate::now_secs();
-    fx.gpx_import_account_throttle.test_seed_hits(
-        &account_id,
-        GPX_IMPORT_MAX_PER_ACCOUNT,
-        now,
-    );
+    fx.gpx_import_account_throttle
+        .test_seed_hits(&account_id, GPX_IMPORT_MAX_PER_ACCOUNT, now);
     let gpx = sample_gpx("CC-RL01", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
     let (st, hdrs, b) = post_import(
         &mut fx.router,
