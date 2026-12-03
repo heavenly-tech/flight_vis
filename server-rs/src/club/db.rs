@@ -2867,6 +2867,7 @@ impl ClubDb {
                 .set_club_ops_contact_emails(&club_id, &["ops@demo.test".to_string()])
                 .await;
             self.ensure_e2e_join_club(t).await?;
+            self.ensure_e2e_locale_pilot(&club_id, t).await?;
             // Ensure demo club has a base aerodrome
             let base = self.club_base_aerodrome(&club_id).await?;
             if base.icao.is_none() || base.lat.is_none() || base.lon.is_none() {
@@ -2990,6 +2991,41 @@ impl ClubDb {
             .set_club_ops_contact_emails(&club_id, &["ops@demo.test".to_string()])
             .await;
         self.ensure_e2e_join_club(t).await?;
+        self.ensure_e2e_locale_pilot(&club_id, t).await?;
+        Ok(())
+    }
+
+    /// Dedicated pilot for `e2e/locale-persist.spec.ts`.
+    /// Saved locale wins over Accept-Language, and Playwright shares one database,
+    /// so that spec must not write `admin@demo.test`.
+    async fn ensure_e2e_locale_pilot(&self, club_id: &str, now: i64) -> Result<(), DbError> {
+        let email = "locale-persist@demo.test";
+        let exists: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pilots WHERE club_id = $1 AND lower(email) = lower($2)",
+        )
+        .bind(club_id)
+        .bind(email)
+        .fetch_one(&self.pool)
+        .await?;
+        if exists > 0 {
+            return Ok(());
+        }
+        let id = new_id();
+        let hash = auth::hash_password("password12").map_err(|_| DbError::protocol("hash"))?;
+        sqlx::query(
+            "INSERT INTO pilots (id, club_id, name, email, license_no, status, role, password_hash,
+             email_verified_at, created_at) VALUES
+             ($1, $2, 'E2E Locale', $3, 'LOC-1', 'approved', 'pilot', $4, $5, $5)",
+        )
+        .bind(&id)
+        .bind(club_id)
+        .bind(email)
+        .bind(&hash)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        self.ensure_membership_row(&id, club_id, "pilot", "active")
+            .await?;
         Ok(())
     }
 
@@ -3186,6 +3222,58 @@ mod tests {
         db.add_checkout(&pilot_a, "C152", None, None).await.unwrap();
         db.add_checkout(&pilot_b, "C152", None, None).await.unwrap();
         (club, pilot_a, pilot_b, ac)
+    }
+
+    #[serial]
+    #[tokio::test]
+    async fn seed_demo_adds_locale_persist_pilot_and_leaves_admin_locale_unset() {
+        let db = ClubDb::open_test().await.unwrap();
+        db.seed_demo_if_empty().await.unwrap();
+        let club = db.default_club_id().await.unwrap();
+
+        let locale_pilot = sqlx::query(
+            "SELECT status, role, locale FROM pilots
+             WHERE club_id = $1 AND lower(email) = lower('locale-persist@demo.test')",
+        )
+        .bind(&club)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        let status: String = locale_pilot.try_get(0).unwrap();
+        let role: String = locale_pilot.try_get(1).unwrap();
+        let locale: Option<String> = locale_pilot.try_get(2).unwrap();
+        assert_eq!(status, "approved");
+        assert_eq!(role, "pilot");
+        assert_eq!(locale, None);
+
+        let admin_locale: Option<String> = sqlx::query_scalar(
+            "SELECT locale FROM pilots WHERE club_id = $1 AND lower(email) = lower('admin@demo.test')",
+        )
+        .bind(&club)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(admin_locale, None);
+
+        db.seed_demo_if_empty().await.unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pilots WHERE lower(email) = lower('locale-persist@demo.test')",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(count, 1);
+
+        let now = now_ms();
+        db.login_password(
+            &club,
+            "locale-persist@demo.test",
+            "password12",
+            now,
+            "127.0.0.1",
+        )
+        .await
+        .expect("locale pilot can sign in");
     }
 
     async fn pilot_device_with_checkin(db: &ClubDb, pilot_id: &str, club_id: &str) -> String {
