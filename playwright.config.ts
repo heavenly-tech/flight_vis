@@ -15,6 +15,11 @@ const apiEnv = {
   PORT: e2eApiPort,
 };
 
+const apiReleaseBinary = "server-rs/target/release/flight_vis";
+const apiWebServerCommand = process.env.CI
+  ? apiReleaseBinary
+  : "npm run prebuild && npx tsc --noEmit && npx vite build && cargo +1.98.0 run --release --manifest-path server-rs/Cargo.toml";
+
 const swiftShaderArgs = [
   "--use-gl=angle",
   "--use-angle=swiftshader",
@@ -46,6 +51,11 @@ export default defineConfig({
       ],
       use: {
         baseURL: "http://127.0.0.1:5173",
+        locale: "es-CL",
+        timezoneId: "America/Santiago",
+        extraHTTPHeaders: {
+          "Accept-Language": "es-CL,es;q=0.9",
+        },
       },
     },
     {
@@ -78,8 +88,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command:
-        "npm run build && cargo +1.98.0 run --release --manifest-path server-rs/Cargo.toml",
+      command: apiWebServerCommand,
       url: `http://127.0.0.1:${e2eApiPort}/api/health`,
       env: apiEnv,
       timeout: 300_000,

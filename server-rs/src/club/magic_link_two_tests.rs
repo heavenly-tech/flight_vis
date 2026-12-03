@@ -615,19 +615,9 @@ fn hidden_next(html: &str) -> String {
 }
 
 async fn wait_mail(mailer: &Mailer, email: &str) -> String {
-    for _ in 0..50 {
-        if let Some(body) = mailer
-            .captured()
-            .into_iter()
-            .rev()
-            .find(|m| m.to == email)
-            .map(|m| m.body)
-        {
-            return body;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("no mail for {email}");
+    mailer
+        .wait_for_captured_to(email, std::time::Duration::from_secs(30))
+        .await
 }
 
 fn web_token(body: &str) -> String {

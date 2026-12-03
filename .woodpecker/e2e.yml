@@ -1,0 +1,92 @@
+# Woodpecker workflow: Playwright e2e (omarchibald, linux/amd64).
+# Skips draft PRs unless the `ready` label is present (matches former GHA `if`).
+# Shell locals in commands use $$ — Woodpecker 3.20.1 substitutes $VAR before the shell runs.
+depends_on:
+  - ci
+
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+    evaluate: 'CI_COMMIT_PULL_REQUEST_DRAFT == "false" || CI_COMMIT_PULL_REQUEST_LABELS contains "ready"'
+  - event: pull_request_metadata
+    evaluate: 'CI_COMMIT_PULL_REQUEST_DRAFT == "false" || CI_COMMIT_PULL_REQUEST_LABELS contains "ready"'
+
+labels:
+  platform: linux/amd64
+
+services:
+  - name: postgres
+    image: postgres:18-alpine
+    pull: false
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flight_vis_test
+    ports:
+      - 5432
+
+steps:
+  - name: wait-postgres
+    image: postgres:18-alpine
+    pull: false
+    commands:
+      - |
+        set -eu
+        i=0
+        while [ "$$i" -lt 300 ]; do
+          if PGPASSWORD=postgres psql -h postgres -U postgres -d flight_vis_test -c 'SELECT 1' >/dev/null 2>&1; then
+            echo "postgres ready after $${i}s"
+            exit 0
+          fi
+          i=$$((i + 1))
+          sleep 1
+        done
+        echo "postgres not ready after 300s"
+        echo "--- psql diagnostics (postgres service) ---"
+        PGPASSWORD=postgres psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=0 -c 'SELECT version();' 2>&1 || true
+        pg_isready -h postgres -U postgres 2>&1 || true
+        exit 1
+
+  - name: e2e
+    image: mcr.microsoft.com/playwright:v1.65.1-noble
+    pull: false
+    environment:
+      DEBIAN_FRONTEND: noninteractive
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
+      CI: "true"
+      PATH: /usr/local/bin:/root/.cargo/bin:/usr/bin:/bin
+    commands:
+      - export PLAYWRIGHT_BROWSERS_PATH="$CI_WORKSPACE/.cache/ms-playwright"
+      - apt-get update
+      - apt-get install -y --no-install-recommends build-essential curl ca-certificates ffmpeg libssl-dev pkg-config postgresql-client xz-utils
+      - |
+        set -eu
+        NODE_VER=22.12.0
+        ARCH=linux-x64
+        curl -fsSL "https://nodejs.org/dist/v$${NODE_VER}/node-v$${NODE_VER}-$${ARCH}.tar.xz" \
+          | tar -xJ -C /usr/local --strip-components=1
+        node --version
+        case "$$(node --version)" in v22.*) ;; *)
+          echo "expected Node.js v22.x, got $$(node --version)"
+          exit 1
+          ;;
+        esac
+      - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.98.0
+      - rustc --version
+      - node scripts/e2e-seed.mjs
+      - npm ci
+      - npm run prebuild
+      - npx tsc --noEmit
+      - npx vite build
+      - cargo +1.98.0 build --release --manifest-path server-rs/Cargo.toml
+      - npx playwright install --with-deps chromium
+      - npm run test:e2e
+
+  - name: cleanup
+    image: alpine:3.20
+    pull: false
+    when:
+      - status: [success, failure]
+    commands:
+      - rm -rf server-rs/target node_modules .cache/ms-playwright

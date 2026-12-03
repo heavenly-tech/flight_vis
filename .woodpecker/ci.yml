@@ -1,0 +1,111 @@
+# Woodpecker workflow: check (omarchibald agent, linux/amd64). Label style matches heavenly-tech/ledger .woodpecker/ci.yml.
+# Shell locals in commands use $$ — Woodpecker 3.20.1 substitutes $VAR before the shell runs.
+when:
+  - event: pull_request
+  - event: push
+    branch: main
+
+labels:
+  platform: linux/amd64
+
+services:
+  - name: postgres
+    image: postgres:18-alpine
+    pull: false
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flight_vis_test
+    ports:
+      - 5432
+
+steps:
+  - name: wait-postgres
+    image: postgres:18-alpine
+    pull: false
+    commands:
+      - |
+        set -eu
+        i=0
+        while [ "$$i" -lt 300 ]; do
+          if PGPASSWORD=postgres psql -h postgres -U postgres -d flight_vis_test -c 'SELECT 1' >/dev/null 2>&1; then
+            echo "postgres ready after $${i}s"
+            exit 0
+          fi
+          i=$$((i + 1))
+          sleep 1
+        done
+        echo "postgres not ready after 300s"
+        echo "--- psql diagnostics (postgres service) ---"
+        PGPASSWORD=postgres psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=0 -c 'SELECT version();' 2>&1 || true
+        pg_isready -h postgres -U postgres 2>&1 || true
+        exit 1
+
+  - name: postgres-owner-migration-smoke
+    image: postgres:18-alpine
+    pull: false
+    commands:
+      - |
+        PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+        DROP DATABASE IF EXISTS flight_vis_owner_test;
+        DROP ROLE IF EXISTS flightvis;
+        CREATE ROLE flightvis LOGIN NOSUPERUSER PASSWORD 'flightvis_ci_test';
+        CREATE DATABASE flight_vis_owner_test OWNER flightvis;
+        SQL
+
+  - name: rust-check
+    image: rust:1.98.0-bookworm
+    pull: false
+    environment:
+      DEBIAN_FRONTEND: noninteractive
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config
+      - rustup component add rustfmt clippy
+      - |
+        DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
+          cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
+      - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
+      - cargo test --manifest-path server-rs/Cargo.toml
+      - cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
+
+  - name: frontend
+    image: node:22-alpine
+    pull: false
+    commands:
+      - npm ci
+      - npm run build
+      - node scripts/verify-prod-no-kiosk-globe-stub.mjs
+      - node scripts/check-dist-inline.mjs
+      - npm run lint
+      - node scripts/voseo-check.mjs
+      - node scripts/check-globe-csp.mjs
+      - node scripts/check-csp-html-dist.mjs
+
+  - name: dist-bundle-checks
+    image: alpine:3.20
+    pull: false
+    commands:
+      - apk add --no-cache ripgrep
+      - |
+        if rg -q 'qrserver\.com' dist/; then
+          echo "dist/ must not reference external QR image hosts"
+          rg 'qrserver\.com' dist/
+          exit 1
+        fi
+      - |
+        for f in e2e-csp-hooks.js e2e-live-csp-sse.js; do
+          if [ -f "dist/$$f" ]; then
+            echo "dist/ must not ship $$f (scripts/e2e-gateway only)"
+            exit 1
+          fi
+        done
+
+  - name: cleanup
+    image: alpine:3.20
+    pull: false
+    when:
+      - status: [success, failure]
+    commands:
+      - rm -rf server-rs/target node_modules
