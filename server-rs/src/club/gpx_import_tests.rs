@@ -19,7 +19,7 @@ use crate::{
     AppState, LoginThrottle, OverflowPolicy,
 };
 use axum::{
-    body::{to_bytes, Body},
+    body::{to_bytes, Body, Bytes},
     extract::ConnectInfo,
     http::{header, Request, StatusCode},
 };
@@ -27,6 +27,7 @@ use futures_util::future::join;
 use serde_json::json;
 use serial_test::serial;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use tower::Service;
 use uuid::Uuid;
@@ -848,4 +849,182 @@ async fn gpx_import_trusted_proxy_xff_uses_per_client_ip_buckets() {
         "different XFF client must not inherit the saturated bucket: {st_other}"
     );
     gpx_import_routes::set_gpx_import_max_per_ip_for_tests(0);
+}
+
+fn poll_counting_body(polls: Arc<AtomicUsize>, chunk_len: usize, chunks: usize) -> Body {
+    let stream = futures_util::stream::unfold(0usize, move |sent| {
+        let polls = Arc::clone(&polls);
+        async move {
+            if sent >= chunks {
+                return None;
+            }
+            polls.fetch_add(1, Ordering::SeqCst);
+            let chunk = Bytes::from(vec![b'x'; chunk_len]);
+            Some((Ok::<_, std::convert::Infallible>(chunk), sent + 1))
+        }
+    });
+    Body::from_stream(stream)
+}
+
+async fn post_import_body(
+    router: &mut axum::Router,
+    cookie: Option<&str>,
+    uuid: &str,
+    content_length: Option<&str>,
+    body: Body,
+) -> (StatusCode, serde_json::Value) {
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/me/flights/import")
+        .header(header::CONTENT_TYPE, "application/gpx+xml")
+        .header("X-Flight-Uuid", uuid);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+        req = req.header("sec-fetch-site", "same-origin");
+    }
+    if let Some(len) = content_length {
+        req = req.header(header::CONTENT_LENGTH, len);
+    }
+    let mut req = req.body(body).unwrap();
+    req.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+    let res = router.call(req).await.unwrap();
+    let st = res.status();
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = if bytes.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(json!({ "raw": String::from_utf8_lossy(&bytes) }))
+    };
+    (st, body)
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_unauthenticated_large_body_is_401_without_buffering() {
+    let mut fx = setup().await;
+    let polls = Arc::new(AtomicUsize::new(0));
+    let over = (crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES as u64 + 1).to_string();
+    let (st, body) = post_import_body(
+        &mut fx.router,
+        None,
+        &Uuid::new_v4().to_string(),
+        Some(&over),
+        poll_counting_body(Arc::clone(&polls), 1024, 1),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"], json!("unauthorized"));
+    assert_eq!(
+        polls.load(Ordering::SeqCst),
+        0,
+        "unauthenticated import must not read the body"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_rate_limit_is_429_before_body_read() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-rl-body@test.example").await;
+    let gpx = sample_gpx("CC-RLBD1", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    for i in 0..GPX_IMPORT_MAX_PER_ACCOUNT {
+        let (st, _, _) = post_import(
+            &mut fx.router,
+            Some(&cookie),
+            &Uuid::new_v4().to_string(),
+            gpx.as_bytes(),
+            None,
+        )
+        .await;
+        assert!(
+            st == StatusCode::CREATED || st == StatusCode::OK,
+            "warmup i={i} st={st}"
+        );
+    }
+    let polls = Arc::new(AtomicUsize::new(0));
+    let over = (crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES as u64 + 1).to_string();
+    let (st, body) = post_import_body(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        Some(&over),
+        poll_counting_body(Arc::clone(&polls), 1024, 1),
+    )
+    .await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["error"], json!("rate_limited"));
+    assert_eq!(
+        polls.load(Ordering::SeqCst),
+        0,
+        "rate limit must reject before the body is read"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_oversize_content_length_is_413_without_buffering() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-clen@test.example").await;
+    let polls = Arc::new(AtomicUsize::new(0));
+    let over = (crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES as u64 + 1).to_string();
+    let (st, body) = post_import_body(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        Some(&over),
+        poll_counting_body(Arc::clone(&polls), 64, 1),
+    )
+    .await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["error"], json!("too_large"));
+    assert_eq!(
+        polls.load(Ordering::SeqCst),
+        0,
+        "oversized Content-Length must be rejected before the body is read"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_chunked_oversize_is_413() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-chunk@test.example").await;
+    let polls = Arc::new(AtomicUsize::new(0));
+    const CHUNK: usize = 1024 * 1024;
+    let chunks_needed = crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES.div_ceil(CHUNK) + 1;
+    let (st, body) = post_import_body(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        None,
+        poll_counting_body(Arc::clone(&polls), CHUNK, chunks_needed + 4),
+    )
+    .await;
+    let read = polls.load(Ordering::SeqCst);
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    assert_eq!(body["error"], json!("too_large"));
+    assert!(
+        read > 0 && read <= chunks_needed,
+        "chunked body must be streamed only up to the 10 MiB cap, polls={read} cap_chunks={chunks_needed}"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_body_gate_happy_path_still_creates() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-gate-ok@test.example").await;
+    let gpx = sample_gpx("CC-GATE1", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st, _, body) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(body["created"], json!(true));
+    assert!(body["flightId"].as_str().is_some_and(|id| !id.is_empty()));
 }
