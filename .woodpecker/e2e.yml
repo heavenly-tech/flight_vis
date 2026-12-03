@@ -55,8 +55,6 @@ steps:
       DEBIAN_FRONTEND: noninteractive
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
-      LANG: es_CL.UTF-8
-      LC_ALL: es_CL.UTF-8
       PATH: /usr/local/bin:/root/.cargo/bin:/usr/bin:/bin
     commands:
       - export PLAYWRIGHT_BROWSERS_PATH="$CI_WORKSPACE/.cache/ms-playwright"

@@ -3,6 +3,7 @@ import { assertNoPasswordInUrl } from "./club-login-helpers";
 
 async function loginPilotViaClubApi(
   page: import("@playwright/test").Page,
+  email = "admin@demo.test",
 ): Promise<void> {
   const res = await page.request.post("/api/club/login", {
     headers: {
@@ -10,7 +11,7 @@ async function loginPilotViaClubApi(
       "sec-fetch-site": "same-origin",
     },
     form: {
-      email: "admin@demo.test",
+      email,
       password: "password12",
       next: "/club-pilot.html",
     },
@@ -33,7 +34,8 @@ test("club pilot session loads profile after API login", async ({ page }) => {
 });
 
 test("logged-in pilot locale persists across reload", async ({ page }) => {
-  await loginPilotViaClubApi(page);
+  // Never persist English on admin@demo.test — kiosk e2e tests share that pilot in Postgres.
+  await loginPilotViaClubApi(page, "pilot@demo.test");
   const patch = await page.request.patch("/api/club/me/locale", {
     data: { locale: "en" },
   });
