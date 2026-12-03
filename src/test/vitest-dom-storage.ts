@@ -1,8 +1,36 @@
 /**
  * Node 22+ can expose an experimental global `localStorage` without working
- * Storage methods, which shadows jsdom's implementation during vitest runs.
+ * Storage methods, which shadows jsdom during vitest runs. Replace with a
+ * minimal in-memory Storage when that happens (no jsdom import — types live in lib).
  */
-import { JSDOM } from "jsdom";
+
+class MemoryStorage implements Storage {
+  private readonly map = new Map<string, string>();
+
+  get length(): number {
+    return this.map.size;
+  }
+
+  clear(): void {
+    this.map.clear();
+  }
+
+  getItem(key: string): string | null {
+    return this.map.has(key) ? (this.map.get(key) as string) : null;
+  }
+
+  key(index: number): string | null {
+    return [...this.map.keys()][index] ?? null;
+  }
+
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+
+  setItem(key: string, value: string): void {
+    this.map.set(key, String(value));
+  }
+}
 
 function storageBroken(): boolean {
   const ls = globalThis.localStorage as Storage | undefined;
@@ -13,16 +41,14 @@ function storageBroken(): boolean {
 }
 
 if (storageBroken()) {
-  const { localStorage, sessionStorage } = new JSDOM(
-    "<!doctype html><html><body></body></html>",
-  ).window;
+  const storage = new MemoryStorage();
   Object.defineProperty(globalThis, "localStorage", {
-    value: localStorage,
+    value: storage,
     configurable: true,
     writable: true,
   });
   Object.defineProperty(globalThis, "sessionStorage", {
-    value: sessionStorage,
+    value: new MemoryStorage(),
     configurable: true,
     writable: true,
   });
