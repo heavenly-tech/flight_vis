@@ -55,6 +55,7 @@ struct Harness {
     _dir: tempfile::TempDir,
     db: ClubDb,
     router: axum::Router,
+    gpx_import_account_throttle: LoginThrottle,
 }
 
 async fn setup() -> Harness {
@@ -66,6 +67,7 @@ async fn setup() -> Harness {
     )));
     let db = ClubDb::open_test().await.expect("db");
     let live = Arc::new(LiveEngine::new(dir.path()));
+    let gpx_import_account_throttle = LoginThrottle::with_policy(OverflowPolicy::RejectNew);
     let state = AppState {
         dist_dir: dist,
         auth: Auth::with_password("x"),
@@ -80,7 +82,7 @@ async fn setup() -> Harness {
         account_password_throttle: LoginThrottle::default(),
         account_password_account_throttle: LoginThrottle::default(),
         public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
-        gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_account_throttle: gpx_import_account_throttle.clone(),
         gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
@@ -95,6 +97,7 @@ async fn setup() -> Harness {
         _dir: dir,
         db,
         router: build_router(state),
+        gpx_import_account_throttle,
     }
 }
 
@@ -462,30 +465,41 @@ async fn gpx_import_concurrent_same_uuid_single_flight() {
 #[serial]
 async fn gpx_import_rate_limited_with_retry_after() {
     let mut fx = setup().await;
-    let cookie = account_session(&fx.db, "gpx-rl@test.example").await;
+    let email = "gpx-rl@test.example";
+    let cookie = account_session(&fx.db, email).await;
+    let account_id: String = sqlx::query_scalar("SELECT id FROM accounts WHERE email = $1")
+        .bind(email)
+        .fetch_one(&fx.db.pool)
+        .await
+        .unwrap();
+    let now = crate::now_secs();
+    fx.gpx_import_account_throttle.test_seed_hits(
+        &account_id,
+        GPX_IMPORT_MAX_PER_ACCOUNT,
+        now,
+    );
     let gpx = sample_gpx("CC-RL01", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
-    let mut saw_429 = false;
-    for i in 0..=GPX_IMPORT_MAX_PER_ACCOUNT {
-        let (st, hdrs, b) = post_import(
-            &mut fx.router,
-            Some(&cookie),
-            &Uuid::new_v4().to_string(),
-            gpx.as_bytes(),
-            None,
-        )
-        .await;
-        if st == StatusCode::TOO_MANY_REQUESTS {
-            assert_eq!(b["error"], json!("rate_limited"));
-            assert!(hdrs.get(header::RETRY_AFTER).is_some());
-            saw_429 = true;
-            break;
-        }
-        assert!(
-            st == StatusCode::CREATED || st == StatusCode::OK,
-            "i={i} st={st}"
-        );
-    }
-    assert!(saw_429);
+    let (st, hdrs, b) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(b["error"], json!("rate_limited"));
+    let retry_after: u64 = hdrs
+        .get(header::RETRY_AFTER)
+        .expect("Retry-After header required on 429")
+        .to_str()
+        .unwrap()
+        .parse()
+        .expect("Retry-After must be integer seconds");
+    assert!(
+        (1..=crate::LOGIN_WINDOW_SECS).contains(&retry_after),
+        "Retry-After should be within 1..=LOGIN_WINDOW_SECS, got {retry_after}"
+    );
 }
 
 #[tokio::test]

@@ -6,10 +6,29 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Clone, Default)]
+use tokio::sync::Notify;
+
+#[derive(Clone)]
 pub struct MailOutbox {
     inner: Arc<Mutex<Vec<CapturedMail>>>,
     send_hits: Arc<Mutex<HashMap<String, Vec<u64>>>>,
+    notify: Arc<Notify>,
+}
+
+impl Default for MailOutbox {
+    fn default() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(Vec::new())),
+            send_hits: Arc::new(Mutex::new(HashMap::new())),
+            notify: Arc::new(Notify::new()),
+        }
+    }
+}
+
+impl MailOutbox {
+    pub(crate) async fn wait_for_capture(&self) {
+        self.notify.notified().await;
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -158,6 +177,7 @@ impl Mailer {
             subject: subject.to_string(),
             body: body.to_string(),
         });
+        self.outbox.notify.notify_waiters();
         if self.smtp_host.is_some() {
             eprintln!("mail: would smtp-send to {to}: {subject}");
         }
@@ -405,6 +425,31 @@ impl Mailer {
     #[cfg(test)]
     pub fn captured(&self) -> Vec<CapturedMail> {
         self.outbox.inner.lock().unwrap().clone()
+    }
+
+    #[cfg(test)]
+    pub async fn wait_for_captured_to(
+        &self,
+        email: &str,
+        timeout: std::time::Duration,
+    ) -> String {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            if let Some(body) = self
+                .captured()
+                .into_iter()
+                .rev()
+                .find(|m| m.to == email)
+                .map(|m| m.body)
+            {
+                return body;
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                panic!("no mail for {email}");
+            }
+            let _ = tokio::time::timeout(remaining, self.outbox.wait_for_capture()).await;
+        }
     }
 
     #[cfg(test)]

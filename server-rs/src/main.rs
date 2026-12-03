@@ -857,6 +857,14 @@ impl LoginThrottle {
             .clear();
     }
 
+    /// Pre-load `count` hits at a single timestamp so the next check fails without a long burst.
+    #[cfg(test)]
+    pub(crate) fn test_seed_hits(&self, key: &str, count: usize, stamp: u64) {
+        assert!(count > 0, "seed count must be positive");
+        let mut hits = self.hits.lock().unwrap_or_else(|err| err.into_inner());
+        hits.insert(key.to_string(), vec![stamp; count]);
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.hits
