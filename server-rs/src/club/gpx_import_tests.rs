@@ -8,7 +8,10 @@ use crate::{
         db::now_ms,
         db_account::ACCOUNT_SESSION_AUTH_MAGIC,
         db_gpx_import::GPX_IMPORT_STALE_LEASE_MS,
-        gpx_import_routes::{self, GPX_IMPORT_MAX_PER_ACCOUNT},
+        gpx_import_routes::{
+            self, GPX_IMPORT_BUSY_RETRY_AFTER_SECS, GPX_IMPORT_MAX_INFLIGHT,
+            GPX_IMPORT_MAX_PER_ACCOUNT,
+        },
         mail::{MailOutbox, Mailer},
         sse_limit::SseLimiter,
         ClubDb,
@@ -34,6 +37,28 @@ use uuid::Uuid;
 
 const ACCOUNT_COOKIE: &str = "fv_account_session";
 
+/// Synthetic example GPX padded with an XML comment to exactly `len` bytes.
+fn example_gpx_of_len(len: usize) -> Vec<u8> {
+    let prefix = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<gpx version=\"1.1\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n\
+  <trk><name>example-8h</name><trkseg>\n\
+    <trkpt lat=\"-33.4\" lon=\"-70.6\"><ele>1200</ele><time>2024-06-01T12:00:00Z</time></trkpt>\n\
+    <!--";
+    let suffix = b"-->\n  </trkseg></trk>\n</gpx>\n";
+    assert!(
+        prefix.len() + suffix.len() <= len,
+        "example GPX skeleton is {} bytes",
+        prefix.len() + suffix.len()
+    );
+    let pad = len - prefix.len() - suffix.len();
+    let mut body = Vec::with_capacity(len);
+    body.extend_from_slice(prefix);
+    body.extend(std::iter::repeat_n(b' ', pad));
+    body.extend_from_slice(suffix);
+    assert_eq!(body.len(), len);
+    body
+}
+
 fn sample_gpx(name: &str, points: &[(f64, f64, &str)]) -> String {
     let pts = points
         .iter()
@@ -56,6 +81,7 @@ struct Harness {
     _dir: tempfile::TempDir,
     db: ClubDb,
     router: axum::Router,
+    inflight: std::sync::Arc<crate::club::GpxImportInflight>,
 }
 
 async fn setup() -> Harness {
@@ -67,6 +93,7 @@ async fn setup() -> Harness {
     )));
     let db = ClubDb::open_test().await.expect("db");
     let live = Arc::new(LiveEngine::new(dir.path()));
+    let inflight = std::sync::Arc::new(crate::club::GpxImportInflight::default());
     let state = AppState {
         dist_dir: dist,
         auth: Auth::with_password("x"),
@@ -83,6 +110,7 @@ async fn setup() -> Harness {
         public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_inflight: std::sync::Arc::clone(&inflight),
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer: Mailer::from_env(MailOutbox::default()),
@@ -96,6 +124,7 @@ async fn setup() -> Harness {
         _dir: dir,
         db,
         router: build_router(state),
+        inflight,
     }
 }
 
@@ -494,7 +523,7 @@ async fn gpx_import_rate_limited_with_retry_after() {
 async fn gpx_import_oversize_bytes_is_413() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-big@test.example").await;
-    let oversize = vec![b'x'; crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES + 1];
+    let oversize = example_gpx_of_len(crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES + 1);
     let (st, _, b) = post_import(
         &mut fx.router,
         Some(&cookie),
@@ -1006,8 +1035,34 @@ async fn gpx_import_chunked_oversize_is_413() {
     assert_eq!(body["error"], json!("too_large"));
     assert!(
         read > 0 && read <= chunks_needed,
-        "chunked body must be streamed only up to the 10 MiB cap, polls={read} cap_chunks={chunks_needed}"
+        "chunked body must be streamed only up to the 25 MiB cap, polls={read} cap_chunks={chunks_needed}"
     );
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_body_at_cap_is_accepted() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-atcap@test.example").await;
+    let gpx = example_gpx_of_len(crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES);
+    let len = gpx.len().to_string();
+    let (st, _, b) = post_import_with_headers(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        &gpx,
+        &[("content-length", &len)],
+    )
+    .await;
+    assert_ne!(
+        st,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "body of exactly {} bytes must pass the size gate: {b}",
+        gpx.len()
+    );
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    assert_eq!(b["created"], json!(true));
+    assert!(b["flightId"].as_str().is_some_and(|id| !id.is_empty()));
 }
 
 #[tokio::test]
@@ -1027,4 +1082,230 @@ async fn gpx_import_body_gate_happy_path_still_creates() {
     assert_eq!(st, StatusCode::CREATED);
     assert_eq!(body["created"], json!(true));
     assert!(body["flightId"].as_str().is_some_and(|id| !id.is_empty()));
+}
+
+fn assert_import_busy(st: StatusCode, hdrs: &axum::http::HeaderMap, body: &serde_json::Value) {
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"], json!("busy"));
+    let retry = hdrs
+        .get(header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(retry, GPX_IMPORT_BUSY_RETRY_AFTER_SECS.to_string());
+}
+
+fn pending_import_body() -> Body {
+    Body::from_stream(futures_util::stream::pending::<
+        Result<Bytes, std::convert::Infallible>,
+    >())
+}
+
+fn disconnect_import_body() -> Body {
+    Body::from_stream(futures_util::stream::once(async {
+        Err::<Bytes, std::io::Error>(std::io::Error::new(
+            std::io::ErrorKind::ConnectionAborted,
+            "client disconnect",
+        ))
+    }))
+}
+
+fn hold_import(router: axum::Router, cookie: String) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut router = router;
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/api/me/flights/import")
+            .header(header::CONTENT_TYPE, "application/gpx+xml")
+            .header("X-Flight-Uuid", Uuid::new_v4().to_string())
+            .header(header::COOKIE, cookie)
+            .header("sec-fetch-site", "same-origin")
+            .body(pending_import_body())
+            .unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 41000))));
+        let _ = router.call(req).await;
+    })
+}
+
+async fn wait_inflight(gate: &crate::club::GpxImportInflight, n: usize) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if gate.inflight() >= n {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("in-flight imports did not reach the expected count");
+}
+
+async fn stop_holds(handles: Vec<tokio::task::JoinHandle<()>>) {
+    for handle in handles {
+        handle.abort();
+        let _ = handle.await;
+    }
+}
+
+async fn post_import_observed(
+    router: &mut axum::Router,
+    cookie: Option<&str>,
+    uuid: &str,
+    body: Body,
+) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/me/flights/import")
+        .header(header::CONTENT_TYPE, "application/gpx+xml")
+        .header("X-Flight-Uuid", uuid);
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+        req = req.header("sec-fetch-site", "same-origin");
+    }
+    let mut req = req.body(body).unwrap();
+    req.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 41001))));
+    let res = router.call(req).await.unwrap();
+    let st = res.status();
+    let hdrs = res.headers().clone();
+    let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let body: serde_json::Value = if bytes.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(&bytes).unwrap_or(json!({ "raw": String::from_utf8_lossy(&bytes) }))
+    };
+    (st, hdrs, body)
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_global_inflight_is_503_without_reading_body() {
+    let mut fx = setup().await;
+    let mut holds = Vec::new();
+    for i in 0..GPX_IMPORT_MAX_INFLIGHT {
+        let cookie = account_session(&fx.db, &format!("gpx-hold-{i}@test.example")).await;
+        holds.push(hold_import(fx.router.clone(), cookie));
+    }
+    wait_inflight(&fx.inflight, GPX_IMPORT_MAX_INFLIGHT).await;
+
+    let cookie = account_session(&fx.db, "gpx-global-busy@test.example").await;
+    let polls = Arc::new(AtomicUsize::new(0));
+    let (st, hdrs, body) = post_import_observed(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        poll_counting_body(Arc::clone(&polls), 64, 1),
+    )
+    .await;
+    assert_import_busy(st, &hdrs, &body);
+    assert_eq!(
+        polls.load(Ordering::SeqCst),
+        0,
+        "a full global cap must reject before the body is read"
+    );
+    assert_eq!(fx.inflight.inflight(), GPX_IMPORT_MAX_INFLIGHT);
+
+    stop_holds(holds).await;
+    assert_eq!(fx.inflight.inflight(), 0);
+    assert_eq!(fx.inflight.account_entries(), 0);
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_per_account_inflight_blocks_same_account_only() {
+    let mut fx = setup().await;
+    let cookie_a = account_session(&fx.db, "gpx-acct-a@test.example").await;
+    let hold = hold_import(fx.router.clone(), cookie_a.clone());
+    wait_inflight(&fx.inflight, 1).await;
+
+    let polls = Arc::new(AtomicUsize::new(0));
+    let (st, hdrs, body) = post_import_observed(
+        &mut fx.router,
+        Some(&cookie_a),
+        &Uuid::new_v4().to_string(),
+        poll_counting_body(Arc::clone(&polls), 32, 1),
+    )
+    .await;
+    assert_import_busy(st, &hdrs, &body);
+    assert_eq!(
+        polls.load(Ordering::SeqCst),
+        0,
+        "a full per-account cap must reject before the body is read"
+    );
+
+    let cookie_b = account_session(&fx.db, "gpx-acct-b@test.example").await;
+    let gpx = sample_gpx("CC-ACCTB", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+    let (st_b, _, body_b) = post_import(
+        &mut fx.router,
+        Some(&cookie_b),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st_b, StatusCode::CREATED, "{body_b}");
+    assert_eq!(body_b["created"], json!(true));
+
+    stop_holds(vec![hold]).await;
+    assert_eq!(fx.inflight.inflight(), 0);
+    assert_eq!(fx.inflight.account_entries(), 0);
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_inflight_released_after_success_and_errors() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-rel@test.example").await;
+    let gpx = sample_gpx("CC-REL", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
+
+    for i in 0..2 {
+        let (st, _, body) = post_import(
+            &mut fx.router,
+            Some(&cookie),
+            &Uuid::new_v4().to_string(),
+            gpx.as_bytes(),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "success {i}: {body}");
+        assert_eq!(fx.inflight.inflight(), 0, "success {i}");
+        assert_eq!(fx.inflight.account_entries(), 0, "success {i}");
+    }
+
+    let (st, _, body) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        b"not a gpx document",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], json!("invalid_gpx"));
+    assert_eq!(fx.inflight.inflight(), 0);
+    assert_eq!(fx.inflight.account_entries(), 0);
+
+    let (st, _, body) = post_import_observed(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        disconnect_import_body(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    assert_eq!(body["error"], json!("too_large"));
+    assert_eq!(fx.inflight.inflight(), 0);
+    assert_eq!(fx.inflight.account_entries(), 0);
+
+    let (st, _, body) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        gpx.as_bytes(),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "after errors: {body}");
+    assert_eq!(fx.inflight.inflight(), 0);
+    assert_eq!(fx.inflight.account_entries(), 0);
 }
