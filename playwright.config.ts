@@ -51,6 +51,11 @@ export default defineConfig({
       ],
       use: {
         baseURL: "http://127.0.0.1:5173",
+        locale: "es-CL",
+        timezoneId: "America/Santiago",
+        extraHTTPHeaders: {
+          "Accept-Language": "es-CL,es;q=0.9",
+        },
       },
     },
     {
