@@ -34,6 +34,28 @@ use uuid::Uuid;
 
 const ACCOUNT_COOKIE: &str = "fv_account_session";
 
+/// Synthetic example GPX padded with an XML comment to exactly `len` bytes.
+fn example_gpx_of_len(len: usize) -> Vec<u8> {
+    let prefix = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<gpx version=\"1.1\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n\
+  <trk><name>example-8h</name><trkseg>\n\
+    <trkpt lat=\"-33.4\" lon=\"-70.6\"><ele>1200</ele><time>2024-06-01T12:00:00Z</time></trkpt>\n\
+    <!--";
+    let suffix = b"-->\n  </trkseg></trk>\n</gpx>\n";
+    assert!(
+        prefix.len() + suffix.len() <= len,
+        "example GPX skeleton is {} bytes",
+        prefix.len() + suffix.len()
+    );
+    let pad = len - prefix.len() - suffix.len();
+    let mut body = Vec::with_capacity(len);
+    body.extend_from_slice(prefix);
+    body.extend(std::iter::repeat_n(b' ', pad));
+    body.extend_from_slice(suffix);
+    assert_eq!(body.len(), len);
+    body
+}
+
 fn sample_gpx(name: &str, points: &[(f64, f64, &str)]) -> String {
     let pts = points
         .iter()
@@ -494,7 +516,7 @@ async fn gpx_import_rate_limited_with_retry_after() {
 async fn gpx_import_oversize_bytes_is_413() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-big@test.example").await;
-    let oversize = vec![b'x'; crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES + 1];
+    let oversize = example_gpx_of_len(crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES + 1);
     let (st, _, b) = post_import(
         &mut fx.router,
         Some(&cookie),
@@ -1006,8 +1028,34 @@ async fn gpx_import_chunked_oversize_is_413() {
     assert_eq!(body["error"], json!("too_large"));
     assert!(
         read > 0 && read <= chunks_needed,
-        "chunked body must be streamed only up to the 10 MiB cap, polls={read} cap_chunks={chunks_needed}"
+        "chunked body must be streamed only up to the 25 MiB cap, polls={read} cap_chunks={chunks_needed}"
     );
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_body_at_cap_is_accepted() {
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-atcap@test.example").await;
+    let gpx = example_gpx_of_len(crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES);
+    let len = gpx.len().to_string();
+    let (st, _, b) = post_import_with_headers(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        &gpx,
+        &[("content-length", &len)],
+    )
+    .await;
+    assert_ne!(
+        st,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "body of exactly {} bytes must pass the size gate: {b}",
+        gpx.len()
+    );
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    assert_eq!(b["created"], json!(true));
+    assert!(b["flightId"].as_str().is_some_and(|id| !id.is_empty()));
 }
 
 #[tokio::test]

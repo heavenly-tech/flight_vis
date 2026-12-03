@@ -63,7 +63,7 @@ pub(crate) fn normalize_client_uuid(raw: &str) -> Option<String> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/me/flights/import", post(import_my_flight_gpx))
-        // Same 10 MiB cap as `to_bytes` below. The handler applies this limit
+        // Same 25 MiB cap as `to_bytes` below. The handler applies this limit
         // only after auth, the flight uuid, and the rate limits; `disable()`
         // would leave the framework limit unbounded.
         .layer(DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES))
@@ -254,7 +254,7 @@ async fn import_my_flight_gpx(
 
     // `DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES)` on this route. `to_bytes`
     // applies the same cap again so a chunked body with no `Content-Length`
-    // still stops at 10 MiB.
+    // still stops at 25 MiB.
     let body = request.into_limited_body();
     let body = match to_bytes(body, GPX_IMPORT_MAX_BYTES).await {
         Ok(b) => b,
