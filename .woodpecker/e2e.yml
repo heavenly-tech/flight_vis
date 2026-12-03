@@ -59,7 +59,7 @@ steps:
     commands:
       - export PLAYWRIGHT_BROWSERS_PATH="$CI_WORKSPACE/.cache/ms-playwright"
       - apt-get update
-      - apt-get install -y --no-install-recommends curl ca-certificates ffmpeg libssl-dev pkg-config xz-utils
+      - apt-get install -y --no-install-recommends build-essential curl ca-certificates ffmpeg libssl-dev pkg-config xz-utils
       - |
         set -eu
         NODE_VER=22.12.0
@@ -76,6 +76,10 @@ steps:
       - rustc --version
       - node scripts/e2e-seed.mjs
       - npm ci
+      - npm run prebuild
+      - npx tsc --noEmit
+      - npx vite build
+      - cargo +1.98.0 build --release --manifest-path server-rs/Cargo.toml
       - npx playwright install --with-deps chromium
       - npm run test:e2e
 
