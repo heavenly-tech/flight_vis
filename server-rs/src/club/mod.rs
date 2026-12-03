@@ -35,6 +35,7 @@ mod distress_text;
 mod emergency_numbers;
 mod geo;
 mod gpx_import_routes;
+pub(crate) use gpx_import_routes::GpxImportInflight;
 mod gpx_parse;
 mod gpx_track;
 mod kiosk_qr;
