@@ -9,8 +9,9 @@ use super::gpx_parse::{
 use super::routes::{club_db, resolve_flight_owner_actor};
 use super::{auth::parse_account_session_cookie, ClubDb};
 use crate::{now_secs, AppState, ClientIp, LOGIN_WINDOW_SECS};
+use axum::RequestExt;
 use axum::{
-    body::{to_bytes, Body},
+    body::{to_bytes, Body, HttpBody},
     extract::{DefaultBodyLimit, State},
     http::{header, HeaderMap, Request, StatusCode},
     response::IntoResponse,
@@ -62,7 +63,10 @@ pub(crate) fn normalize_client_uuid(raw: &str) -> Option<String> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/me/flights/import", post(import_my_flight_gpx))
-        .layer(DefaultBodyLimit::disable())
+        // Same 10 MiB cap as `to_bytes` below. The handler applies this limit
+        // only after auth, the flight uuid, and the rate limits; `disable()`
+        // would leave the framework limit unbounded.
+        .layer(DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES))
 }
 
 fn exact_gpx_content_type(headers: &HeaderMap) -> bool {
@@ -77,6 +81,29 @@ fn too_large() -> (StatusCode, Json<serde_json::Value>) {
         StatusCode::PAYLOAD_TOO_LARGE,
         Json(json!({ "error": "too_large" })),
     )
+}
+
+/// `Content-Length` above [`GPX_IMPORT_MAX_BYTES`], including a digit string that does not fit in `u64`.
+fn content_length_over_cap(headers: &HeaderMap) -> bool {
+    headers.get_all(header::CONTENT_LENGTH).iter().any(|value| {
+        let Ok(text) = value.to_str() else {
+            return false;
+        };
+        let text = text.trim();
+        if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        match text.parse::<u64>() {
+            Ok(len) => len > GPX_IMPORT_MAX_BYTES as u64,
+            Err(_) => true,
+        }
+    })
+}
+
+fn known_body_over_cap(body: &Body) -> bool {
+    body.size_hint()
+        .exact()
+        .is_some_and(|n| n > GPX_IMPORT_MAX_BYTES as u64)
 }
 
 async fn resolve_import_account(
@@ -148,20 +175,9 @@ async fn import_my_flight_gpx(
     client_ip: ClientIp,
     request: Request<Body>,
 ) -> impl IntoResponse {
-    let (parts, body) = request.into_parts();
-    let headers = parts.headers;
-    let body = match to_bytes(body, GPX_IMPORT_MAX_BYTES).await {
-        Ok(b) => b,
-        Err(_) => return too_large().into_response(),
-    };
-
-    if !exact_gpx_content_type(&headers) {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "invalid_gpx" })),
-        )
-            .into_response();
-    }
+    // Header checks and throttles run before any body poll. `Content-Length` and a
+    // known exact size are rejected here; chunked bodies are capped while streaming.
+    let headers = request.headers().clone();
     let Some(db) = club_db(&state) else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -190,6 +206,27 @@ async fn import_my_flight_gpx(
             }
         };
 
+    let client_uuid = headers
+        .get(HEADER_FLIGHT_UUID)
+        .and_then(|v| v.to_str().ok())
+        .and_then(normalize_client_uuid)
+        .unwrap_or_default();
+    if client_uuid.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid_gpx" })),
+        )
+            .into_response();
+    }
+
+    if !exact_gpx_content_type(&headers) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid_gpx" })),
+        )
+            .into_response();
+    }
+
     let auth_ip_key = format!("{AUTH_IP_KEY_PREFIX}{}", client_ip.0);
     if let Err(retry) = state.gpx_import_ip_throttle.check_up_to_window(
         &auth_ip_key,
@@ -211,18 +248,18 @@ async fn import_my_flight_gpx(
         return (st, hdrs, body).into_response();
     }
 
-    let client_uuid = headers
-        .get(HEADER_FLIGHT_UUID)
-        .and_then(|v| v.to_str().ok())
-        .and_then(normalize_client_uuid)
-        .unwrap_or_default();
-    if client_uuid.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "invalid_gpx" })),
-        )
-            .into_response();
+    if content_length_over_cap(&headers) || known_body_over_cap(request.body()) {
+        return too_large().into_response();
     }
+
+    // `DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES)` on this route. `to_bytes`
+    // applies the same cap again so a chunked body with no `Content-Length`
+    // still stops at 10 MiB.
+    let body = request.into_limited_body();
+    let body = match to_bytes(body, GPX_IMPORT_MAX_BYTES).await {
+        Ok(b) => b,
+        Err(_) => return too_large().into_response(),
+    };
 
     let content_hash = gpx_content_hash(&body);
     let parsed = match parse_gpx_document(&body) {

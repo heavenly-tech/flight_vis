@@ -17,6 +17,6 @@ npm ci && npm run build
 
 Video round-trip tests spawn ffmpeg. If `ffmpeg` is missing they print `skipping video integration` and return. Slug, video-id, and body-limit tests do not need ffmpeg.
 
-Flight route tests put bodies over 2 MB through `PUT /api/flights/{slug}`. That must stay 200. Axum's default 2 MB cap is raised to 64 MB only on the flight router.
+Flight route tests put bodies over 2 MB through `PUT /api/flights/{slug}`. That must stay 200. Axum's default 2 MB cap is raised to 64 MB on the flight router. `POST /api/me/flights/import` uses a 10 MiB `DefaultBodyLimit`, applied only after the account session, `X-Flight-Uuid`, and the import rate limits.
 
 `static_files::tests::join_resolves_subpaths` builds its own temp directory. Do not point it at a built `dist/`.
