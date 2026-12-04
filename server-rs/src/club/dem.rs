@@ -2,7 +2,8 @@
 //!
 //! Tiles are 1°×1° GeoTIFFs named by their south-west corner (`S34W071` covers
 //! latitude [-34, -33) and longitude [-71, -70)) and live in `{FLIGHT_DATA}/dem`.
-//! `scripts/fetch_dem_tiles.sh` downloads them. They are not committed.
+//! `scripts/fetch_dem_tiles.sh` downloads them from
+//! `scripts/dem_tiles_chile.txt` (mainland Chile). They are not committed.
 //!
 //! A missing tile, a nodata sample, or a fix outside the tile is
 //! [`DemSample::NoCoverage`]. Public live-trails treat that as fail-closed for

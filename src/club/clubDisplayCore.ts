@@ -13,6 +13,7 @@ import {
 import { createKioskLayoutDrawPanel, type KioskLayoutDrawPanel } from "./kioskLayoutDrawPanel";
 import { clampKioskDrawDistanceKm } from "./kioskDrawDistance";
 import { startClubPage } from "./i18nPage";
+import { mountCopernicusDemCredit } from "../viz/copernicusCredit";
 import {
   computeKioskView,
   latToTileY,
@@ -704,6 +705,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       z-index: 4;
     `;
     attribution.textContent = "Esri";
+    mountCopernicusDemCredit(attribution);
     attribution.setAttribute("data-2d-attribution", "true");
     mapContainer.appendChild(attribution);
   }
