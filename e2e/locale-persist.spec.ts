@@ -44,4 +44,9 @@ test("logged-in pilot locale persists across reload", async ({ page }) => {
   await page.reload({ waitUntil: "domcontentloaded" });
   const ctx2 = await page.request.get("/api/club/i18n/context");
   expect((await ctx2.json() as { userLocale?: string }).userLocale).toBe("en");
+  // The demo admin is shared with the kiosk specs, which expect Spanish.
+  const restore = await page.request.patch("/api/club/me/locale", {
+    data: { locale: "es" },
+  });
+  expect(restore.ok()).toBeTruthy();
 });
