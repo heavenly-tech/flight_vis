@@ -34,6 +34,7 @@ mod distress_routes;
 mod distress_text;
 mod emergency_numbers;
 mod geo;
+mod geotiff;
 mod gpx_import_routes;
 mod gpx_parse;
 mod gpx_track;
@@ -101,6 +102,8 @@ mod load_test;
 #[cfg(test)]
 mod magic_link_two_tests;
 #[cfg(test)]
+mod own_live_api_tests;
+#[cfg(test)]
 mod password_reset_tests;
 #[cfg(test)]
 mod pilot_live_trails_tests;
@@ -118,5 +121,9 @@ pub use auth::parse_session_cookie;
 pub use contract_routes::router as contract_router;
 pub(crate) use db::AppendOpenFlightError;
 pub use db::{now_ms, ClubDb};
-pub(crate) use routes::{club_screen_html_gate, session_pilot, sliding_session_renewal};
+pub(crate) use dem::log_missing_dem_once;
+pub(crate) use routes::{
+    club_flight_stream, club_screen_html_gate, session_pilot, sliding_session_renewal,
+    visible_flight_fixes,
+};
 pub use routes::{patch_club_flight_by_id, post_club_flight_start, router};

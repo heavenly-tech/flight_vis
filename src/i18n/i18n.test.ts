@@ -71,6 +71,15 @@ describe("i18n catalogs", () => {
     expect(apiErrorMessage("unauthorized")).toBe(t("api.unauthorized"));
   });
 
+  it("localizes the Copernicus DEM credit", () => {
+    initI18n({ stored: "es" });
+    expect(t("globe.copernicusDemCredit")).toBe(
+      "Contiene datos modificados del Copernicus DEM",
+    );
+    initI18n({ stored: "en" });
+    expect(t("globe.copernicusDemCredit")).toBe("Contains modified Copernicus DEM data");
+  });
+
   it("applies data-i18n-aria and data-i18n-alt attributes", () => {
     initI18n({ stored: "es" });
     const wrap = document.createElement("div");
