@@ -34,6 +34,7 @@ mod distress_routes;
 mod distress_text;
 mod emergency_numbers;
 mod geo;
+mod geotiff;
 mod gpx_import_routes;
 mod gpx_parse;
 mod gpx_track;

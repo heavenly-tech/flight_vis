@@ -71,10 +71,10 @@
 //!     signed-in floor is `0`. Personal public flights are not exempt: a missing DEM drops them
 //!     along with club and airfield traffic. Boot logs that missing directory once at error
 //!     level, with the path, so the empty feed is not silent.
-//!   - `fx.alt_ref` follows `evaluate_public_altitude`'s existing semantics: `"msl"` is treated as
-//!     MSL meters directly; `"hae"`, `"wgs84_ellipsoid"`, `None`, or any other value is converted
-//!     from ellipsoid height to MSL via `alt_m - egm96_undulation_m(lat, lon)` before subtracting
-//!     DEM terrain elevation (the ingest model has no `"agl"` `alt_ref`).
+//!   - `fx.alt_ref` follows `evaluate_public_altitude`: `"msl"` is orthometric meters.
+//!     `"hae"`, `"wgs84_ellipsoid"`, `None`, or any other value is ellipsoidal height, converted
+//!     with `HAE - N` (`egm96_undulation_m`, about +27 m near Santiago) before subtracting GLO-90
+//!     terrain. AGL is `HAE - N - terrain`. There is no `"agl"` `alt_ref`.
 //! - Includes `"pilotName"` ONLY when `flights.show_pilot_name_public = TRUE`; never exposes
 //!   pilot/account/device IDs.
 //! - Weak ETag + `If-None-Match` -> `304`, `Cache-Control: public, max-age=5`, no CORS headers.

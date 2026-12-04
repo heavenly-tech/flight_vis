@@ -57,10 +57,68 @@ pub fn safe_bbox_for_radius_km(
     (min_lat, max_lat, Some((min_lon, max_lon)))
 }
 
-/// Approximate EGM96 geoid undulation (meters) — adequate for Chile latitudes in tests.
+/// EGM96 geoid undulation N in meters, from the committed 0.25° grid
+/// (`public/geoid/egm96-025deg.bin`, the same NGA grid the web client uses).
+///
+/// Ellipsoidal height = orthometric height + N. Around Santiago N is about +27 m.
+/// GLO-90 terrain is orthometric, so AGL for a WGS84 ellipsoid fix is `HAE - N - terrain`.
 pub fn egm96_undulation_m(lat: f64, lon: f64) -> f64 {
-    let _ = lon;
-    -30.0 + 0.15 * (lat + 33.0)
+    let grid = geoid_values();
+    geoid_bilinear(grid, lat, lon)
+}
+
+const GEOID_STEP_DEG: f64 = 0.25;
+const GEOID_LAT_MIN: f64 = -90.0;
+const GEOID_LAT_MAX: f64 = 90.0;
+const GEOID_LON_MIN: f64 = -180.0;
+const GEOID_LON_MAX: f64 = 179.75;
+const GEOID_LAT_COUNT: usize = 721;
+const GEOID_LON_COUNT: usize = 1440;
+
+fn geoid_values() -> &'static [f32] {
+    static GRID: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    GRID.get_or_init(|| {
+        let bytes = include_bytes!("../../../public/geoid/egm96-025deg.bin");
+        assert_eq!(
+            bytes.len(),
+            GEOID_LAT_COUNT * GEOID_LON_COUNT * 4,
+            "EGM96 grid size"
+        );
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk))
+            .collect()
+    })
+}
+
+fn geoid_bilinear(grid: &[f32], lat: f64, lon: f64) -> f64 {
+    let lat = lat.clamp(GEOID_LAT_MIN, GEOID_LAT_MAX - 1e-9);
+    let mut lon = lon;
+    while lon < GEOID_LON_MIN {
+        lon += 360.0;
+    }
+    while lon > GEOID_LON_MAX + GEOID_STEP_DEG {
+        lon -= 360.0;
+    }
+    let lon = lon.clamp(GEOID_LON_MIN, GEOID_LON_MAX);
+    let lat_idx = (GEOID_LAT_MAX - lat) / GEOID_STEP_DEG;
+    let lon_idx = (lon - GEOID_LON_MIN) / GEOID_STEP_DEG;
+    let lat0 = lat_idx.floor() as usize;
+    let lon0 = lon_idx.floor() as usize;
+    let lat1 = (lat0 + 1).min(GEOID_LAT_COUNT - 1);
+    let lon1 = (lon0 + 1).min(GEOID_LON_COUNT - 1);
+    let ty = lat_idx - lat0 as f64;
+    let tx = lon_idx - lon0 as f64;
+    let at = |row: usize, col: usize| f64::from(grid[row * GEOID_LON_COUNT + col]);
+    let n00 = at(lat0, lon0);
+    let n01 = at(lat0, lon1);
+    let n10 = at(lat1, lon0);
+    let n11 = at(lat1, lon1);
+    let n0 = n00 * (1.0 - tx) + n01 * tx;
+    let n1 = n10 * (1.0 - tx) + n11 * tx;
+    n0 * (1.0 - ty) + n1 * ty
 }
 
 pub const METERS_PER_FOOT: f64 = 0.3048;
@@ -68,6 +126,16 @@ pub const METERS_PER_FOOT: f64 = 0.3048;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn egm96_santiago_is_about_plus_27_m() {
+        let n = egm96_undulation_m(-33.4, -70.57);
+        assert!(
+            (n - 27.467).abs() <= 0.25,
+            "Santiago N was {n}, expected ~27.467"
+        );
+        assert!((25.0..=30.0).contains(&n));
+    }
 
     #[test]
     fn haversine_known_distance() {

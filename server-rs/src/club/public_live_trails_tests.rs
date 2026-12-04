@@ -90,13 +90,7 @@ fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuar
     let dem_dir = dem_root.path().join("dem");
     std::fs::create_dir_all(&dem_dir).unwrap();
     for (tile, elev_m) in tiles {
-        std::fs::write(
-            dem_dir.join(format!("{tile}.asc")),
-            format!(
-                "# {elev_m} m flat terrain\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n"
-            ),
-        )
-        .unwrap();
+        crate::club::dem::write_flat_tile(&dem_dir, tile, *elev_m);
     }
     let guard = FlightDataEnvGuard::set(dem_root.path());
     (dem_root, guard)
@@ -284,7 +278,7 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
     // 600 m flat DEM so airborne make_fixes (~930-960 m MSL) sit > 300 ft AGL.
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
         &db,
@@ -626,9 +620,9 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
 async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    // Cover both SCTB (-33.x -> N34W071) and the ~500 km north points (-28.9x -> N29W071)
+    // Cover both SCTB (-33.x -> S34W071) and the ~500 km north points (-28.9x -> S29W071)
     // at 600 m terrain so 1200 m MSL test flights are ~1968 ft AGL (> 300 ft default floor).
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0), ("N29W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0), ("S29W071", 600.0)]);
 
     let center_lat = -33.456;
     let center_lon = -70.548;
@@ -1112,7 +1106,7 @@ async fn public_layer_sql_queries_enforce_hard_candidate_limit_l77() {
 
     let db = ClubDb::open_test().await.unwrap();
     // 600 m flat DEM so 1200 m MSL test flights (~1968 ft AGL) pass the anonymous 300 ft floor.
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
     let (club_a, _) = create_live_club(
         &db,
         "l77-club",
@@ -1197,15 +1191,10 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Deterministic 600 m flat DEM tile covering (-34..-33, -71..-70) -> N34W071.asc.
+    // Deterministic 600 m flat DEM tile covering (-34..-33, -71..-70) -> S34W071.tif.
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
-    std::fs::create_dir_all(&dem_dir).unwrap();
-    std::fs::write(
-        dem_dir.join("N34W071.asc"),
-        "# 600 m flat terrain\n600 600 600\n600 600 600\n600 600 600\n",
-    )
-    .unwrap();
+    crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
     let empty_root = tempfile::tempdir().unwrap();
     let env_guard = FlightDataEnvGuard::set(dem_root.path());
 
@@ -1498,9 +1487,9 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // 600 m flat DEM covering ONLY (-34..-33, -71..-70) -> N34W071.asc.
-    // Positions south of -34.0 (tile N35W071) intentionally have NO DEM coverage.
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    // 600 m flat DEM covering ONLY (-34..-33, -71..-70) -> S34W071.tif.
+    // Positions south of -34.0 (tile S35W071) intentionally have NO DEM coverage.
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
         &db,
@@ -1615,7 +1604,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 7) Fix outside DEM coverage (-34.05, -70.548 is ~66 km south, inside radius_km=100, tile N35W071 missing)
+    // 7) Fix outside DEM coverage (-34.05, -70.548 is ~66 km south, inside radius_km=100, tile S35W071 missing)
     //    at high MSL (3000 m ≈ 9842 ft MSL) -> EXCLUDED (fail closed, no NoDemFallbackMsl)
     assert!(haversine_km(-33.456, -70.548, -34.05, -70.548) < 100.0);
     let (fid_no_dem, _) = seed_live_flight(
@@ -1630,9 +1619,9 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 8) alt_ref semantics at 680 m over 600 m terrain (undulation ≈ -30.07 m at lat -33.45):
-    //    - alt_ref="hae" -> ~710.07 m MSL -> ~361 ft AGL (>= 300 ft) -> INCLUDED
-    //    - alt_ref="msl" -> 680.00 m MSL -> ~262 ft AGL (< 300 ft) -> EXCLUDED
+    // 8) alt_ref semantics at ~740 m HAE over 600 m terrain (EGM96 N ≈ +27.5 m at lat -33.45):
+    //    - alt_ref="hae" -> ~712 m orthometric -> ~369 ft AGL (>= 300 ft) -> INCLUDED
+    //    - alt_ref="msl" -> 680.00 m orthometric -> ~262 ft AGL (< 300 ft) -> EXCLUDED
     let (fid_hae_pass, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1641,7 +1630,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
         FlightVisibility::Public,
         false,
         None,
-        &make_fixes_with_alt(now, -33.452, -70.548, &[(0, Some(680.0), Some("hae"))]),
+        &make_fixes_with_alt(now, -33.452, -70.548, &[(0, Some(740.0), Some("hae"))]),
     )
     .await;
     let (fid_msl_fail, _) = seed_live_flight(
@@ -1709,7 +1698,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     );
     assert!(
         ids_def.contains(fid_hae_pass.as_str()),
-        "680 m HAE (~361 ft AGL) must be included"
+        "740 m HAE (~369 ft AGL) must be included"
     );
 
     // Case B: min_agl_ft=0 -> clamped up to 300 (cannot lower floor); identical ETag -> 304
@@ -1811,7 +1800,7 @@ fn ids_of(body: &Value) -> HashSet<&str> {
 async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_id, _) = create_live_club(
         &db,

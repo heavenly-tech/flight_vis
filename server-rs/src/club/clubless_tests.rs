@@ -1493,12 +1493,7 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
     let now = now_ms();
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
-    std::fs::create_dir_all(&dem_dir).unwrap();
-    std::fs::write(
-        dem_dir.join("N34W071.asc"),
-        "# 600 m flat terrain\n600 600 600\n600 600 600\n600 600 600\n",
-    )
-    .unwrap();
+    crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
     let _dem_guard = FlightDataEnvGuard::set(dem_root.path());
 
     // Seed a live club with an admin, a club-only flight, and a public flight near SCTB.
@@ -1904,16 +1899,11 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
     let mut fx = setup_harness().await;
     let now = now_ms();
 
-    // Flat 0 m DEM covering SCTB (-33.45x, -70.548 -> tile N34W071) so AGL checks
+    // Flat 0 m DEM covering SCTB (-33.45x, -70.548 -> tile S34W071) so AGL checks
     // resolve deterministically both with MSL fallback and under fail-closed DEM floors.
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
-    std::fs::create_dir_all(&dem_dir).unwrap();
-    std::fs::write(
-        dem_dir.join("N34W071.asc"),
-        "# 0 m flat terrain\n0.0 0.0 0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n",
-    )
-    .unwrap();
+    crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 0.0);
     let _env_guard = FlightDataEnvGuard::set(dem_root.path());
 
     let (club_id, _) = create_live_club(

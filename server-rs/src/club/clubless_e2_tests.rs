@@ -121,13 +121,7 @@ fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuar
     let dem_dir = dem_root.path().join("dem");
     std::fs::create_dir_all(&dem_dir).unwrap();
     for (tile, elev_m) in tiles {
-        std::fs::write(
-            dem_dir.join(format!("{tile}.asc")),
-            format!(
-                "# {elev_m} m flat terrain\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n"
-            ),
-        )
-        .unwrap();
+        crate::club::dem::write_flat_tile(&dem_dir, tile, *elev_m);
     }
     let guard = FlightDataEnvGuard::set(dem_root.path());
     (dem_root, guard)
@@ -368,8 +362,8 @@ async fn seed_club_flight(
 async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor() {
     let mut fx = setup_e2().await;
     let now = now_ms();
-    // 600 m flat DEM ONLY on N34W071 (-34..-33, -71..-70). Positions south of -34 have no DEM.
-    let (_dem_root, _dem_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    // 600 m flat DEM ONLY on S34W071 (-34..-33, -71..-70). Positions south of -34 have no DEM.
+    let (_dem_root, _dem_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let mk_fix = |lat: f64, lon: f64, alt: Option<f64>| LiveFix {
         t: now - 1_000,
@@ -482,7 +476,7 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 6. Verified, OUTSIDE 20 km bbox (-33.15, -70.548 ~34 km north, same N34W071 DEM tile) -> EXCLUDED at r=20
+    // 6. Verified, OUTSIDE 20 km bbox (-33.15, -70.548 ~34 km north, same S34W071 DEM tile) -> EXCLUDED at r=20
     let (acct_far, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-far-{}@test.example", &new_id()[..6]),
@@ -711,7 +705,7 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
 async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_club_readers() {
     let mut fx = setup_e2().await;
     let now = now_ms();
-    let (_dem_root, _dem_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _dem_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_id, club_slug) = create_live_club(
         &fx.db,

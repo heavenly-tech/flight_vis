@@ -60,9 +60,10 @@ pub fn evaluate_public_altitude(
         return AltitudeEval::Fail;
     };
     let und = egm96_undulation_m(fix.lat, fix.lon);
+    // `"msl"` is already orthometric. `"hae"`, `"wgs84_ellipsoid"`, and anything
+    // else is ellipsoidal height: orthometric = HAE − N.
     let msl_m = match fix.alt_ref.as_deref() {
         Some("msl") => alt_m,
-        Some("hae") | None => alt_m - und,
         _ => alt_m - und,
     };
     match mode {
