@@ -1,3 +1,4 @@
+import { normalizeLiveSessions } from "./live/liveSessions";
 import type { LiveSessionSummary } from "./live/types";
 import type { FlightTag } from "./track/types";
 import { safeNextPath } from "./club/safeNext";
@@ -186,8 +187,7 @@ export async function listLiveSessions(): Promise<LiveSessionSummary[]> {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     throwAuthOr(res, body, "api.genericError");
   }
-  const body = (await res.json()) as { sessions?: LiveSessionSummary[] };
-  return body.sessions ?? [];
+  return normalizeLiveSessions(await res.json());
 }
 
 export async function stopLiveSession(id: string): Promise<void> {

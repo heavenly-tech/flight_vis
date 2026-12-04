@@ -1,5 +1,6 @@
 import type { FlightTag, Sample, TrackPoint } from "../track/types";
 import type { FlightViewer, PathMode } from "./viewer";
+import type { PublicTrailDraw } from "./publicTrailLayer";
 import type { FollowMode } from "./follow";
 
 /** Minimal FlightViewer for Playwright (skips Cesium WebGL boot). */
@@ -28,6 +29,9 @@ export function createE2eFlightViewer(): FlightViewer {
     stepQuality: (_fps: number) => {},
     appendLivePoints: async (_newPoints: TrackPoint[]) => {},
     setAccuracyDim: (_thresholdM: number) => {},
+    setPublicTrails: (_flights: readonly PublicTrailDraw[], _opts?: { fly?: boolean }) => {},
+    clearPublicTrails: () => {},
+    clearRecordedFlight: () => {},
     getAircraftPosition: () => null,
     resize: () => {},
     destroy: () => {},

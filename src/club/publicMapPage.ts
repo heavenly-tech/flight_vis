@@ -1,10 +1,30 @@
 import { startClubPage } from "./i18nPage";
 import { apiErrorMessage, t } from "../i18n/index";
 import {
+  DEFAULT_TRAIL_MINUTES,
+  parseTrailMinutes,
+  type FlightTrail,
+  type TrailPoint,
+} from "./liveTrail";
+import {
+  fallbackCenter,
+  lastPublicPoint,
+  personalPublicFlightsNotIn,
+  publicLiveTrailsUrl,
+  PUBLIC_LIVE_RADIUS_KM,
+  readBrowserCenter,
+  readLowAltPref,
+  shouldRequestLowAltitude,
+  writeLowAltPref,
+  type PublicTrailFlight,
+  parsePublicLiveFlights,
+} from "../live/publicTrails";
+import {
   aircraftSourceBadgeLabel,
   formatAircraftListLabel,
   parsePublicMapPayload,
   renderClubTileMap,
+  type PublicMapAircraft,
   type PublicMapPayload,
 } from "./tileMapRenderer";
 
@@ -29,9 +49,55 @@ const mapUrl = clubParam
   : "/api/club/map/public";
 
 let lastPayload: PublicMapPayload | null = null;
+let lastTrails: PublicTrailFlight[] = [];
 let lastErrorKey: string | null = null;
+let signedIn = false;
+let mapCenter: { lat: number; lon: number } | null = null;
 
-function paintState(payload: PublicMapPayload): void {
+const lowAltToggle = document.getElementById("low-alt-toggle");
+const lowAltInput = document.querySelector<HTMLInputElement>("#low-alt-input");
+
+function personalExtras(payload: PublicMapPayload, flights: readonly PublicTrailFlight[]): {
+  aircraft: PublicMapAircraft[];
+  trails: FlightTrail[];
+} {
+  const aircraft: PublicMapAircraft[] = [];
+  const trails: FlightTrail[] = [];
+  for (const flight of personalPublicFlightsNotIn(payload.aircraft, flights)) {
+    const point = lastPublicPoint(flight);
+    if (!point) continue;
+    aircraft.push({
+      tail: flight.tail,
+      tailSource: "pilot",
+      flightId: flight.flightId,
+      pilotName: flight.pilotName,
+      lat: point[1],
+      lon: point[2],
+      fixT: point[0],
+      clubName: flight.clubName,
+      clubSlug: flight.clubSlug,
+    });
+    const points: TrailPoint[] = flight.points.map((p) => [p[0], p[1], p[2]]);
+    if (points.length >= 2) {
+      trails.push({
+        flightId: flight.flightId,
+        tail: flight.tail,
+        tailSource: "pilot",
+        trailMinutes: parseTrailMinutes(flight.trailMinutes, DEFAULT_TRAIL_MINUTES),
+        points,
+      });
+    }
+  }
+  return { aircraft, trails };
+}
+
+function syncLowAltToggle(): void {
+  if (!lowAltToggle || !lowAltInput) return;
+  lowAltToggle.hidden = !signedIn;
+  if (signedIn) lowAltInput.checked = readLowAltPref(sessionStorage);
+}
+
+function paintState(payload: PublicMapPayload, flights: readonly PublicTrailFlight[] = lastTrails): void {
   const pageTitle = t("club.publicMap.title");
   delete clubNameEl.dataset.i18n;
   if (payload.clubName) {
@@ -52,12 +118,15 @@ function paintState(payload: PublicMapPayload): void {
   }
 
   errorEl.hidden = true;
+  const extras = personalExtras(payload, flights);
+  const aircraft = [...payload.aircraft, ...extras.aircraft];
   renderClubTileMap(mapEl, {
     base: payload.base,
-    aircraft: payload.aircraft,
+    aircraft,
+    trails: extras.trails,
   });
 
-  if (payload.aircraft.length === 0) {
+  if (aircraft.length === 0) {
     listEl.replaceChildren();
     emptyStateEl.textContent = t("club.publicMap.empty");
     emptyStateEl.hidden = false;
@@ -66,7 +135,7 @@ function paintState(payload: PublicMapPayload): void {
 
   emptyStateEl.hidden = true;
   listEl.replaceChildren(
-    ...payload.aircraft.map((row) => {
+    ...aircraft.map((row) => {
       const li = document.createElement("li");
       li.setAttribute("data-tail", row.tail);
       if (row.tailSource) {
@@ -116,36 +185,77 @@ async function fetchMapData(): Promise<
   }
 }
 
+async function resolveMapCenter(base: PublicMapPayload["base"]): Promise<{ lat: number; lon: number }> {
+  if (base) return { lat: base.lat, lon: base.lon };
+  if (mapCenter) return mapCenter;
+  mapCenter = fallbackCenter(await readBrowserCenter());
+  return mapCenter;
+}
+
+async function fetchPublicTrails(base: PublicMapPayload["base"]): Promise<PublicTrailFlight[]> {
+  try {
+    const center = await resolveMapCenter(base);
+    const url = publicLiveTrailsUrl(center, {
+      radiusKm: PUBLIC_LIVE_RADIUS_KM,
+      lowAltitude: shouldRequestLowAltitude(signedIn, Boolean(lowAltInput?.checked)),
+    });
+    const res = await fetch(url, { credentials: "same-origin" });
+    if (!res.ok) return [];
+    return parsePublicLiveFlights(await res.json());
+  } catch {
+    return [];
+  }
+}
+
+async function detectSignedIn(): Promise<boolean> {
+  try {
+    const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { authenticated?: unknown };
+    return body.authenticated === true;
+  } catch {
+    return false;
+  }
+}
+
 async function refresh(): Promise<void> {
   const result = await fetchMapData();
   if (result.ok) {
     lastPayload = result.payload;
     lastErrorKey = null;
-    paintState(result.payload);
+    lastTrails = await fetchPublicTrails(result.payload.base);
+    paintState(result.payload, lastTrails);
   } else if (!lastPayload) {
     paintError(result.error);
   }
 }
 
 // Kick off i18n and initial map fetch in parallel so club name + map show immediately.
-const [_, initial] = await Promise.all([
+const [_, initial, signedInNow] = await Promise.all([
   startClubPage({ persistUser: false }),
   fetchMapData(),
+  detectSignedIn(),
 ]);
+signedIn = signedInNow;
+syncLowAltToggle();
 
 if (initial.ok) {
   lastPayload = initial.payload;
-  paintState(initial.payload);
+  lastTrails = await fetchPublicTrails(initial.payload.base);
+  paintState(initial.payload, lastTrails);
 } else {
   paintError(initial.error);
 }
 
+lowAltInput?.addEventListener("change", () => {
+  if (!lowAltInput || !signedIn) return;
+  writeLowAltPref(sessionStorage, lowAltInput.checked);
+  void refresh();
+});
+
 window.addEventListener("resize", () => {
   if (lastPayload) {
-    renderClubTileMap(mapEl, {
-      base: lastPayload.base,
-      aircraft: lastPayload.aircraft,
-    });
+    paintState(lastPayload, lastTrails);
   } else {
     renderClubTileMap(mapEl, { base: null, aircraft: [] });
   }

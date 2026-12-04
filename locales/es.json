@@ -15,7 +15,8 @@
     "otherClub": "Fuera del club",
     "pilotEntered": "Registrada por el piloto",
     "backPilot": "← Piloto",
-    "backHome": "← Volver a flight_vis"
+    "backHome": "← Volver a flight_vis",
+    "showBelow300": "Mostrar bajo 300 ft"
   },
   "format": {
     "dateShort": "dd/MM/yyyy",
@@ -504,6 +505,7 @@
     "preparingGlobe": "Preparando globo 3D…",
     "parsingTrack": "Analizando registro…",
     "liveSession": "Sesión en vivo",
+    "liveNearby": "Vuelos en vivo cerca",
     "invalidSlug": "El nombre corto solo puede tener minúsculas, números y guiones (ej. cas-tobalaba).",
     "couldNotOpen": "No se pudo abrir ese vuelo",
     "couldNotLoadFlight": "No se pudo cargar el vuelo",
@@ -567,6 +569,8 @@
     "trimTitle": "Editar grabación (recorte opcional)",
     "recorded": "Guardado en la biblioteca del dispositivo",
     "noLiveSessions": "No hay sesiones en vivo",
+    "yourLiveFlights": "Tus vuelos en vivo",
+    "noLiveFlights": "No tienes vuelos en vivo en este momento.",
     "pickSession": "Elige una sesión en vivo",
     "accuracyLabel": "Precisión GPS",
     "geoidPending": "Altitud MSL no disponible: modelo geoidal en carga (mostrando altura elipsoidal)."
