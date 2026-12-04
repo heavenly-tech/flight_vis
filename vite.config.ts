@@ -54,7 +54,7 @@ function liveSpaFallback(): Plugin {
     const qIdx = raw.indexOf("?");
     const pathOnly = qIdx >= 0 ? raw.slice(0, qIdx) : raw;
     const search = qIdx >= 0 ? raw.slice(qIdx) : "";
-    if (/^\/live\/[A-Za-z0-9._-]+$/i.test(pathOnly)) {
+    if (/^\/live(?:\/[A-Za-z0-9._-]+)?\/?$/i.test(pathOnly)) {
       req.url = `/index.html${search}`;
     } else if (normalizeUrlPath(pathOnly) === "/embed/3d") {
       req.url = `/embed-3d.html${search}`;

@@ -15,7 +15,8 @@
     "otherClub": "Other club",
     "pilotEntered": "Pilot-entered",
     "backPilot": "← Pilot",
-    "backHome": "← Back to flight_vis"
+    "backHome": "← Back to flight_vis",
+    "showBelow300": "Show below 300 ft"
   },
   "format": {
     "dateShort": "MM/dd/yyyy",
@@ -504,6 +505,7 @@
     "preparingGlobe": "Preparing 3D globe…",
     "parsingTrack": "Parsing flight…",
     "liveSession": "Live session",
+    "liveNearby": "Live flights nearby",
     "invalidSlug": "Short name must be lowercase letters, numbers, and dashes (e.g. cas-tobalaba).",
     "couldNotOpen": "Could not open that flight",
     "couldNotLoadFlight": "Could not load flight",
@@ -567,6 +569,8 @@
     "trimTitle": "Edit saved recording (trim optional)",
     "recorded": "Saved to device library",
     "noLiveSessions": "No active live sessions",
+    "yourLiveFlights": "Your live flights",
+    "noLiveFlights": "You don't have any live flights right now.",
     "pickSession": "Choose a live session",
     "accuracyLabel": "GPS accuracy",
     "geoidPending": "MSL altitude unavailable — geoid model still loading (showing ellipsoid height)."
