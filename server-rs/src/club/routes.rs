@@ -2281,23 +2281,35 @@ async fn resolve_flight_reader_viewer(
     viewer(state, headers).await
 }
 
+/// Fixes for a flight the caller may already read. `None` when the club database is off,
+/// the flight does not exist, or [`ClubDb::flight_visible_to`] hides it (club-less flights
+/// are owner-only, which is a 404 so the id does not leak).
+pub(crate) async fn visible_flight_fixes(
+    state: &AppState,
+    headers: &HeaderMap,
+    flight_id: &str,
+) -> Option<Vec<crate::live::LiveFix>> {
+    let db = club_db(state)?;
+    let v = resolve_flight_reader_viewer(state, db, headers, flight_id).await;
+    db.flight_visible_to(&v, flight_id).await?;
+    Some(db.fixes_for_flight(flight_id).await)
+}
+
 async fn club_flight_fixes(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(flight_id): Path<String>,
 ) -> impl IntoResponse {
-    let Some(db) = club_db(&state) else {
+    if club_db(&state).is_none() {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "error": "club disabled" })),
         )
             .into_response();
-    };
-    let v = resolve_flight_reader_viewer(&state, db, &headers, &flight_id).await;
-    if db.flight_visible_to(&v, &flight_id).await.is_none() {
-        return (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response();
     }
-    let fixes = db.fixes_for_flight(&flight_id).await;
+    let Some(fixes) = visible_flight_fixes(&state, &headers, &flight_id).await else {
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response();
+    };
     Json(json!({ "fixes": fixes })).into_response()
 }
 
@@ -2327,7 +2339,7 @@ async fn club_flight_gpx(
         .into_response()
 }
 
-async fn club_flight_stream(
+pub(crate) async fn club_flight_stream(
     State(state): State<AppState>,
     headers: HeaderMap,
     client_ip: ClientIp,

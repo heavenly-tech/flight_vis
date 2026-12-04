@@ -1,7 +1,14 @@
 //! Digital elevation model lookup (Copernicus/SRTM-style tiles on disk).
 //! Production tiles are fetched via `scripts/fetch_dem_tiles.sh` and are not committed.
+//!
+//! Public live-trails admit a fix only when AGL can be computed (`AltitudeEval::Pass`).
+//! A missing tile is `DemSample::NoCoverage`, which excludes that flight. Personal public
+//! flights are not exempt: with no DEM they drop out of the public feed the same way club
+//! and airfield traffic do. [`log_missing_dem_once`] reports an empty tile directory at
+//! boot so that empty feed is not silent.
 
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DemSample {
@@ -21,6 +28,24 @@ impl DemIndex {
         }
     }
 
+    pub fn tile_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// True when at least one `*.asc` tile sits directly in the DEM directory.
+    pub fn has_tiles(&self) -> bool {
+        let Ok(entries) = std::fs::read_dir(&self.data_dir) else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            entry
+                .path()
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("asc"))
+        })
+    }
+
     pub fn elevation_m(&self, lat: f64, lon: f64) -> DemSample {
         let tile = tile_name(lat, lon);
         let path = self.data_dir.join(format!("{tile}.asc"));
@@ -32,6 +57,29 @@ impl DemIndex {
             Err(_) => DemSample::NoCoverage,
         }
     }
+}
+
+/// Log once, at error level, when `{flight_data}/dem` is missing or has no `*.asc` tiles.
+///
+/// The process logger records `error`. Boot also prints the same line to stderr because
+/// that is where the other startup failures go. Personal and club public flights stay
+/// fail-closed until a tile covers the fix: this log names the path, it does not admit
+/// flights that AGL cannot verify.
+pub fn log_missing_dem_once(flight_data_dir: &Path) {
+    let index = DemIndex::new(flight_data_dir);
+    if index.has_tiles() {
+        return;
+    }
+    static ONCE: Once = Once::new();
+    let path = index.tile_dir().display().to_string();
+    ONCE.call_once(|| {
+        log::error!(
+            "DEM tiles missing at {path}; public live-trails cannot compute AGL and exclude flights until tiles are present"
+        );
+        eprintln!(
+            "error: DEM tiles missing at {path}; public live-trails cannot compute AGL and exclude flights until tiles are present"
+        );
+    });
 }
 
 fn tile_name(lat: f64, lon: f64) -> String {
@@ -96,6 +144,8 @@ mod tests {
         )
         .unwrap();
         let idx = DemIndex::new(dir.path());
+        assert!(idx.has_tiles());
+        assert_eq!(idx.tile_dir(), dem_dir.as_path());
         match idx.elevation_m(-33.5, -70.5) {
             DemSample::Ok(elev) => assert!((100.0..900.0).contains(&elev)),
             DemSample::NoCoverage => {
@@ -105,5 +155,16 @@ mod tests {
                 assert!((100.0..900.0).contains(&elev));
             }
         }
+    }
+
+    #[test]
+    fn missing_or_empty_dem_dir_has_no_tiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = DemIndex::new(dir.path());
+        assert!(!missing.has_tiles());
+        std::fs::create_dir_all(missing.tile_dir()).unwrap();
+        assert!(!missing.has_tiles());
+        std::fs::write(missing.tile_dir().join("notes.txt"), "not a tile").unwrap();
+        assert!(!missing.has_tiles());
     }
 }
