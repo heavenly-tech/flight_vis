@@ -15,9 +15,11 @@ services:
 
 steps:
   - name: policy-lints
-    image: node:22.12.0-bookworm
+    image: node:22.23.5-bookworm
     commands:
       - npm ci
+      - node scripts/install-woodpecker-cli.mjs
+      - export PATH="$PWD/.woodpecker-bin:$PATH"
       - npm run lint:toolchain
       - npm run lint:e2e
       - npm run lint:ci
@@ -46,14 +48,14 @@ steps:
       - cargo build --release --manifest-path server-rs/Cargo.toml
 
   - name: frontend
-    image: node:22.12.0-bookworm
+    image: node:22.23.5-bookworm
     depends_on: [rust]
     commands:
       - npm ci
       - npm run build
 
   - name: dist-guards
-    image: node:22.12.0-bookworm
+    image: node:22.23.5-bookworm
     depends_on: [frontend]
     commands:
       - node scripts/verify-prod-no-kiosk-globe-stub.mjs
