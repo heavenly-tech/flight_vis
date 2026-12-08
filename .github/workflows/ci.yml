@@ -42,10 +42,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      - name: Rust
-        uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6
+      - name: Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          components: clippy, rustfmt
+          workspaces: server-rs
 
       - name: Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -55,6 +58,9 @@ jobs:
 
       - name: e2e image matches @playwright/test; idle timers use page.clock
         run: npm run lint:e2e
+
+      - name: one Rust version (rust-toolchain.toml)
+        run: npm run lint:toolchain
 
       - name: native deps
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libssl-dev pkg-config postgresql-client
@@ -154,8 +160,13 @@ jobs:
           apt-get -o Acquire::Retries=5 update
           apt-get -o Acquire::Retries=5 install -y --no-install-recommends build-essential ca-certificates curl ffmpeg libssl-dev pkg-config postgresql-client
 
-      - name: Rust
-        uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6
+      - name: Rust (version from rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: server-rs
 
       - name: Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
