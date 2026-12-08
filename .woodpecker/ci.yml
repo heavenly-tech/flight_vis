@@ -22,6 +22,7 @@ steps:
       - npm run lint:e2e
       - npm run lint:ci
       - npm run lint:woodpecker
+      - npm run lint:woodpecker-secrets
 
   - name: rust
     image: rust:1.100.1-bookworm

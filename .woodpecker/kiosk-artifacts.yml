@@ -20,8 +20,6 @@ steps:
       FLIGHT_CLUB_SLUG: demo
       FLIGHT_CLUB_SEED_DEMO: "1"
       FV_KIOSK_ARTIFACT_DIR: artifacts/kiosk
-      VITE_CESIUM_ION_TOKEN:
-        from_secret: vite_cesium_ion_token
     commands:
       - |
         apt-get -o Acquire::Retries=5 update
