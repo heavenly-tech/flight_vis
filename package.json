@@ -15,11 +15,15 @@
     "lint": "tsc --noEmit && npm run lint:i18n && npm run lint:voseo",
     "lint:voseo": "vitest run src/i18n/voseoGuard.test.ts",
     "lint:i18n": "node scripts/i18n-check.mjs",
+<<<<<<< HEAD
     "lint:e2e": "node scripts/check-e2e-setup.mjs",
     "lint:toolchain": "node scripts/check-rust-toolchain.mjs",
     "lint:ci": "node scripts/check-ci-once.mjs",
     "lint:woodpecker": "woodpecker-cli lint",
     "lint:woodpecker-secrets": "node scripts/check-woodpecker-secrets.mjs",
+=======
+    "lint:hygiene": "node scripts/check-repo-hygiene.mjs",
+>>>>>>> d9318b9 (Delete uncompiled Rust snippets, fix AGENTS.md build line, drop /opt/cursor artifact paths; add repo hygiene check)
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "capture:kiosk-cesium": "playwright test --config playwright.kiosk-artifacts.config.ts",

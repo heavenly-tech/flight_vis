@@ -5,9 +5,7 @@ import { installCspObservers, stubArcgisTiles } from "./globe-csp-helpers";
 
 export { installCspObservers };
 
-export const KIOSK_ARTIFACT_DIR =
-  process.env.FV_KIOSK_ARTIFACT_DIR ||
-  (fs.existsSync("/opt/cursor/artifacts") ? "/opt/cursor/artifacts" : "");
+export const KIOSK_ARTIFACT_DIR = process.env.FV_KIOSK_ARTIFACT_DIR ?? "";
 
 export async function saveKioskArtifactShot(
   page: import("@playwright/test").Page,
