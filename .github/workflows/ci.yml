@@ -53,6 +53,9 @@ jobs:
           node-version: "22"
           cache: npm
 
+      - name: e2e image matches @playwright/test; idle timers use page.clock
+        run: npm run lint:e2e
+
       - name: native deps
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libssl-dev pkg-config postgresql-client
 
@@ -126,6 +129,8 @@ jobs:
       github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'ready')
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     services:
       postgres:
         image: postgres:18-alpine
@@ -133,18 +138,21 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: flight_vis_test
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
     env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/flight_vis_test
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: native deps
+        run: |
+          apt-get -o Acquire::Retries=5 update
+          apt-get -o Acquire::Retries=5 install -y --no-install-recommends build-essential ca-certificates curl ffmpeg libssl-dev pkg-config postgresql-client
 
       - name: Rust
         uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6
@@ -155,14 +163,11 @@ jobs:
           node-version: "22"
           cache: npm
 
-      - name: native deps
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg libssl-dev pkg-config postgresql-client
-
       - name: e2e database seed note
         run: node scripts/e2e-seed.mjs
 
       - name: playwright e2e
-        run: npx playwright install --with-deps && npm ci && npm run test:e2e
+        run: npm ci && npm run test:e2e
 
   docker-arm64:
     runs-on: ubuntu-24.04-arm
