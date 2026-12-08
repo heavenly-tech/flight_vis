@@ -29,10 +29,9 @@ pub const GPX_IMPORT_MAX_PER_IP: usize = 120;
 
 /// Process-wide imports reading or holding a GPX body at once.
 ///
-/// The container is limited to 512 MiB and each import may retain 25 MiB, so
-/// four in-flight bodies stay near 100 MiB instead of letting parallel uploads
-/// exhaust the cgroup.
-pub const GPX_IMPORT_MAX_INFLIGHT: usize = 4;
+/// One import peaks at about 100 to 150 MiB, which is 2 to 3 times the 50 MiB
+/// body. Two in flight is about 200 to 300 MiB, within the 512 MiB container.
+pub const GPX_IMPORT_MAX_INFLIGHT: usize = 2;
 
 /// One in-flight import per account, so one client cannot occupy every slot.
 pub const GPX_IMPORT_MAX_INFLIGHT_PER_ACCOUNT: usize = 1;
@@ -223,7 +222,7 @@ pub(crate) fn normalize_client_uuid(raw: &str) -> Option<String> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/me/flights/import", post(import_my_flight_gpx))
-        // Same 25 MiB cap as `to_bytes` below. The handler applies this limit
+        // Same 50 MiB cap as `to_bytes` below. The handler applies this limit
         // only after auth, the flight uuid, and the rate limits; `disable()`
         // would leave the framework limit unbounded.
         .layer(DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES))
@@ -441,7 +440,7 @@ async fn import_my_flight_gpx(
 
     // `DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES)` on this route. `to_bytes`
     // applies the same cap again so a chunked body with no `Content-Length`
-    // still stops at 25 MiB.
+    // still stops at 50 MiB.
     let body = request.into_limited_body();
     let body = match to_bytes(body, GPX_IMPORT_MAX_BYTES).await {
         Ok(b) => b,

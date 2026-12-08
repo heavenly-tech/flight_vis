@@ -1035,7 +1035,7 @@ async fn gpx_import_chunked_oversize_is_413() {
     assert_eq!(body["error"], json!("too_large"));
     assert!(
         read > 0 && read <= chunks_needed,
-        "chunked body must be streamed only up to the 25 MiB cap, polls={read} cap_chunks={chunks_needed}"
+        "chunked body must be streamed only up to the 50 MiB cap, polls={read} cap_chunks={chunks_needed}"
     );
 }
 
@@ -1181,6 +1181,7 @@ async fn post_import_observed(
 #[serial]
 async fn gpx_import_global_inflight_is_503_without_reading_body() {
     let mut fx = setup().await;
+    assert_eq!(GPX_IMPORT_MAX_INFLIGHT, 2);
     let mut holds = Vec::new();
     for i in 0..GPX_IMPORT_MAX_INFLIGHT {
         let cookie = account_session(&fx.db, &format!("gpx-hold-{i}@test.example")).await;

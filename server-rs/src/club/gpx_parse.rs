@@ -10,11 +10,11 @@ use time::OffsetDateTime;
 
 use super::gpx_track::{cap_library_title, FV_GPX_NS, FV_GPX_NS_LEGACY};
 
-/// Account GPX import body cap: 25 MiB (26_214_400 bytes).
+/// Account GPX import body cap: 50 MiB (52_428_800 bytes).
 ///
 /// Shared by the `Content-Length` pre-check, this route's `DefaultBodyLimit`,
 /// and `to_bytes` on `POST /api/me/flights/import`.
-pub const GPX_IMPORT_MAX_BYTES: usize = 25 * 1024 * 1024;
+pub const GPX_IMPORT_MAX_BYTES: usize = 50 * 1024 * 1024;
 pub const GPX_IMPORT_MAX_POINTS: usize = 200_000;
 const GPX_MAX_XML_DEPTH: u32 = 64;
 
