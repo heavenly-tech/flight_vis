@@ -79,7 +79,8 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "npm run build && cargo +1.98.0 run --release --manifest-path server-rs/Cargo.toml",
+        process.env.FLIGHT_VIS_E2E_SERVER_BIN ??
+        "npm run build && cargo run --release --manifest-path server-rs/Cargo.toml",
       url: `http://127.0.0.1:${e2eApiPort}/api/health`,
       env: apiEnv,
       timeout: 300_000,

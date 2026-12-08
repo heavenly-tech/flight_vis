@@ -6,11 +6,11 @@ const errors = [];
 
 const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
 const pwVersion = lock.packages["node_modules/@playwright/test"]?.version;
-const workflowDir = ".github/workflows";
+const pipelineDir = ".woodpecker";
 const workflows = fs
-  .readdirSync(workflowDir)
+  .readdirSync(pipelineDir)
   .filter((f) => /\.ya?ml$/.test(f))
-  .map((f) => path.join(workflowDir, f));
+  .map((f) => path.join(pipelineDir, f));
 
 let images = 0;
 for (const file of workflows) {
@@ -34,7 +34,7 @@ for (const file of workflows) {
     });
 }
 if (images === 0) {
-  errors.push(`${workflowDir}: no job runs in mcr.microsoft.com/playwright:v${pwVersion}-noble; e2e must use the image that matches package-lock.json.`);
+  errors.push(`${pipelineDir}: no step runs in mcr.microsoft.com/playwright:v${pwVersion}-noble; e2e must use the image that matches package-lock.json.`);
 }
 
 const WAIT_FOR_TIMEOUT_BUDGET = 26;

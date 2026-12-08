@@ -16,7 +16,7 @@ docker compose up -d --build
 The image has four stages:
 
 1. `node:22-alpine` runs `npm ci` and `npm run build`.
-2. `rust:1.98.0-alpine` builds a release binary with cargo-chef. Do not pass `--target x86_64-unknown-linux-musl`. Alpine's rustc already targets musl for the host arch, so ARM and x86_64 both work. The binary is `target/release/flight_vis` and is statically linked.
+2. `rust:${RUST_VERSION}-alpine` (`ARG RUST_VERSION`, kept equal to `rust-toolchain.toml` by `npm run lint:toolchain`) builds a release binary with cargo-chef. Do not pass `--target x86_64-unknown-linux-musl`. Alpine's rustc already targets musl for the host arch, so ARM and x86_64 both work. The binary is `target/release/flight_vis` and is statically linked.
 3. `alpine:3` (`runtime-deps`) installs `ffmpeg`, `ca-certificates` and `musl-utils` (for `ldd`), then stages `/out`: the `ffmpeg`/`ffprobe` binaries, their full `ldd` shared-library closure (musl loader included), the CA bundle, `/etc/passwd` and `/etc/group`, `/data`, `/tmp`.
 4. `scratch` runtime. Copies `/out`, the built `dist`, and `flight_vis`. There is no shell, package manager, `wget`, or `curl`.
 
