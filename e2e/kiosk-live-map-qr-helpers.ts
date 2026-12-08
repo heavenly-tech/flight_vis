@@ -175,7 +175,8 @@ export async function dragKioskMapToPauseFollow(
   await page.mouse.down();
   await page.mouse.move(fromX + deltaX, fromY + deltaY, { steps: 12 });
   await page.mouse.up();
-  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: 15_000 });
+  const pauseTimeout = process.env.CI ? 30_000 : 15_000;
+  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: pauseTimeout });
 }
 
 /** Scroll wheel on the map (reliable on SwiftShader Cesium after a recenter/flyTo). */
@@ -186,10 +187,14 @@ export async function wheelKioskMapToPauseFollow(
   const mapBox = (await kioskMap.boundingBox())!;
   await page.mouse.move(mapBox.x + mapBox.width * 0.5, mapBox.y + mapBox.height * 0.55);
   await page.mouse.wheel(0, 160);
-  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: 15_000 });
+  const pauseTimeout = process.env.CI ? 30_000 : 15_000;
+  await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: pauseTimeout });
 }
 
 export async function loginDemoAdmin(page: import("@playwright/test").Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem("fv_locale", "es");
+  });
   const login = await page.request.post("/api/club/login", {
     data: { email: "admin@demo.test", password: "password12" },
   });

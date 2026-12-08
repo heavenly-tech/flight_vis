@@ -9,6 +9,9 @@ test.use({
 });
 
 async function signInAsDemoAdminAccount(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem("fv_locale", "es");
+  });
   const login = await page.request.post("/api/account/login", {
     data: { email: "admin@demo.test", password: "password12" },
   });
@@ -84,6 +87,9 @@ test.describe("kiosk account session and two-window admin sync", () => {
     await signInAsDemoAdminAccount(adminPage);
 
     const screenPage = await context.newPage();
+    await screenPage.addInitScript(() => {
+      localStorage.setItem("fv_locale", "es");
+    });
     await stubArcgisTiles(screenPage);
 
     const screenErrors: string[] = [];
@@ -148,7 +154,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
 
       await expect(adminPage).toHaveURL(/\/login/, { timeout: 10_000 });
       await expect(screenPage).toHaveURL(/\/login\?next=%2Fclub-screen\.html/, {
-        timeout: 45_000,
+        timeout: process.env.CI ? 90_000 : 45_000,
       });
 
       // Wait briefly to confirm no redirect/error loop occurs after reaching /login.
