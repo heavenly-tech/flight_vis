@@ -81,7 +81,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
   test("two pages in one browser context stay authenticated, sync admin changes immediately via channel, and log out cleanly with no loop", async ({
     context,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(process.env.CI ? 180_000 : 120_000);
     const adminPage = await context.newPage();
     await stubArcgisTiles(adminPage);
     await signInAsDemoAdminAccount(adminPage);

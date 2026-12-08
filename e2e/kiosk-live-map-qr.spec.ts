@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   dragKioskMapToPauseFollow,
+  expectKioskEditVisualizationSpanish,
   loginDemoAdmin,
   stubKioskMapAndBase,
   waitForKioskMapReady,
@@ -162,8 +163,7 @@ test("admin edits QR layout on live screen; unattended kiosk hides handles", asy
   });
 
   await page.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
-  await expect(page.locator("#btn-edit-visualization")).toHaveText("Editar visualización");
-  await expect(page.locator("#kiosk-edit-visualization-panel-title")).toHaveText("Editar visualización");
+  await expectKioskEditVisualizationSpanish(page);
   const qrWrap = page.locator("#qr-wrap");
   await expect(qrWrap).toBeVisible();
   await expect(qrWrap.locator(".kiosk-qr-resize-handle")).toBeVisible();

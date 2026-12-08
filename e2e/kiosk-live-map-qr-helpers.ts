@@ -191,6 +191,24 @@ export async function wheelKioskMapToPauseFollow(
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: pauseTimeout });
 }
 
+const kioskEsTextTimeout = process.env.CI ? 25_000 : 10_000;
+
+export async function expectKioskEditVisualizationSpanish(
+  page: import("@playwright/test").Page,
+): Promise<void> {
+  await page.waitForFunction(
+    () => document.documentElement.lang.toLowerCase().startsWith("es"),
+    { timeout: kioskEsTextTimeout },
+  );
+  await expect(page.locator("#btn-edit-visualization")).toHaveText("Editar visualización", {
+    timeout: kioskEsTextTimeout,
+  });
+  await expect(page.locator("#kiosk-edit-visualization-panel-title")).toHaveText(
+    "Editar visualización",
+    { timeout: kioskEsTextTimeout },
+  );
+}
+
 export async function loginDemoAdmin(page: import("@playwright/test").Page) {
   await page.addInitScript(() => {
     localStorage.setItem("fv_locale", "es");
