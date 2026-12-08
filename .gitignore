@@ -11,4 +11,5 @@ data
 server-rs/target/
 server-rs/.cargo-home/
 test-results/
+e2e-server/
 scripts/data/*.geojson

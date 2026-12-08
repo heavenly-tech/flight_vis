@@ -15,6 +15,7 @@
     "lint": "tsc --noEmit && npm run lint:i18n && npm run lint:voseo",
     "lint:voseo": "vitest run src/i18n/voseoGuard.test.ts",
     "lint:i18n": "node scripts/i18n-check.mjs",
+    "lint:ci": "node scripts/check-ci-once.mjs",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "capture:kiosk-cesium": "playwright test --config playwright.kiosk-artifacts.config.ts",
