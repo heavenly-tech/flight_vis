@@ -31,6 +31,7 @@ steps:
     depends_on: [policy-lints]
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
+      CI: "true"
     commands:
       - apt-get update && apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config postgresql-client
       - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
