@@ -161,7 +161,16 @@ jobs:
           apt-get -o Acquire::Retries=5 install -y --no-install-recommends build-essential ca-certificates curl ffmpeg libssl-dev pkg-config postgresql-client
 
       - name: Rust (version from rust-toolchain.toml)
-        run: rustup toolchain install
+        env:
+          HOME: /github/home
+        run: |
+          export CARGO_HOME="${HOME}/.cargo"
+          export RUSTUP_HOME="${HOME}/.rustup"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+            echo "${CARGO_HOME}/bin" >> "${GITHUB_PATH}"
+          fi
+          rustup toolchain install
 
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
