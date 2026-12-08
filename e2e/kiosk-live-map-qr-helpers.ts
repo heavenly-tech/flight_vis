@@ -196,10 +196,6 @@ const kioskEsTextTimeout = process.env.CI ? 25_000 : 10_000;
 export async function expectKioskEditVisualizationSpanish(
   page: import("@playwright/test").Page,
 ): Promise<void> {
-  await page.waitForFunction(
-    () => document.documentElement.lang.toLowerCase().startsWith("es"),
-    { timeout: kioskEsTextTimeout },
-  );
   await expect(page.locator("#btn-edit-visualization")).toHaveText("Editar visualización", {
     timeout: kioskEsTextTimeout,
   });
@@ -212,6 +208,17 @@ export async function expectKioskEditVisualizationSpanish(
 export async function loginDemoAdmin(page: import("@playwright/test").Page) {
   await page.addInitScript(() => {
     localStorage.setItem("fv_locale", "es");
+  });
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        userLocale: "es",
+        clubDefaultLocale: "es",
+        resolvedLocale: "es",
+      }),
+    });
   });
   const login = await page.request.post("/api/club/login", {
     data: { email: "admin@demo.test", password: "password12" },

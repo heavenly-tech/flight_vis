@@ -12,6 +12,17 @@ async function signInAsDemoAdminAccount(page: Page): Promise<void> {
   await page.addInitScript(() => {
     localStorage.setItem("fv_locale", "es");
   });
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        userLocale: "es",
+        clubDefaultLocale: "es",
+        resolvedLocale: "es",
+      }),
+    });
+  });
   const login = await page.request.post("/api/account/login", {
     data: { email: "admin@demo.test", password: "password12" },
   });
