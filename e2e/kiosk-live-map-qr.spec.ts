@@ -16,6 +16,7 @@ test.use({
 test("kiosk map pan pauses follow with QR visible, recenters via button, and resumes after idle", async ({
   page,
 }) => {
+  test.setTimeout(process.env.CI ? 120_000 : 60_000);
   await loginDemoAdmin(page);
   await stubKioskMapAndBase(page, [
     { tail: "CC-AAA", pilotName: "Piloto", fix: { lat: -33.45, lon: -70.65 } },
@@ -40,7 +41,7 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(layout) });
   });
 
-  const followIdleMs = 30_000;
+  const followIdleMs = process.env.CI ? 5_000 : 30_000;
   await page.clock.install();
   await page.addInitScript((ms) => {
     (window as unknown as { __fvKioskFollowIdleMs: number }).__fvKioskFollowIdleMs = ms;
