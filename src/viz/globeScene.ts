@@ -186,9 +186,15 @@ export async function createGlobeScene(
   opts?: GlobeSceneOptions,
 ): Promise<GlobeSceneHandle> {
   const resolved = resolveGlobeSceneOptions(opts);
-  const ionToken = import.meta.env.VITE_CESIUM_ION_TOKEN as string | undefined;
+  const ionToken = import.meta.env.VITE_CESIUM_ION_TOKEN?.trim() || undefined;
   const useIonTerrain = import.meta.env.VITE_USE_CESIUM_ION_TERRAIN === "1";
-  if (useIonTerrain && ionToken) Ion.defaultAccessToken = ionToken;
+  if (useIonTerrain && ionToken) {
+    Ion.defaultAccessToken = ionToken;
+  } else if (useIonTerrain && !ionToken) {
+    console.warn(
+      "[globe] VITE_USE_CESIUM_ION_TERRAIN=1 but VITE_CESIUM_ION_TOKEN is unset; using Esri elevation instead of Cesium ion.",
+    );
+  }
 
   const widget = new CesiumWidget(container, {
     creditContainer: resolved.creditContainer,

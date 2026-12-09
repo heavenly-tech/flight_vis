@@ -8,6 +8,7 @@ data
 !.env.example
 .vscode
 .idea
+.woodpecker-bin/
 server-rs/target/
 server-rs/.cargo-home/
 test-results/
