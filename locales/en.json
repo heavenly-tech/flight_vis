@@ -15,7 +15,9 @@
     "otherClub": "Other club",
     "pilotEntered": "Pilot-entered",
     "backPilot": "← Pilot",
-    "backHome": "← Back to flight_vis"
+    "backHome": "← Back to flight_vis",
+    "skipToContent": "Skip to content",
+    "overwrite": "Overwrite"
   },
   "format": {
     "dateShort": "MM/dd/yyyy",
@@ -435,6 +437,7 @@
     "recenter": "Recenter"
   },
   "globe": {
+    "pageTitle": "Flight viewer",
     "metaDescription": "3D flight visualization for IGC and GPX tracks.",
     "brandHomeAria": "flight_vis home",
     "liveAndLangAria": "Live and language",

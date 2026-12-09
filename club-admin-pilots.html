@@ -5,22 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="nav.pilots">Pilotos</title>
     <link rel="stylesheet" href="/src/style.css" />
-    <style>
-      #invite-form { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1rem; align-items: flex-end; }
-      #invite-form .field { flex: 1 1 12rem; min-width: 0; margin: 0; }
-      .mem-row .badge { font-size: .85rem; opacity: .85; margin-left: .35rem; }
-      .mem-actions { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }
-      #invite-status { font-size: .9rem; min-height: 1.2rem; }
-    </style>
   </head>
   <body class="fv-page admin-page">
-    <main class="admin-shell" data-page="admin-pilots">
+    <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <main id="main-content" class="admin-shell fv-shell__main" data-page="admin-pilots">
       <div id="lang-slot" class="lang-bar"></div>
       <h1 data-i18n="nav.pilots">Pilotos</h1>
       <div id="admin-nav"></div>
       <section id="invite-section">
-        <h2 style="font-size:1rem" data-i18n="club.admin.inviteTitle">Invitar al club</h2>
-        <p style="font-size:.9rem;margin:.25rem 0 .5rem" data-i18n="club.admin.inviteClubLead">
+        <h2 class="fv-section-title" data-i18n="club.admin.inviteTitle">Invitar al club</h2>
+        <p class="fv-section-lead" data-i18n="club.admin.inviteClubLead">
           Envía un correo de invitación para sumar un piloto o administrador al club.
         </p>
         <form id="invite-form" method="post" action="/api/admin/memberships/invite">
@@ -40,7 +34,7 @@
         <p id="invite-status" role="status" aria-live="polite"></p>
       </section>
       <p id="pending-pilots-notice" class="admin-notice" hidden></p>
-      <h2 style="font-size:1rem" data-i18n="club.admin.membershipsHeading">Membresías</h2>
+      <h2 class="fv-section-title" data-i18n="club.admin.membershipsHeading">Membresías</h2>
       <p id="memberships-status" role="status" aria-live="polite" hidden></p>
       <div id="memberships" class="admin-list"></div>
     </main>

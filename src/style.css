@@ -5,18 +5,6 @@
 @import "@fontsource/ibm-plex-mono/500.css";
 @import "./uiShared.css";
 
-:root {
-  color-scheme: dark;
-  --bg: #07090d;
-  --panel: rgba(10, 14, 20, 0.72);
-  --stroke: rgba(255, 255, 255, 0.12);
-  --text: #f4f7fb;
-  --muted: #9aa6b5;
-  --cyan: #67e8f9;
-  /* Right gutter on the profile scrub for a future live “now” edge marker. */
-  --timeline-live-inset: 14px;
-}
-
 * {
   box-sizing: border-box;
 }

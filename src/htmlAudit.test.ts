@@ -191,16 +191,22 @@ describe("root HTML accessibility and shared styling audit", () => {
     expect(doc.querySelector("#qr-x")).toBeNull();
   });
 
-  it("shared stylesheet defines dark-theme link color and visually-hidden utility", () => {
+  it("shared stylesheet defines design tokens and page shell primitives", () => {
     const styleCss = fs.readFileSync(path.join(root, "src", "style.css"), "utf8");
     const sharedCss = fs.readFileSync(path.join(root, "src", "uiShared.css"), "utf8");
+    const tokensCss = fs.readFileSync(path.join(root, "src", "design", "tokens.css"), "utf8");
+    const componentsCss = fs.readFileSync(path.join(root, "src", "design", "components.css"), "utf8");
     expect(styleCss).toContain('@import "./uiShared.css"');
-    expect(sharedCss).toContain("#67e8f9");
+    expect(sharedCss).toContain("@import");
+    expect(tokensCss).toContain("--fv-brand-navy");
+    expect(tokensCss).toContain("--fv-brand-cyan");
+    expect(componentsCss).toContain(".btn-primary");
+    expect(componentsCss).toContain(".btn-secondary");
     expect(sharedCss).toContain(".visually-hidden");
     expect(sharedCss).toContain(".auth-card");
     expect(sharedCss).toContain(".field");
-    expect(sharedCss).toContain(".btn-primary");
-    expect(sharedCss).toContain(".btn-secondary");
     expect(sharedCss).toContain(".lang-bar");
+    const shellCss = fs.readFileSync(path.join(root, "src", "design", "shell.css"), "utf8");
+    expect(shellCss).toContain(".fv-skip-link");
   });
 });

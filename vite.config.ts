@@ -48,6 +48,19 @@ const authProxy: Record<string, string | ProxyOptions> = {
   "/club/screen": api,
 };
 
+function localePaintPlugin(): Plugin {
+  return {
+    name: "locale-paint-inject",
+    transformIndexHtml(html) {
+      if (html.includes("i18n/paintSync")) return html;
+      return html.replace(
+        "</head>",
+        '    <script type="module" src="/src/i18n/paintSync.ts"></script>\n  </head>',
+      );
+    },
+  };
+}
+
 function liveSpaFallback(): Plugin {
   const rewrite = (req: IncomingMessage, _res: ServerResponse, next: () => void) => {
     const raw = req.url ?? "";
@@ -216,6 +229,7 @@ export default defineConfig({
     ),
   },
   plugins: [
+    localePaintPlugin(),
     liveSpaFallback(),
     clubAdminHtmlGatePlugin(process.env.FLIGHT_VIS_API_ORIGIN ?? api),
     viteStaticCopy({

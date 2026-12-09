@@ -15,7 +15,9 @@
     "otherClub": "Fuera del club",
     "pilotEntered": "Registrada por el piloto",
     "backPilot": "← Piloto",
-    "backHome": "← Volver a flight_vis"
+    "backHome": "← Volver a flight_vis",
+    "skipToContent": "Saltar al contenido",
+    "overwrite": "Sobrescribir"
   },
   "format": {
     "dateShort": "dd/MM/yyyy",
@@ -435,6 +437,7 @@
     "recenter": "Recentrar"
   },
   "globe": {
+    "pageTitle": "Visor de vuelo",
     "metaDescription": "Visualización 3D de vuelos IGC y GPX.",
     "brandHomeAria": "Inicio de flight_vis",
     "liveAndLangAria": "En vivo e idioma",

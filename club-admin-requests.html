@@ -5,24 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="nav.requests">Solicitudes</title>
     <link rel="stylesheet" href="/src/style.css" />
-    <style>
-      .badge { background: #c62828; color: #fff; border-radius: 999px; padding: 0 .45rem; font-size: .75rem; margin-left: .25rem; }
-      article { border: 1px solid var(--stroke, rgba(255, 255, 255, 0.12)); border-radius: 12px; padding: .85rem; margin: .75rem 0; background: rgba(255, 255, 255, 0.02); }
-      article button { margin-right: .45rem; }
-    </style>
   </head>
   <body class="fv-page admin-page">
-    <main class="admin-shell" data-page="admin-requests">
+    <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <main id="main-content" class="admin-shell fv-shell__main" data-page="admin-requests">
       <div id="lang-slot" class="lang-bar"></div>
       <h1><span data-i18n="admin.requests.title">Solicitudes de acceso</span> <span id="badge" class="badge" hidden>0</span></h1>
       <div id="admin-nav"></div>
       <p id="requests-status" role="status" aria-live="polite" hidden></p>
       <section id="pending-pilots-section">
-        <h2 style="font-size:1rem" data-i18n="admin.requests.pendingPilotsTitle">Pilotos pendientes de aprobación</h2>
+        <h2 class="fv-section-title" data-i18n="admin.requests.pendingPilotsTitle">Pilotos pendientes de aprobación</h2>
         <ul id="pending-pilots" class="admin-list"></ul>
       </section>
       <section id="access-requests-section">
-        <h2 style="font-size:1rem" data-i18n="admin.requests.accessRequestsTitle">Solicitudes de habilitación</h2>
+        <h2 class="fv-section-title" data-i18n="admin.requests.accessRequestsTitle">Solicitudes de habilitación</h2>
         <div id="list"></div>
       </section>
     </main>

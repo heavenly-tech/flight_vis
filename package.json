@@ -29,6 +29,7 @@
     "test": "cargo test --manifest-path server-rs/Cargo.toml"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.56.0",
     "@resvg/resvg-js": "^2.6.2",
     "@types/pngjs": "^6.0.5",

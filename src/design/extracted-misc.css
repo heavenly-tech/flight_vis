@@ -1,0 +1,102 @@
+      .row {
+        display: flex;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+        align-items: flex-end;
+      }
+      .row .field {
+        flex: 1 1 14rem;
+        margin: 0;
+      }
+      .token-box {
+        word-break: break-all;
+        font-family: monospace;
+        font-size: 0.85rem;
+        padding: 0.6rem;
+        background: #0b0f16;
+        border-radius: 8px;
+        margin: 0.5rem 0;
+      }
+      #qr {
+        max-width: 180px;
+        background: #fff;
+        padding: 8px;
+        border-radius: 8px;
+        margin-top: 0.75rem;
+      }
+      .section-heading {
+        margin: 0 0 0.45rem;
+        font-size: 1rem;
+      }
+      #ticks label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        margin: 0 0.75rem 0.45rem 0;
+      }
+      .section-heading {
+        font-size: 1rem;
+        margin: 0 0 0.65rem;
+      }
+      .btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.5rem;
+      }
+      #club-base-icao-input {
+        text-transform: uppercase;
+      }
+      #list { list-style: none; padding: 0; margin: 1.25rem 0 0; }
+      .checkout-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .55rem 0; border-bottom: 1px solid var(--stroke, rgba(255,255,255,.12)); }
+      #qr-panel {
+        margin: 1rem 0;
+        padding: 1rem;
+        background: #fff;
+        border-radius: 12px;
+        text-align: center;
+      }
+      #qr-panel img {
+        max-width: 100%;
+        height: auto;
+        display: block;
+        margin: 0 auto;
+      }
+      .toolbar {
+        display: flex;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        margin: 1rem 0;
+      }
+      #current-wrap[hidden] {
+        display: none !important;
+      }
+      main { max-width: 40rem; margin: 1rem auto; padding: 0 1rem 2rem; }
+      .club-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+      #club-logo { max-height: 4rem; max-width: 4rem; border-radius: 12px; object-fit: contain; }
+      .card { border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 1.25rem; margin: 1rem 0; }
+      a.dl-primary {
+        display: inline-block; width: 100%; text-align: center; box-sizing: border-box;
+        padding: .85rem 1.2rem; border-radius: 12px; background: #ecebff; color: #15132a;
+        font-weight: 650; font-size: 1.05rem; text-decoration: none;
+      }
+      .coming-soon {
+        display: block; width: 100%; text-align: center; box-sizing: border-box;
+        padding: .85rem 1.2rem; border-radius: 12px; border: 1px dashed rgba(255,255,255,.25);
+        font-weight: 600; opacity: .85;
+      }
+      #android-steps { padding-left: 1.2rem; line-height: 1.55; margin: .75rem 0 0; }
+      .secondary { font-size: .92rem; margin-top: 1.25rem; }
+      #btn-intent { margin-top: .5rem; }
+      #claim-form { display: grid; gap: .75rem; }
+      #claim-form label { display: grid; gap: .3rem; font-size: .92rem; }
+      #claim-form input {
+        box-sizing: border-box; width: 100%; padding: .6rem .7rem; border-radius: 10px;
+        border: 1px solid rgba(255,255,255,.25); background: transparent; color: inherit;
+        font: inherit;
+      }
+      #claim-form button {
+        padding: .75rem 1rem; border-radius: 12px; border: 0; cursor: pointer;
+        background: #ecebff; color: #15132a; font-weight: 650; font-size: 1rem;
+      }
+      #claim-form button[disabled] { opacity: .6; cursor: progress; }

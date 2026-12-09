@@ -1,19 +1,26 @@
 /* Shared dark-theme accessibility, typography, card, form, and admin styles. */
 
+@import "./design/tokens.css";
+@import "./design/components.css";
+@import "./design/shell.css";
+@import "./design/pages.css";
+@import "./design/public-map.css";
+@import "./design/extracted-misc.css";
+
 :where(a) {
-  color: var(--cyan, #67e8f9);
+  color: var(--fv-brand-cyan);
 }
 
 :where(a:visited) {
-  color: #7dd3fc;
+  color: var(--fv-brand-cyan-muted);
 }
 
 :where(a:hover) {
-  color: #a5f3fc;
+  color: var(--fv-brand-cyan-hover);
 }
 
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--cyan, #67e8f9);
+  outline: 2px solid var(--fv-brand-cyan);
   outline-offset: 2px;
 }
 
@@ -30,7 +37,7 @@
 }
 
 .muted {
-  color: var(--muted, #9aa6b5);
+  color: var(--fv-color-text-muted);
 }
 
 html:has(body.fv-page),
@@ -58,10 +65,10 @@ body.fv-auth-page {
   width: min(26rem, 100%);
   margin: 0 auto;
   padding: 1.35rem 1.4rem;
-  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.12));
-  border-radius: 16px;
-  background: #10151d;
-  color: var(--text, #f4f7fb);
+  border: 1px solid var(--fv-color-stroke);
+  border-radius: var(--fv-radius-xl);
+  background: var(--fv-color-surface);
+  color: var(--fv-color-text);
 }
 
 .auth-card h1,
@@ -75,18 +82,18 @@ body.fv-auth-page {
   max-width: 48rem;
   margin: 1.5rem auto;
   padding: 1.35rem 1.4rem 2rem;
-  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.12));
-  border-radius: 16px;
-  background: #10151d;
-  color: var(--text, #f4f7fb);
+  border: 1px solid var(--fv-color-stroke);
+  border-radius: var(--fv-radius-xl);
+  background: var(--fv-color-surface);
+  color: var(--fv-color-text);
 }
 
 .admin-shell section {
-  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.12));
-  border-radius: 12px;
+  border: 1px solid var(--fv-color-stroke);
+  border-radius: var(--fv-radius-lg);
   padding: 1rem 1.1rem;
   margin: 1rem 0;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--fv-color-surface-overlay);
 }
 
 .admin-nav {
@@ -187,61 +194,6 @@ body.fv-auth-page {
 .admin-shell input::placeholder,
 .fv-input::placeholder {
   color: #6e7b8b;
-}
-
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  padding: 0.65rem 1.05rem;
-  border: 0;
-  border-radius: 10px;
-  background: #ecebff;
-  color: #15132a;
-  font: 650 0.95rem Outfit, system-ui, sans-serif;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: #ffffff;
-  color: #15132a;
-}
-
-.btn-primary:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.btn-secondary,
-.admin-shell button:not(.btn-primary),
-.auth-card button:not(.btn-primary):not(.primary-btn) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  padding: 0.55rem 0.9rem;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text, #f4f7fb);
-  font: 500 0.92rem Outfit, system-ui, sans-serif;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.btn-secondary:hover:not(:disabled),
-.admin-shell button:not(.btn-primary):hover:not(:disabled),
-.auth-card button:not(.btn-primary):not(.primary-btn):hover:not(:disabled) {
-  border-color: rgba(103, 232, 249, 0.55);
-  background: rgba(103, 232, 249, 0.1);
-}
-
-.btn-secondary:disabled,
-.admin-shell button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .auth-card button[type="submit"],

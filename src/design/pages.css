@@ -1,0 +1,301 @@
+/* Page-specific rules migrated from inline <style> blocks (strict CSP) */
+
+/* Auth / account */
+.auth-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fv-space-3);
+  margin-top: var(--fv-space-5);
+}
+
+.auth-card-actions a,
+.auth-card-actions button {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.auth-row-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fv-space-3);
+  margin-top: var(--fv-space-6);
+}
+
+.auth-row-links a {
+  text-align: center;
+  padding: var(--fv-space-3);
+  border-radius: var(--fv-radius-md);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.auth-row-links .secondary {
+  border: 1px solid var(--fv-color-stroke-strong);
+  color: var(--fv-brand-cyan);
+}
+
+.auth-row-links .primary {
+  background: var(--fv-brand-lavender);
+  color: var(--fv-brand-lavender-fg);
+}
+
+.auth-lead {
+  color: var(--fv-color-text-muted);
+  margin: 0 0 var(--fv-space-5);
+  font-size: var(--fv-text-base);
+}
+
+.auth-msg {
+  color: var(--fv-color-danger-strong);
+  min-height: 1.2em;
+  font-size: var(--fv-text-sm);
+}
+
+.auth-muted-link {
+  display: inline-block;
+  margin-top: var(--fv-space-4);
+  font-size: var(--fv-text-sm);
+  color: var(--fv-brand-cyan);
+}
+
+.signup-club-toggle {
+  margin: var(--fv-space-3) 0;
+}
+
+.signup-club-pending {
+  font-size: var(--fv-text-sm);
+  color: var(--fv-color-text-muted);
+}
+
+/* App download page */
+.app-page main {
+  max-width: 42rem;
+  margin: var(--fv-space-8) auto;
+  padding: 0 var(--fv-space-6);
+}
+
+.app-title {
+  margin-top: var(--fv-space-3);
+}
+
+.app-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fv-space-3);
+  margin-top: var(--fv-space-5);
+  align-items: center;
+}
+
+a.dl {
+  display: inline-block;
+  margin-top: var(--fv-space-5);
+  padding: var(--fv-space-3) var(--fv-space-5);
+  border-radius: var(--fv-radius-md);
+  background: var(--fv-brand-lavender);
+  color: var(--fv-brand-lavender-fg);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.app-cta-row a.dl {
+  margin-top: 0;
+}
+
+a.dl[disabled] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+a.dl.secondary {
+  background: transparent;
+  color: var(--fv-brand-lavender);
+  border: 1px solid rgba(236, 235, 255, 0.35);
+}
+
+.card-spaced {
+  margin-top: var(--fv-space-5);
+}
+
+.card-heading {
+  margin-top: 0;
+  font-size: var(--fv-text-md);
+}
+
+.notice-warn {
+  border-color: var(--fv-color-warning-border);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.notice-warn h2 {
+  color: #fcd34d;
+}
+
+.notice-warn p,
+.release-markdown p {
+  margin: var(--fv-space-2) 0;
+  line-height: var(--fv-line-normal);
+}
+
+.release-markdown ul,
+.release-markdown ol {
+  margin: var(--fv-space-2) 0;
+  padding-left: 1.2rem;
+  line-height: var(--fv-line-normal);
+}
+
+.footer-spaced {
+  margin-top: var(--fv-space-7);
+}
+
+#sha,
+#sha-val {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+/* Admin pilots */
+#invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fv-space-3);
+  margin: var(--fv-space-4) 0 var(--fv-space-5);
+  align-items: flex-end;
+}
+
+#invite-form .field {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.mem-row .badge {
+  font-size: var(--fv-text-sm);
+  opacity: 0.85;
+  margin-left: var(--fv-space-2);
+}
+
+.mem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fv-space-2);
+  justify-content: flex-end;
+}
+
+#invite-status {
+  font-size: var(--fv-text-sm);
+  min-height: 1.2rem;
+}
+
+/* Club map / flight share */
+.fv-padded-main {
+  padding: var(--fv-space-5);
+}
+
+.club-map-list {
+  list-style: none;
+  padding: 0;
+}
+
+.club-map-list li {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--fv-color-stroke);
+}
+
+.share-panel {
+  margin: var(--fv-space-4) 0;
+  padding: var(--fv-space-4);
+  border: 1px solid var(--fv-color-stroke);
+  border-radius: var(--fv-radius-sm);
+}
+
+.cesium-embed-stage,
+.fv-padded-main #cesiumContainer {
+  width: 100%;
+  height: min(70vh, 560px);
+}
+
+.checkin-club-name {
+  margin: 0;
+}
+
+.checkin-club-lead {
+  margin: 0.35rem 0 0;
+}
+
+.checkin-section-title {
+  font-size: var(--fv-text-md);
+  margin: var(--fv-space-5) 0 var(--fv-space-2);
+}
+
+.checkin-section-title--tight {
+  margin: 0 0 var(--fv-space-3);
+}
+
+.checkin-account-lead {
+  margin: var(--fv-space-1) 0 var(--fv-space-4);
+}
+
+/* Suspended */
+.club-suspended-main {
+  max-width: 28rem;
+  margin: var(--fv-space-8) auto;
+  padding: var(--fv-space-5);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.section-heading {
+  margin: 0 0 0.45rem;
+  font-size: var(--fv-text-md);
+  font-weight: 600;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fv-space-3);
+  margin-top: var(--fv-space-3);
+}
+
+#club-base-icao-input {
+  text-transform: uppercase;
+}
+
+#ticks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0.75rem 0.45rem 0;
+}
+
+.pilot-row {
+  display: flex;
+  gap: var(--fv-space-3);
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.pilot-row .field {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+.token-box {
+  word-break: break-all;
+  font-family: var(--fv-font-mono);
+  font-size: var(--fv-text-sm);
+  padding: var(--fv-space-3);
+  background: var(--fv-color-bg-raised);
+  border-radius: var(--fv-radius-sm);
+  margin: var(--fv-space-3) 0;
+}
+
+#qr {
+  max-width: 180px;
+  background: var(--fv-color-text-inverse);
+  padding: 8px;
+  border-radius: var(--fv-radius-sm);
+  margin-top: var(--fv-space-4);
+}
