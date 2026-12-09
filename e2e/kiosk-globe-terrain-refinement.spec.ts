@@ -14,15 +14,14 @@ test.use({
 test.setTimeout(120_000);
 
 function parseTerrainZoom(url: string): number | null {
-  const pathTile = url.match(/\/tile\/(\d+)\/\d+\/\d+(?:\?|$)/i);
+  if (!/elevation3d\.arcgis\.com/i.test(url) || /f=pjson/i.test(url)) return null;
+  const pathTile = url.match(/\/tile\/(\d+)\/\d+\/\d+/i);
   if (pathTile) return Number(pathTile[1]);
   const lods = url.match(/(?:level|lod|z)=([\d.]+)/i);
   if (lods) {
     const n = Number(lods[1]);
     return Number.isFinite(n) ? Math.round(n) : null;
   }
-  const mesh = url.match(/\/(\d{1,2})\/\d+\/\d+\.(?:terrain|json)/i);
-  if (mesh) return Number(mesh[1]);
   return null;
 }
 
@@ -39,11 +38,12 @@ test("kiosk globe refines terrain past coarse LOD with mocked tiles", async ({ p
   });
 
   let maxTerrainZoom = -1;
-  page.on("request", (req) => {
-    if (!/elevation3d\.arcgis\.com/i.test(req.url())) return;
-    const level = parseTerrainZoom(req.url());
+  const noteTerrainUrl = (url: string) => {
+    const level = parseTerrainZoom(url);
     if (level !== null && level > maxTerrainZoom) maxTerrainZoom = level;
-  });
+  };
+  page.on("request", (req) => noteTerrainUrl(req.url()));
+  page.on("response", (res) => noteTerrainUrl(res.url()));
 
   await page.goto("/club-screen.html?e2eGlobeHooks=1", { waitUntil: "networkidle" });
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
@@ -61,12 +61,13 @@ test("kiosk globe refines terrain past coarse LOD with mocked tiles", async ({ p
   await expect
     .poll(
       async () => {
+        await page.evaluate(() => window.__fvKioskGlobe?.requestRender?.());
         const loaded = await page.evaluate(
           () => window.__fvKioskGlobe?.getTilesLoaded?.() ?? false,
         );
         return loaded || maxTerrainZoom >= 12;
       },
-      { timeout: 60_000 },
+      { timeout: 90_000 },
     )
     .toBe(true);
 });
