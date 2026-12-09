@@ -20,6 +20,7 @@ steps:
       - npm ci
       - node scripts/install-woodpecker-cli.mjs
       - export PATH="$PWD/.woodpecker-bin:$PATH"
+      - npm run lint:hygiene
       - npm run lint:toolchain
       - npm run lint:e2e
       - npm run lint:ci
