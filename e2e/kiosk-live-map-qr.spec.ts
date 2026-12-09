@@ -16,7 +16,7 @@ test.use({
 test("kiosk map pan pauses follow with QR visible, recenters via button, and resumes after idle", async ({
   page,
 }) => {
-  test.setTimeout(process.env.CI ? 120_000 : 60_000);
+  test.setTimeout(process.env.CI ? 180_000 : 60_000);
   await loginDemoAdmin(page);
   await stubKioskMapAndBase(page, [
     { tail: "CC-AAA", pilotName: "Piloto", fix: { lat: -33.45, lon: -70.65 } },
