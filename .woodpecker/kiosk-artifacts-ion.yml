@@ -1,8 +1,8 @@
-# Optional ion-terrain kiosk screenshots on the default branch only (needs repo secret).
-# PR CI uses kiosk-artifacts.yml without secrets.
+# Ion-terrain kiosk screenshots (needs Woodpecker secret vite_cesium_ion_token).
+# Not loaded on push/PR — run manually from the Woodpecker UI when the secret is set.
+# PR/push CI uses kiosk-artifacts.yml without secrets.
 when:
-  - event: push
-    branch: main
+  - event: manual
 
 services:
   - name: postgres
