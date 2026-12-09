@@ -203,6 +203,7 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     environment: "jsdom",
+    setupFiles: ["scripts/vitest-setup.ts"],
   },
   base: "/",
   define: {

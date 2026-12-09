@@ -16,7 +16,7 @@ node scripts/verify-prod-no-kiosk-globe-stub.mjs
 if [[ -x server-rs/target/release/flight_vis ]]; then
   server-rs/target/release/flight_vis &
 else
-  cargo +1.98.0 run --release --manifest-path server-rs/Cargo.toml &
+  cargo run --release --manifest-path server-rs/Cargo.toml &
 fi
 API_PID=$!
 trap 'kill "$API_PID" 2>/dev/null || true' EXIT

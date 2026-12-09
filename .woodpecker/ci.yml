@@ -1,0 +1,113 @@
+# CI on Woodpecker agents omarchibald (linux/amd64) and Pablo's Mac mini (linux/arm64).
+# Images are pinned multi-arch tags; steps run on whichever agent picks the pipeline.
+when:
+  - event: [push, pull_request]
+
+services:
+  - name: postgres
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flight_vis_test
+    ports:
+      - 5432
+
+steps:
+  - name: policy-lints
+    image: node:22.23.5-bookworm
+    commands:
+      - npm ci
+      - node scripts/install-woodpecker-cli.mjs
+      - export PATH="$PWD/.woodpecker-bin:$PATH"
+      - npm run lint:toolchain
+      - npm run lint:e2e
+      - npm run lint:ci
+      - npm run lint:woodpecker
+      - npm run lint:woodpecker-secrets
+
+  - name: rust
+    image: rust:1.100.1-bookworm
+    depends_on: [policy-lints]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
+      CI: "true"
+    commands:
+      - apt-get update && apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config postgresql-client
+      - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
+      - |
+        PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+        DROP DATABASE IF EXISTS flight_vis_owner_test;
+        DROP ROLE IF EXISTS flightvis;
+        CREATE ROLE flightvis LOGIN NOSUPERUSER PASSWORD 'flightvis_ci_test';
+        CREATE DATABASE flight_vis_owner_test OWNER flightvis;
+        SQL
+        DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
+          cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
+      - cargo test --manifest-path server-rs/Cargo.toml
+      - cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
+      - cargo build --release --manifest-path server-rs/Cargo.toml
+
+  - name: frontend
+    image: node:22.23.5-bookworm
+    depends_on: [rust]
+    commands:
+      - npm ci
+      - npm run build
+
+  - name: dist-guards
+    image: node:22.23.5-bookworm
+    depends_on: [frontend]
+    commands:
+      - node scripts/verify-prod-no-kiosk-globe-stub.mjs
+      - node scripts/check-dist-inline.mjs
+      - |
+        if rg -q 'qrserver\.com' dist/; then
+          echo "dist/ must not reference external QR image hosts"
+          rg 'qrserver\.com' dist/
+          exit 1
+        fi
+      - |
+        for f in e2e-csp-hooks.js e2e-live-csp-sse.js; do
+          if [ -f "dist/$f" ]; then
+            echo "dist/ must not ship $f (scripts/e2e-gateway only)"
+            exit 1
+          fi
+        done
+      - npm run lint:i18n
+      - node scripts/voseo-check.mjs
+      - node scripts/check-globe-csp.mjs
+      - node scripts/check-csp-html-dist.mjs
+
+  # Host Docker socket on Woodpecker agents; native arch image per agent (amd64 vs arm64).
+  - name: docker-image
+    image: docker:27.4.1-cli
+    depends_on: [dist-guards]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    commands:
+      - docker build -t flight_vis:ci .
+      - docker run --rm flight_vis:ci /app/flight_vis check-i18n
+
+  - name: e2e
+    image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    depends_on: [docker-image]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
+      CI: "true"
+      FLIGHT_VIS_E2E_SERVER_BIN: server-rs/target/release/flight_vis
+    commands:
+      - |
+        apt-get -o Acquire::Retries=5 update
+        apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg postgresql-client
+      - chmod +x server-rs/target/release/flight_vis
+      - |
+        PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 -d flight_vis_test <<'SQL'
+        DROP SCHEMA public CASCADE;
+        CREATE SCHEMA public;
+        GRANT ALL ON SCHEMA public TO postgres;
+        GRANT ALL ON SCHEMA public TO public;
+        SQL
+      - node scripts/e2e-seed.mjs
+      - npm ci
+      - npm run test:e2e
