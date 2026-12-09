@@ -48,14 +48,16 @@ const authProxy: Record<string, string | ProxyOptions> = {
   "/club/screen": api,
 };
 
+const I18N_PAINT_SRC = "/i18n-paint.js";
+
 function localePaintPlugin(): Plugin {
   return {
     name: "locale-paint-inject",
     transformIndexHtml(html) {
-      if (html.includes("i18n/paintSync")) return html;
+      if (html.includes(I18N_PAINT_SRC)) return html;
       return html.replace(
         "</head>",
-        '    <script type="module" src="/src/i18n/paintSync.ts"></script>\n  </head>',
+        `    <script src="${I18N_PAINT_SRC}"></script>\n  </head>`,
       );
     },
   };

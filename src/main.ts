@@ -1,4 +1,3 @@
-import "./i18n/paintSync";
 import "cesium/Build/Cesium/Widgets/widgets.css";
 import "./style.css";
 import "./mobileTopbar.css";
