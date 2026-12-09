@@ -51,7 +51,8 @@
   font-size: var(--fv-text-sm);
 }
 
-.auth-muted-link {
+.auth-muted-link,
+.muted-link {
   display: inline-block;
   margin-top: var(--fv-space-4);
   font-size: var(--fv-text-sm);

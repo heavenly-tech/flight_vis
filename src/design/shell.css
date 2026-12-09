@@ -2,20 +2,6 @@
 
 @import "./tokens.css";
 
-html:not(.fv-i18n-painted) body {
-  opacity: 0;
-}
-
-html.fv-i18n-painted body {
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  html.fv-i18n-painted body {
-    transition: opacity 0.06s ease-out;
-  }
-}
-
 .fv-skip-link {
   position: absolute;
   top: 0;
