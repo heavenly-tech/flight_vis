@@ -41,7 +41,6 @@ async fn test_router(db: ClubDb, mailer: Mailer) -> axum::Router {
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer,
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: LoginThrottle::with_max_keys(4096),

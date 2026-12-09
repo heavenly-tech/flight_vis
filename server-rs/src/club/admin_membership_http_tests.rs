@@ -68,7 +68,6 @@ async fn http_stack(db: ClubDb) -> (axum::Router, crate::AppState, ClubDb) {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer,
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),

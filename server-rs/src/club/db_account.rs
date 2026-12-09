@@ -1963,7 +1963,7 @@ impl ClubDb {
     /// - Deletes in FK-safe child-first order: personal flights' `fixes`, `flight_devices`,
     ///   `flight_shares`, club-less `flights`, personal `checkins`, `checkin_handoff_tokens`,
     ///   `checkouts`, `device_pair_tokens`, personal `devices`, `admin_map_prefs`,
-    ///   `access_requests`, `guest_sessions`, `webauthn_credentials`, `pilot_sessions`,
+    ///   `access_requests`, `guest_sessions`, `pilot_sessions`,
     ///   `magic_login_tokens`, `account_sessions`, personal `pilots`, and `accounts`.
     ///   Platform anti-abuse/audit tables (`login_attempts`, `magic_send_log`, `email_suppressions`,
     ///   `club_delete_tombstones` via `ON DELETE SET NULL`) are preserved.
@@ -2233,12 +2233,6 @@ impl ClubDb {
             .map_err(|_| AccountDeleteError::Db)?;
 
         sqlx::query("DELETE FROM guest_sessions WHERE guest_pilot_id = ANY($1)")
-            .bind(&personal_pilot_ids)
-            .execute(&mut **tx)
-            .await
-            .map_err(|_| AccountDeleteError::Db)?;
-
-        sqlx::query("DELETE FROM webauthn_credentials WHERE pilot_id = ANY($1)")
             .bind(&personal_pilot_ids)
             .execute(&mut **tx)
             .await
