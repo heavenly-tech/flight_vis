@@ -1,3 +1,5 @@
+ARG RUST_VERSION=1.100.1
+
 # Frontend: Vite + TypeScript bundle.
 FROM node:22-alpine AS frontend
 WORKDIR /app
@@ -9,7 +11,7 @@ RUN npm run build
 # Backend: Rust server. Alpine's rustc defaults to musl for the host
 # architecture, so x86_64 and ARM both produce a static binary.
 # cargo-chef keeps dependency compilation cached across rebuilds.
-FROM rust:1.98.0-alpine AS chef
+FROM rust:${RUST_VERSION}-alpine AS chef
 WORKDIR /app/server-rs
 RUN apk add --no-cache musl-dev openssl-dev openssl-libs-static pkgconfig && cargo install cargo-chef --locked
 ENV OPENSSL_STATIC=1 \
@@ -18,7 +20,7 @@ ENV OPENSSL_STATIC=1 \
 COPY server-rs/ ./
 RUN cargo chef prepare --recipe-path /recipe.json
 
-FROM rust:1.98.0-alpine AS backend
+FROM rust:${RUST_VERSION}-alpine AS backend
 WORKDIR /app/server-rs
 RUN apk add --no-cache musl-dev openssl-dev openssl-libs-static pkgconfig
 ENV OPENSSL_STATIC=1 \

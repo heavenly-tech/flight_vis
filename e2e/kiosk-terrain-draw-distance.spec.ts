@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { stubArcgisTiles, STUB_TILE } from "./globe-csp-helpers";
 import {
+  expectKioskEditVisualizationSpanish,
   loginDemoAdmin,
   stubKioskDisplayApis,
   stubKioskMapAndBase,
@@ -182,7 +183,7 @@ test("draw distance slider persists and updates without reload", async ({ page }
   await page.goto("/club-screen.html?layoutEdit=1&e2eGlobeHooks=1", { waitUntil: "networkidle" });
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
   await waitForKioskMapReady(kioskMap);
-  await expect(page.locator("#kiosk-edit-visualization-panel-title")).toHaveText("Editar visualización");
+  await expectKioskEditVisualizationSpanish(page);
 
   const range = page.locator("#kiosk-draw-distance-range");
   await expect(range).toBeVisible();

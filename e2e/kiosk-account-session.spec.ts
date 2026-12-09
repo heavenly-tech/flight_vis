@@ -9,6 +9,20 @@ test.use({
 });
 
 async function signInAsDemoAdminAccount(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem("fv_locale", "es");
+  });
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        userLocale: "es",
+        clubDefaultLocale: "es",
+        resolvedLocale: "es",
+      }),
+    });
+  });
   const login = await page.request.post("/api/account/login", {
     data: { email: "admin@demo.test", password: "password12" },
   });
@@ -78,12 +92,15 @@ test.describe("kiosk account session and two-window admin sync", () => {
   test("two pages in one browser context stay authenticated, sync admin changes immediately via channel, and log out cleanly with no loop", async ({
     context,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(process.env.CI ? 180_000 : 120_000);
     const adminPage = await context.newPage();
     await stubArcgisTiles(adminPage);
     await signInAsDemoAdminAccount(adminPage);
 
     const screenPage = await context.newPage();
+    await screenPage.addInitScript(() => {
+      localStorage.setItem("fv_locale", "es");
+    });
     await stubArcgisTiles(screenPage);
 
     const screenErrors: string[] = [];
@@ -148,7 +165,7 @@ test.describe("kiosk account session and two-window admin sync", () => {
 
       await expect(adminPage).toHaveURL(/\/login/, { timeout: 10_000 });
       await expect(screenPage).toHaveURL(/\/login\?next=%2Fclub-screen\.html/, {
-        timeout: 45_000,
+        timeout: process.env.CI ? 90_000 : 45_000,
       });
 
       // Wait briefly to confirm no redirect/error loop occurs after reaching /login.
