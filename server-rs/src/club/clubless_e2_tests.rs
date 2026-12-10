@@ -627,9 +627,9 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     assert!(!ids100.contains(fid_no_dem.as_str()));
     assert!(!ids100.contains(fid_below_floor.as_str()));
 
-    // Authenticated /api/me/live-trails?layers=public honours min_agl_ft=0 (effective floor 0).
-    // fid_below_floor (~151 ft AGL) is public and inside the radius, so it is included.
-    // Null altitude and missing DEM stay fail-closed. Own flights are still excluded.
+    // Authenticated /api/me/live-trails?layers=public: min_agl_ft=0 clamps to 300 ft (M-58).
+    // fid_below_floor (~151 ft AGL) stays excluded. Null altitude and missing DEM stay fail-closed.
+    // Own flights are still excluded.
     let (_, _, viewer_cookie) = create_account_session(
         &fx.db,
         &format!("e2a-viewer-{}@test.example", &new_id()[..6]),
@@ -650,7 +650,7 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
     assert_eq!(st_me, StatusCode::OK, "{me_body}");
-    assert_eq!(me_body["publicArea"]["minAglFt"], json!(0.0));
+    assert_eq!(me_body["publicArea"]["minAglFt"], json!(300.0));
     let me_flights: HashMap<&str, &Value> = me_body["flights"]
         .as_array()
         .unwrap()
@@ -664,8 +664,8 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     );
     assert!(me_flights.contains_key(fid_ok_unnamed.as_str()));
     assert!(
-        me_flights.contains_key(fid_below_floor.as_str()),
-        "signed-in min_agl_ft=0 must include a public flight below 300 ft AGL"
+        !me_flights.contains_key(fid_below_floor.as_str()),
+        "signed-in min_agl_ft=0 must not include a public flight below 300 ft AGL (M-58)"
     );
     assert!(!me_flights.contains_key(fid_null_alt.as_str()));
     assert!(!me_flights.contains_key(fid_no_dem.as_str()));

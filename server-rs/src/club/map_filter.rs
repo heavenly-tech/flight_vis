@@ -9,9 +9,11 @@ use crate::live::LiveFix;
 /// Default minimum altitude floor (ft AGL) on public surfaces.
 ///
 /// Anonymous `GET /api/public/live-trails` never goes below this, including when
-/// `min_agl_ft` is `0`. An authenticated caller may request a lower `min_agl_ft`
-/// (down to 0) on the live-trails endpoints. Omitted `min_agl_ft` stays at this
-/// default for everyone. Personal public flights use the same floor as club traffic.
+/// `min_agl_ft` is `0`. Non–platform-admin authenticated callers are clamped to
+/// this minimum as well. Only platform superadmins may request a lower `min_agl_ft`
+/// (down to 0). Omitted `min_agl_ft` stays at this default for everyone.
+/// Club flights on public live-trails also respect each club's `public_altitude_min_ft`
+/// (never below this constant). Personal public flights use the same platform floor.
 pub const DEFAULT_PUBLIC_ALTITUDE_MIN_FT: f64 = 300.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
