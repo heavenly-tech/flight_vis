@@ -104,7 +104,7 @@
   gap: var(--fv-space-2);
   margin-bottom: var(--fv-space-2);
   padding-bottom: var(--fv-space-2);
-  border-bottom: 1px solid var(--fv-color-border);
+  border-bottom: 1px solid var(--fv-color-stroke);
 }
 
 .home-demo-chip-row {
@@ -115,7 +115,7 @@
 }
 
 .chip.home-demo-chip {
-  border: 1px solid var(--fv-color-border);
+  border: 1px solid var(--fv-color-stroke);
   color: var(--fv-color-text-muted);
   background: color-mix(in srgb, var(--fv-color-text-muted) 8%, transparent);
 }
