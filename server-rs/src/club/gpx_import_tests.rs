@@ -1309,3 +1309,46 @@ async fn gpx_import_inflight_released_after_success_and_errors() {
     assert_eq!(fx.inflight.inflight(), 0);
     assert_eq!(fx.inflight.account_entries(), 0);
 }
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_point_count_at_cap_is_accepted() {
+    use crate::club::gpx_parse::{synthetic_gpx_with_trkpt_count, GPX_IMPORT_MAX_POINTS};
+
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-pt-cap@test.example").await;
+    let gpx = synthetic_gpx_with_trkpt_count(GPX_IMPORT_MAX_POINTS);
+    assert!(gpx.len() <= crate::club::gpx_parse::GPX_IMPORT_MAX_BYTES);
+
+    let (st, _, body) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        &gpx,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{body}");
+    assert_eq!(body["created"], json!(true));
+}
+
+#[tokio::test]
+#[serial]
+async fn gpx_import_point_count_one_over_cap_is_too_large() {
+    use crate::club::gpx_parse::{synthetic_gpx_with_trkpt_count, GPX_IMPORT_MAX_POINTS};
+
+    let mut fx = setup().await;
+    let cookie = account_session(&fx.db, "gpx-pt-over@test.example").await;
+    let gpx = synthetic_gpx_with_trkpt_count(GPX_IMPORT_MAX_POINTS + 1);
+
+    let (st, _, body) = post_import(
+        &mut fx.router,
+        Some(&cookie),
+        &Uuid::new_v4().to_string(),
+        &gpx,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    assert_eq!(body["error"], json!("too_large"));
+}
