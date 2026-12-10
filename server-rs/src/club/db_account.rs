@@ -1720,8 +1720,7 @@ impl ClubDb {
             return Err(RegisterError::WeakPassword);
         }
         let email = email.trim().to_ascii_lowercase();
-        let existing_acct = self.account_by_email(&email).await;
-        if existing_acct.is_none() {
+        if self.account_by_email(&email).await.is_none() {
             self.ensure_account_for_email(&email, None, now)
                 .await
                 .map_err(|e| match e {
@@ -1736,9 +1735,13 @@ impl ClubDb {
                     }
                 })?;
         }
-        let (pilot_account_id, pilot_password_hash) = match existing_acct.as_ref() {
+        let acct = self.account_by_email(&email).await;
+        let (pilot_account_id, pilot_password_hash) = match acct.as_ref() {
             Some(a) if a.email_verified_at.is_some() => (Some(a.id.clone()), String::new()),
-            Some(_) => (None, String::new()),
+            Some(a) => (
+                Some(a.id.clone()),
+                auth::hash_password(password).map_err(|_| RegisterError::Hash)?,
+            ),
             None => (
                 None,
                 auth::hash_password(password).map_err(|_| RegisterError::Hash)?,
