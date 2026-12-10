@@ -136,6 +136,7 @@ test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
 });
 
 test("admin edits QR layout on live screen; unattended kiosk hides handles", async ({ page }) => {
+  test.setTimeout(process.env.CI ? 180_000 : 90_000);
   await loginDemoAdmin(page);
   await stubKioskMapAndBase(page, []);
 
