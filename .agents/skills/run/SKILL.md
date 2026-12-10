@@ -18,6 +18,6 @@ npm run dev            # http://127.0.0.1:5173
 
 The API listens on `PORT` (default 8080) and serves `FLIGHT_VIS_DIST` (default `./dist`) plus the JSON API. Vite proxies `/api`, `/login`, and `/logout` to that API. A GET `/login` in dev is served by Vite as `login.html`; the Rust process serves `dist/login.html` or a small built-in page when that file is missing.
 
-Open `http://localhost:5173/vuelo-5`. On first boot the server seeds slug `vuelo-5` from `public/samples/vuelo5.gpx` when the slug is absent.
+Open `http://localhost:5173/home.html` after login; each account gets a **Vuelo demo** row in Biblioteca (bundled `public/samples/vuelo5.gpx` copied into Postgres on signup/backfill).
 
 Needs a Rust toolchain and, for video upload/transcode, `ffmpeg` and `ffprobe` on `PATH`. Without ffmpeg, track routes still run; video integration tests skip.
