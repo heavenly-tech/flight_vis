@@ -1,6 +1,6 @@
 //! Tests for anonymous `GET /api/public/live-trails` and bundled fixes:
-//! - Anonymous access by default (no `Set-Cookie`). A signed-in cookie or bearer only lowers `min_agl_ft`.
-//!   Guests keep `Cache-Control: public, max-age=5`. Signed-in responses are `private, no-cache`.
+//! - Anonymous access by default (no `Set-Cookie`). Only platform superadmins may lower `min_agl_ft`
+//!   below 300 ft. Guests keep `Cache-Control: public, max-age=5`. Signed-in responses are `private, no-cache`.
 //! - Visibility & lifecycle scoping (`public` only, operational clubs, no ended/stale/NULL `club_id`)
 //! - PII rules (`pilotName` only when `show_pilot_name_public`, never pilot/account/device IDs)
 //! - Radius defaults & clamping (`5..=500`, default `20`), exact haversine, antimeridian wrap
@@ -9,7 +9,7 @@
 //! - Weak ETag / `If-None-Match` -> `304 Not Modified`
 //! - K-1: `GET /api/me/live-trails` runs auth BEFORE query validation (`401` signed-out, `400` signed-in)
 //! - L-77: SQL `LIMIT` enforced on both authenticated & anonymous public-layer queries (`PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT == 500`)
-//! - L-76: Authenticated `min_agl_ft` on `/api/me/live-trails` public layer (`0..=20000`; default 300)
+//! - L-76 / M-58: `min_agl_ft` on public live-trails (default 300; platform superadmin may go to 0)
 //! - M-27: Anonymous `/api/public/live-trails` keeps the 300 ft floor (`min_agl_ft` below 300 clamps up)
 //! - L-79: Hard distinct-key cap on `LoginThrottle` (`public_live_trails_throttle`)
 
@@ -1793,11 +1793,11 @@ fn ids_of(body: &Value) -> HashSet<&str> {
         .collect()
 }
 
-/// Anonymous `min_agl_ft=0` stays at 300 ft. A signed-in caller with `min_agl_ft=0` sees
-/// public flights on the ground, both personal and club. The default (no parameter) stays 300.
+/// M-58: non-admin signed-in callers cannot lower the public floor; per-club floors apply.
+/// Platform superadmins may still request `min_agl_ft=0`.
 #[tokio::test]
 #[serial]
-async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
+async fn m58_public_live_trails_platform_and_club_altitude_floors() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
     let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
@@ -1809,7 +1809,14 @@ async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
         Some(("SCTB", -33.456, -70.548)),
     )
     .await;
-    let (_viewer, viewer_cookie) = seed_member(
+    sqlx::query(
+        "UPDATE clubs SET public_altitude_mode = 'agl', public_altitude_min_ft = 1000.0 WHERE id = $1",
+    )
+    .bind(&club_id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let (viewer_pilot_id, viewer_cookie) = seed_member(
         &db,
         &club_id,
         "Agl Viewer",
@@ -1822,6 +1829,14 @@ async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
         &club_id,
         "Ground Club",
         &format!("agl0-gnd-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+    let (pilot_mid, _) = seed_member(
+        &db,
+        &club_id,
+        "Mid Club",
+        &format!("agl0-mid-{}@test.example", &new_id()[..6]),
         "pilot",
     )
     .await;
@@ -1855,6 +1870,18 @@ async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
         &make_fixes_with_alt(now, -33.450, -70.548, &[(0, Some(610.0), Some("msl"))]),
     )
     .await;
+    // ~328 ft AGL — passes the 300 ft platform floor but not the club's 1000 ft floor.
+    let (fid_mid, _) = seed_live_flight(
+        &db,
+        &club_id,
+        &pilot_mid,
+        "CC-MID1",
+        FlightVisibility::Public,
+        false,
+        None,
+        &make_fixes_with_alt(now, -33.449, -70.548, &[(0, Some(700.0), Some("msl"))]),
+    )
+    .await;
     let (fid_high, _) = seed_live_flight(
         &db,
         &club_id,
@@ -1863,7 +1890,7 @@ async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
         FlightVisibility::Public,
         false,
         None,
-        &make_fixes_with_alt(now, -33.448, -70.548, &[(0, Some(1500.0), Some("msl"))]),
+        &make_fixes_with_alt(now, -33.448, -70.548, &[(0, Some(1700.0), Some("msl"))]),
     )
     .await;
     let (fid_null, _) = seed_live_flight(
@@ -1963,7 +1990,11 @@ async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
     )
     .await;
     assert_eq!(st_in, StatusCode::OK, "{body_in}");
-    assert_eq!(body_in["publicArea"]["minAglFt"], json!(0.0));
+    assert_eq!(
+        body_in["publicArea"]["minAglFt"],
+        json!(DEFAULT_PUBLIC_ALTITUDE_MIN_FT),
+        "non-admin signed-in min_agl_ft=0 must clamp to 300 ft"
+    );
     assert_eq!(
         headers_in
             .get(header::CACHE_CONTROL)
@@ -1974,17 +2005,18 @@ async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
     let signed_ids = ids_of(&body_in);
     assert!(signed_ids.contains(fid_high.as_str()));
     assert!(
-        signed_ids.contains(fid_club_ground.as_str()),
-        "signed-in min_agl_ft=0 must include club traffic on the ground"
+        !signed_ids.contains(fid_mid.as_str()),
+        "club 1000 ft floor must exclude ~328 ft AGL traffic"
     );
     assert!(
-        signed_ids.contains(fid_personal.as_str()),
-        "signed-in min_agl_ft=0 must include a personal public flight on the ground"
+        !signed_ids.contains(fid_club_ground.as_str()),
+        "signed-in min_agl_ft=0 must keep the 300 ft platform floor for club traffic"
     );
     assert!(
-        !signed_ids.contains(fid_null.as_str()),
-        "missing altitude stays fail-closed even when the floor is 0"
+        !signed_ids.contains(fid_personal.as_str()),
+        "signed-in min_agl_ft=0 must keep the 300 ft platform floor for personal public flights"
     );
+    assert!(!signed_ids.contains(fid_null.as_str()));
 
     let (st_in_def, _, body_in_def) = send_public_req(
         &mut router,
@@ -2000,6 +2032,7 @@ async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
     assert_eq!(body_in_def["publicArea"]["minAglFt"], json!(300.0));
     assert!(!ids_of(&body_in_def).contains(fid_club_ground.as_str()));
     assert!(!ids_of(&body_in_def).contains(fid_personal.as_str()));
+    assert!(!ids_of(&body_in_def).contains(fid_mid.as_str()));
 
     let (st_me, _, body_me) = send_req(
         &mut router,
@@ -2014,9 +2047,45 @@ async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
     )
     .await;
     assert_eq!(st_me, StatusCode::OK, "{body_me}");
-    assert_eq!(body_me["publicArea"]["minAglFt"], json!(0.0));
+    assert_eq!(body_me["publicArea"]["minAglFt"], json!(300.0));
     let me_ids = ids_of(&body_me);
-    assert!(me_ids.contains(fid_club_ground.as_str()));
-    assert!(me_ids.contains(fid_personal.as_str()));
+    assert!(!me_ids.contains(fid_club_ground.as_str()));
+    assert!(!me_ids.contains(fid_personal.as_str()));
+    assert!(!me_ids.contains(fid_mid.as_str()));
+    assert!(me_ids.contains(fid_high.as_str()));
     assert!(!me_ids.contains(fid_null.as_str()));
+
+    sqlx::query("UPDATE pilots SET global_role = 'superadmin' WHERE id = $1")
+        .bind(&viewer_pilot_id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE clubs SET public_altitude_min_ft = 300.0 WHERE id = $1")
+        .bind(&club_id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    let (st_admin, _, body_admin) = send_public_req(
+        &mut router,
+        signed_zero,
+        None,
+        None,
+        None,
+        Some(&viewer_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st_admin, StatusCode::OK, "{body_admin}");
+    assert_eq!(body_admin["publicArea"]["minAglFt"], json!(0.0));
+    let admin_ids = ids_of(&body_admin);
+    assert!(
+        admin_ids.contains(fid_personal.as_str()),
+        "platform superadmin min_agl_ft=0 may include personal public flights below 300 ft"
+    );
+    assert!(
+        !admin_ids.contains(fid_club_ground.as_str()),
+        "club aircraft still honour max(300 ft, club floor) even when min_agl_ft=0"
+    );
+    assert!(!admin_ids.contains(fid_null.as_str()));
 }
