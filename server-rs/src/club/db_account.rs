@@ -1486,6 +1486,50 @@ impl ClubDb {
         Ok(updated.rows_affected() > 0)
     }
 
+    /// When landing on a club staff URL right after account password login, pick an active
+    /// membership so `session_pilot` can resolve without an extra switch-club round trip.
+    pub async fn maybe_auto_select_membership_for_landing(
+        &self,
+        account_session_id: &str,
+        account_id: &str,
+        landing: &str,
+        now: i64,
+    ) {
+        let needs_club = landing.starts_with("/club-screen")
+            || landing.starts_with("/club-admin")
+            || landing.starts_with("/club-pilot");
+        if !needs_club {
+            return;
+        }
+        if self
+            .account_from_session(account_session_id, now)
+            .await
+            .and_then(|(_, mem)| mem)
+            .is_some()
+        {
+            return;
+        }
+        let memberships = self.list_account_memberships(account_id).await;
+        let active: Vec<_> = memberships
+            .into_iter()
+            .filter(|m| {
+                crate::club::membership_status::MembershipStatus::parse(&m.status).allows_club_api()
+            })
+            .collect();
+        let prefer_admin =
+            landing.starts_with("/club-screen") || landing.starts_with("/club-admin");
+        let pick = if prefer_admin {
+            active.iter().find(|m| m.role == "admin").or(active.first())
+        } else {
+            active.first()
+        };
+        if let Some(m) = pick {
+            let _ = self
+                .set_active_membership(account_session_id, &m.id, now)
+                .await;
+        }
+    }
+
     pub async fn set_active_membership(
         &self,
         account_session_id: &str,

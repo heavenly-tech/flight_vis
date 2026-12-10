@@ -487,6 +487,13 @@ async fn account_login(
         .await
     {
         Ok((session_id, account)) => {
+            db.maybe_auto_select_membership_for_landing(
+                &session_id,
+                &account.id,
+                &success_loc,
+                now,
+            )
+            .await;
             let cookie = auth::set_account_session_cookie(&session_id, is_secure(&headers));
             if json {
                 let device = if fields
