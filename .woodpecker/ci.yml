@@ -31,34 +31,27 @@ steps:
       - npm run lint:woodpecker
       - npm run lint:woodpecker-secrets
 
-  # postgres:18-alpine ships psql; avoid relying on apt in the rust image for owner DB bootstrap.
-  - name: postgres-owner-bootstrap
-    image: postgres:18-alpine
+  - name: rust
+    image: rust:1.100.1-bookworm
     depends_on: [policy-lints]
     environment:
-      PGPASSWORD: postgres
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
+      CI: "true"
     commands:
-      - timeout 120 sh -c 'until pg_isready -h postgres -U postgres; do sleep 1; done'
       - |
-        set -euo pipefail
-        psql -h postgres -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+        set -eu
+        apt-get update && apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config postgresql-client
+        command -v psql pg_isready
+        timeout 120 sh -c 'until pg_isready -h postgres -U postgres; do sleep 1; done'
+        PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 <<'SQL'
         DROP DATABASE IF EXISTS flight_vis_owner_test;
         DROP ROLE IF EXISTS flightvis;
         CREATE ROLE flightvis LOGIN NOSUPERUSER PASSWORD 'flightvis_ci_test';
         CREATE DATABASE flight_vis_owner_test OWNER flightvis;
         SQL
-
-  - name: rust
-    image: rust:1.100.1-bookworm
-    depends_on: [postgres-owner-bootstrap]
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
-      CI: "true"
-    commands:
-      - apt-get update && apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config
       - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
       - |
-        set -euo pipefail
+        set -eu
         DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
           cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
       - cargo test --manifest-path server-rs/Cargo.toml
@@ -106,34 +99,26 @@ steps:
       - docker build -t flight_vis:ci .
       - docker run --rm flight_vis:ci /app/flight_vis check-i18n
 
-  - name: postgres-e2e-bootstrap
-    image: postgres:18-alpine
-    depends_on: [docker-image]
-    environment:
-      PGPASSWORD: postgres
-    commands:
-      - timeout 120 sh -c 'until pg_isready -h postgres -U postgres; do sleep 1; done'
-      - |
-        set -euo pipefail
-        psql -h postgres -U postgres -v ON_ERROR_STOP=1 -d flight_vis_test <<'SQL'
-        DROP SCHEMA public CASCADE;
-        CREATE SCHEMA public;
-        GRANT ALL ON SCHEMA public TO postgres;
-        GRANT ALL ON SCHEMA public TO public;
-        SQL
-
   - name: e2e
     image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-    depends_on: [postgres-e2e-bootstrap]
+    depends_on: [docker-image]
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
       FLIGHT_VIS_E2E_SERVER_BIN: server-rs/target/release/flight_vis
     commands:
       - |
-        set -euo pipefail
+        set -eu
         apt-get -o Acquire::Retries=5 update
-        apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg
+        apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg postgresql-client
+        command -v psql pg_isready
+        timeout 120 sh -c 'until pg_isready -h postgres -U postgres; do sleep 1; done'
+        PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 -d flight_vis_test <<'SQL'
+        DROP SCHEMA public CASCADE;
+        CREATE SCHEMA public;
+        GRANT ALL ON SCHEMA public TO postgres;
+        GRANT ALL ON SCHEMA public TO public;
+        SQL
       - chmod +x server-rs/target/release/flight_vis
       - node scripts/e2e-seed.mjs
       - npm ci
