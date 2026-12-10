@@ -243,8 +243,7 @@ export function createEditLayoutToggleButton(
   btn.id = "btn-edit-visualization";
   btn.className = "btn-secondary kiosk-edit-visualization-btn";
   btn.setAttribute("aria-pressed", "false");
-  btn.setAttribute("aria-label", t("kiosk.editVisualizationToggleAria"));
-  btn.title = t("kiosk.editVisualization");
+  btn.title = t("kiosk.editVisualizationToggleAria");
   btn.textContent = t("kiosk.editVisualization");
   btn.addEventListener("click", () => {
     const next = btn.getAttribute("aria-pressed") !== "true";

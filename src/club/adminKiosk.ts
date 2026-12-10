@@ -8,6 +8,12 @@ import { notifyKioskRefetch } from "./kioskSync";
 import { mountOpenKioskLink } from "./openKioskLink";
 import { t } from "../i18n/index";
 
+declare global {
+  interface Window {
+    __fvClubCheckinQrBoot?: string;
+  }
+}
+
 function mountKioskCheckinVisibleControl(): void {
   const toggle = document.querySelector<HTMLInputElement>("#kiosk-checkin-visible-toggle");
   const saveBtn = document.querySelector<HTMLButtonElement>("#kiosk-checkin-visible-save");
@@ -67,7 +73,9 @@ function bootAdminKiosk(): void {
   const phonePanel = mountAdminCheckinQrPhonePanel();
   mountKioskCheckinVisibleControl();
 
+  window.__fvClubCheckinQrBoot = "script";
   void (async () => {
+    window.__fvClubCheckinQrBoot = "gate";
     if (!(await ensureClubAdminOrRedirect())) return;
     await startClubPage({ switcher: "#lang-slot" });
     mountAdminNav();
@@ -77,7 +85,9 @@ function bootAdminKiosk(): void {
       await mountOpenKioskLink(document.querySelector("#open-kiosk-slot"));
       phonePanel?.enable();
       document.body.dataset.checkinQrReady = "1";
+      window.__fvClubCheckinQrBoot = "ready";
     } catch (e) {
+      window.__fvClubCheckinQrBoot = isClubAdminRedirect(e) ? "redirect" : "error";
       if (!isClubAdminRedirect(e)) {
         const status = document.querySelector<HTMLParagraphElement>("#status");
         if (status) status.textContent = t("admin.adminRequired");

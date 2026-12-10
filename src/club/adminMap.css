@@ -58,8 +58,8 @@
 .tile-map-aircraft {
   position: absolute;
   transform: translate(-50%, -100%);
-  background: #ff5500;
-  color: #fff;
+  background: #c2410c;
+  color: var(--fv-color-text-inverse, #fff);
   padding: 0.25rem 0.5rem;
   border-radius: 4px;
   font-size: 0.85rem;

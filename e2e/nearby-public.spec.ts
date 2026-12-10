@@ -186,9 +186,7 @@ test.describe("nearby public flights from other clubs on admin map and club scre
       await expect(screenNonClubTrail).toHaveCount(1, { timeout: 15_000 });
       await expect(screenNonClubTrail).toHaveAttribute("data-trail-minutes", "15");
 
-      // Open club settings on admin map.
-      await page.locator("#club-settings > summary").click();
-      await expect(page.locator("#club-settings")).toHaveAttribute("open", "");
+      await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
       const toggle = page.locator('[data-testid="club-nearby-public-toggle"]');
       const radiusSelect = page.locator('[data-testid="club-nearby-public-radius"]');
       await expect(toggle).toBeChecked();
@@ -216,6 +214,7 @@ test.describe("nearby public flights from other clubs on admin map and club scre
         timeout: 10_000,
       });
 
+      await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       await expect(adminNonClubMarker).toHaveCount(0, { timeout: 10_000 });
       await expect(adminNonClubTrail).toHaveCount(0, { timeout: 10_000 });
       await expect(screenNonClubMarker).toHaveCount(0, { timeout: 10_000 });
@@ -227,6 +226,7 @@ test.describe("nearby public flights from other clubs on admin map and club scre
       await expect(toggle).toBeChecked({ timeout: 10_000 });
       await expect(radiusSelect).toBeEnabled();
 
+      await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       await expect(adminNonClubMarker).toBeVisible({ timeout: 10_000 });
       await expect(adminNonClubTrail).toHaveCount(1, { timeout: 10_000 });
       await expect(screenNonClubMarker).toBeVisible({ timeout: 10_000 });

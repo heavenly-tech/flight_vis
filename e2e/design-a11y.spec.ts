@@ -50,6 +50,23 @@ for (const { path, name } of PUBLIC_PAGES) {
   });
 }
 
+async function stubAdminMapEmpty(page: import("@playwright/test").Page): Promise<void> {
+  await page.route("**/api/admin/map", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ aircraft: [] }),
+    });
+  });
+  await page.route("**/api/admin/map/trails", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ trails: [] }),
+    });
+  });
+}
+
 test.describe("axe: club admin and kiosk (authenticated)", () => {
   test.beforeEach(async ({ page }) => {
     await loginDemoAdmin(page);
@@ -57,6 +74,9 @@ test.describe("axe: club admin and kiosk (authenticated)", () => {
 
   for (const { path, name } of ADMIN_PAGES) {
     test(`${name} has no serious or critical violations`, async ({ page }, testInfo) => {
+      if (path === "/club-admin-map.html") {
+        await stubAdminMapEmpty(page);
+      }
       await assertNoSeriousAxeViolations(page, path, name, testInfo);
     });
   }

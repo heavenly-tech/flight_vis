@@ -161,9 +161,8 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       );
       expect(screenPainted).toBeGreaterThan(40);
 
-      // Open club settings on admin map and change club default from 5 min -> 15 min.
-      await page.locator("#club-settings > summary").click();
-      await expect(page.locator("#club-settings")).toHaveAttribute("open", "");
+      // Club default trail lives on the settings tab (phase 4 hub).
+      await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
       await expect(page.locator('#club-trail [data-i18n="admin.trailTitle"]')).toHaveText("Estela");
 
       const chipRow = page.locator('[data-testid="club-trail-chips"]');
@@ -182,6 +181,7 @@ test.describe("live aircraft trails on admin map and club screen", () => {
         "true",
       );
 
+      await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       // Admin map: N202 (non-override) grows to 15 min with more points; N101 (override 2 min) is unchanged!
       await expect(adminTrailN202).toHaveAttribute("data-trail-minutes", "15", { timeout: 10_000 });
       await expect(adminTrailN101).toHaveAttribute("data-trail-minutes", "2");
@@ -208,7 +208,7 @@ test.describe("live aircraft trails on admin map and club screen", () => {
           path: path.join(shotsDir, "admin-trail-setting-1280x800.png"),
           fullPage: false,
         });
-        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
         await page.screenshot({
           path: path.join(shotsDir, "admin-map-1280x800.png"),
           fullPage: false,
@@ -226,6 +226,7 @@ test.describe("live aircraft trails on admin map and club screen", () => {
         "true",
         { timeout: 10_000 },
       );
+      await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       await expect(adminTrailN202).toHaveCount(0, { timeout: 10_000 });
       await expect(adminTrailN101).toHaveCount(1);
       await expect(screenTrailN202).toHaveCount(0, { timeout: 10_000 });
