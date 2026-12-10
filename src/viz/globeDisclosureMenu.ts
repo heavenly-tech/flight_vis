@@ -15,10 +15,11 @@ function focusableIn(root: HTMLElement): HTMLElement[] {
 
 export function bindGlobeDisclosureMenus(menus: GlobeDisclosureMenu[]): void {
   for (const menu of menus) {
-    menu.trigger.setAttribute("aria-haspopup", "menu");
-    menu.panel.setAttribute("role", "menu");
-    for (const el of focusableIn(menu.panel)) {
-      if (!el.getAttribute("role")) el.setAttribute("role", "menuitem");
+    const triggerId = menu.trigger.id;
+    menu.trigger.setAttribute("aria-haspopup", "true");
+    if (triggerId) {
+      menu.panel.setAttribute("role", "region");
+      menu.panel.setAttribute("aria-labelledby", triggerId);
     }
   }
 

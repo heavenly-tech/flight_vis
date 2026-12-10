@@ -19,12 +19,21 @@ for (const { path, name } of PAGES) {
       await stubArcgisTiles(page);
       if (name === "globe-live") {
         await page.addInitScript(() => {
+          const fixes = [
+            { t: 1_700_000_000_000, lat: -33.4, lon: -70.6, alt: 1200, alt_ref: "wgs84_ellipsoid" },
+            { t: 1_700_000_001_000, lat: -33.41, lon: -70.61, alt: 1210, alt_ref: "wgs84_ellipsoid" },
+          ];
           class MockEventSource {
             readyState = 1;
             url: string;
             private listeners = new Map<string, Array<(ev: MessageEvent) => void>>();
             constructor(url: string) {
               this.url = url;
+              queueMicrotask(() => {
+                for (const fix of fixes) {
+                  this.emit("fix", JSON.stringify(fix));
+                }
+              });
             }
             addEventListener(type: string, fn: (ev: MessageEvent) => void): void {
               const list = this.listeners.get(type) ?? [];
@@ -32,6 +41,11 @@ for (const { path, name } of PAGES) {
               this.listeners.set(type, list);
             }
             close(): void {}
+            private emit(type: string, data: string): void {
+              for (const fn of this.listeners.get(type) ?? []) {
+                fn({ data } as MessageEvent);
+              }
+            }
           }
           globalThis.EventSource = MockEventSource as typeof EventSource;
           const auth = { authenticated: true, configured: true, canManageLibrary: true };
@@ -39,10 +53,16 @@ for (const { path, name } of PAGES) {
           globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
             const url = String(input);
             if (url.includes("/api/live/sess-a11y/fixes")) {
-              return new Response(JSON.stringify({ fixes: [] }), { status: 200 });
+              return new Response(JSON.stringify({ fixes }), { status: 200 });
             }
             if (url.includes("/api/auth/me")) {
               return new Response(JSON.stringify(auth), { status: 200 });
+            }
+            if (url.includes("/api/account/me")) {
+              return new Response("{}", { status: 401 });
+            }
+            if (url.includes("/api/club/me")) {
+              return new Response(JSON.stringify({ pilot: null }), { status: 200 });
             }
             return origFetch(input, init);
           };
@@ -51,6 +71,14 @@ for (const { path, name } of PAGES) {
     }
     await page.goto(path);
     await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 30_000 });
+    if (name === "globe-home") {
+      await expect(page.locator("#globe-loading")).toBeHidden({ timeout: 60_000 });
+    }
+    if (name === "globe-live") {
+      await expect(page.locator("#flight-name")).toHaveText(/Sesión en vivo|Live session/, {
+        timeout: 60_000,
+      });
+    }
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();

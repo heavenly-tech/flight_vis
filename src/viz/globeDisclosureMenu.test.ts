@@ -38,10 +38,12 @@ describe("bindGlobeDisclosureMenus", () => {
     expect(document.activeElement).toBe(menu.trigger);
   });
 
-  it("sets menu roles on trigger and panel", () => {
+  it("sets disclosure region semantics on trigger and panel", () => {
     const menu = makeMenu(false);
+    menu.trigger.id = "btn-test-menu";
     bindGlobeDisclosureMenus([menu]);
-    expect(menu.trigger.getAttribute("aria-haspopup")).toBe("menu");
-    expect(menu.panel.getAttribute("role")).toBe("menu");
+    expect(menu.trigger.getAttribute("aria-haspopup")).toBe("true");
+    expect(menu.panel.getAttribute("role")).toBe("region");
+    expect(menu.panel.getAttribute("aria-labelledby")).toBe("btn-test-menu");
   });
 });
