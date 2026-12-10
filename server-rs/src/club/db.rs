@@ -266,6 +266,10 @@ impl ClubDb {
             _test_pg_lease: None,
         };
         db.bootstrap().await?;
+        let now = now_ms();
+        if let Err(error) = super::demo_library::backfill_account_demos(&db, now).await {
+            eprintln!("warn: account demo library backfill: {error}");
+        }
         let _ = db.import_device_tokens_from_env().await;
         Ok(db)
     }
@@ -282,6 +286,10 @@ impl ClubDb {
         };
         db.truncate_all().await.map_err(DbConnectError::from)?;
         db.bootstrap().await?;
+        let now = now_ms();
+        if let Err(error) = super::demo_library::backfill_account_demos(&db, now).await {
+            eprintln!("warn: account demo library backfill: {error}");
+        }
         Ok(db)
     }
 

@@ -28,6 +28,7 @@ mod db_memberships_admin;
 mod db_push_pg;
 mod db_shares_pg;
 mod dem;
+pub mod demo_library;
 mod device_tokens_import;
 mod distress_feed;
 mod distress_routes;
@@ -88,6 +89,8 @@ mod clubless_tests;
 mod cross_site_csrf_tests;
 #[cfg(test)]
 mod delete_club_tests;
+#[cfg(test)]
+mod demo_library_tests;
 #[cfg(test)]
 mod distress_tests;
 #[cfg(test)]

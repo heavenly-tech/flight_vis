@@ -371,7 +371,13 @@ impl ClubDb {
         .execute(&self.pool)
         .await;
         match ins {
-            Ok(_) => Ok(id),
+            Ok(_) => {
+                if let Err(error) = super::demo_library::try_seed_account_demo(self, &id, now).await
+                {
+                    eprintln!("warn: account demo library seed failed for {id}: {error}");
+                }
+                Ok(id)
+            }
             Err(e) => {
                 if let Some(db_err) = e.as_database_error() {
                     if db_err.code() == Some(std::borrow::Cow::Borrowed("23505")) {
@@ -726,6 +732,16 @@ impl ClubDb {
                         .join_club_with_account(&acct.id, club_id, "", "", now)
                         .await;
                 }
+            }
+        }
+        if newly_created
+            || (was_unverified
+                && (purpose.as_str() == "account_signup" || purpose == "account_login"))
+        {
+            if let Err(error) =
+                super::demo_library::try_seed_account_demo(self, &acct_id, now).await
+            {
+                eprintln!("warn: account demo library seed failed for {acct_id}: {error}");
             }
         }
         Ok(AccountMagicRedeem {

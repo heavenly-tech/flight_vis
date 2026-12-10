@@ -1418,18 +1418,7 @@ async fn run_server() {
             }
         });
     }
-    state
-        .store
-        .seed(
-            vec![
-                root.join("../samples/vuelo5.gpx"),
-                root.join("../public/samples/vuelo5.gpx"),
-                root.join("../dist/samples/vuelo5.gpx"),
-            ],
-            None,
-        )
-        .await
-        .expect("seed sample flight");
+    let _root = root;
     let worker_store = state.store.clone();
     video::spawn_transcode_worker(worker_store, queue_rx);
     video::requeue_transcoding(&state.store, &state.video_queue).await;

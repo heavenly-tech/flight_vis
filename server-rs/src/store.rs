@@ -111,6 +111,8 @@ pub struct FlightListItem {
     #[serde(rename = "createdAt")]
     pub created_at: Option<String>,
     pub size: u64,
+    #[serde(rename = "accountOwned", skip_serializing_if = "Option::is_none")]
+    pub account_owned: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -442,6 +444,7 @@ impl Store {
             updated_at: meta.updated_at.clone(),
             created_at: meta.created_at.clone(),
             size,
+            account_owned: None,
         }
     }
 
@@ -640,48 +643,6 @@ impl Store {
             items.push(self.summarize(&slug, &saved.meta));
         }
         Ok(items)
-    }
-
-    pub async fn seed(
-        &self,
-        samples: Vec<PathBuf>,
-        sample_text: Option<String>,
-    ) -> Result<(), StoreError> {
-        tokio::fs::create_dir_all(&self.flights_dir)
-            .await
-            .map_err(|error| StoreError::status(500, error.to_string()))?;
-        if self.exists("vuelo-5") {
-            return Ok(());
-        }
-        let track = match sample_text {
-            Some(track) => track,
-            None => {
-                let mut found = None;
-                for candidate in samples {
-                    if let Ok(track) = tokio::fs::read_to_string(&candidate).await {
-                        found = Some(track);
-                        break;
-                    }
-                }
-                let Some(track) = found else {
-                    return Ok(());
-                };
-                track
-            }
-        };
-        self.write_flight(
-            "vuelo-5",
-            WriteFlightBody {
-                name: Some("Vuelo5".to_string()),
-                file_name: Some("vuelo5.gpx".to_string()),
-                trim_start_ms: None,
-                trim_end_ms: None,
-                tags: Some(vec![]),
-                track: Some(track),
-            },
-        )
-        .await?;
-        Ok(())
     }
 }
 
