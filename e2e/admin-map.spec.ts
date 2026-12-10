@@ -1,10 +1,24 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
   locale: "es-CL",
-  extraHTTPHeaders: { "Accept-Language": "es" },
+  extraHTTPHeaders: { "Accept-Language": "es-CL,es;q=0.9" },
 });
+
+async function stubClubLocaleEs(page: Page): Promise<void> {
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        userLocale: "es",
+        clubDefaultLocale: "es",
+        resolvedLocale: "es",
+      }),
+    });
+  });
+}
 
 test.describe("admin live map, tail filter persistence, and kiosk links", () => {
   test.setTimeout(60_000);
@@ -16,6 +30,7 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(login.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
     await stubArcgisTiles(page);
 
@@ -71,18 +86,21 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       await expect(liveEmpty).toHaveText("No hay aeronaves en vuelo en este momento.");
       await expect(page.locator("#live li")).toHaveCount(0);
 
-      // Section ordering: map -> tail filter -> collapsed settings details (no display token card)
+      // Map / settings / pantalla tabs (settings moved to dedicated page)
       await expect(page.locator("#kiosk-card")).toHaveCount(0);
-      const settingsDetails = page.locator("#club-settings");
-      await expect(settingsDetails).toBeVisible();
-      await expect(settingsDetails).not.toHaveAttribute("open", "");
-      await expect(page.locator("#club-settings > summary")).toHaveText("Configuración del club");
+      const clubTabs = page.locator("nav.admin-club-tabs");
+      await expect(clubTabs).toBeVisible();
+      await expect(clubTabs.locator('a[aria-current="page"]')).toHaveAttribute(
+        "href",
+        "/club-admin-map.html",
+      );
+      await expect(clubTabs.locator('a[href="/club-admin-settings.html"]')).toHaveText("Configuración");
+      await expect(clubTabs.locator('a[href="/club-admin-kiosk.html"]')).toHaveText("Pantalla");
 
       const mapSectionBox = (await page.locator("#live-map-section").boundingBox())!;
       const tailsSectionBox = (await page.locator("#tail-filter-section").boundingBox())!;
-      const settingsBox = (await settingsDetails.boundingBox())!;
       expect(mapSectionBox.y).toBeLessThan(tailsSectionBox.y);
-      expect(tailsSectionBox.y).toBeLessThan(settingsBox.y);
+      await expect(page.locator("#club-settings")).toHaveCount(0);
 
       // Tail checkboxes load and quick buttons work
       const checkboxes = page.locator('#ticks input[type="checkbox"]');
@@ -135,6 +153,7 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(login.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
     await stubArcgisTiles(page);
     await page.route("**/api/admin/map", async (route) => {
@@ -181,8 +200,9 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(login.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
-    for (const path of ["/club-admin-checkin-qr.html"]) {
+    for (const path of ["/club-admin-kiosk.html"]) {
       await page.goto(path, { waitUntil: "load" });
       const link = page.locator("a[data-open-kiosk-link]");
       await expect(link, `${path} kiosk link`).toBeVisible({ timeout: 15_000 });

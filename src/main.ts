@@ -587,10 +587,10 @@ async function boot(): Promise<void> {
       if (await loadFromSlug("vuelo-5")) return;
       const res = await fetch(SAMPLE_URL);
       if (!res.ok) throw new Error("Could not load sample flight");
-      await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5" });
+      await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5", demoSample: true });
     } catch (error) {
       console.error("[globe] initial flight load failed:", error);
-      setStatus(friendlyErrorMessage(error, "globe.couldNotLoadFlight"));
+      setStatus(friendlyErrorMessage(error, "globe.couldNotLoadFlight"), { error: true });
     } finally {
       loadingHomeDemo = false;
     }

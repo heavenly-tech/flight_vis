@@ -156,14 +156,16 @@ describe("root HTML accessibility and shared styling audit", () => {
       "account.html": ["#msg"],
       "account-clubs.html": ["#join-msg", "#clubs-msg"],
       "app.html": ["#status"],
-      "club-admin-map.html": [
+      "club-admin-map.html": ["#tails-msg", "#live-empty"],
+      "club-admin-settings.html": [
         "#club-locale-msg",
         "#club-slug-msg",
         "#club-base-msg",
+        "#club-trail-msg",
+        "#club-nearby-public-msg",
         "#club-delete-msg",
-        "#tails-msg",
-        "#live-empty",
       ],
+      "club-admin-kiosk.html": ["#kiosk-checkin-visible-msg", "#status"],
       "club-admin-checkin-qr.html": ["#status"],
       "club-admin-pilots.html": ["#invite-status"],
       "club-screen.html": ["#status-bar"],
@@ -195,6 +197,7 @@ describe("root HTML accessibility and shared styling audit", () => {
   it("club screen loads kiosk interaction stylesheet without inline visualization editor form", () => {
     const { doc } = getParsedHtml("club-screen.html");
     expect(doc.querySelector('link[href="/src/club/clubScreenKiosk.css"]')).not.toBeNull();
+    expect(doc.querySelector('link[href="/src/club/clubScreenTv.css"]')).not.toBeNull();
     expect(doc.querySelector("#qr-x")).toBeNull();
   });
 

@@ -44,6 +44,7 @@ const authProxy: Record<string, string | ProxyOptions> = {
   "/club-login.html": api,
   "/club-globe-screen.html": api,
   "/club-admin-kiosk-layout.html": api,
+  "/club-admin-checkin-qr.html": api,
   "/club/globe-screen": api,
   "/club/screen": api,
 };
@@ -289,6 +290,8 @@ export default defineConfig({
         clubAdminPilots: path.resolve(root, "club-admin-pilots.html"),
         clubAdminCheckouts: path.resolve(root, "club-admin-checkouts.html"),
         clubAdminMap: path.resolve(root, "club-admin-map.html"),
+        clubAdminSettings: path.resolve(root, "club-admin-settings.html"),
+        clubAdminKiosk: path.resolve(root, "club-admin-kiosk.html"),
         clubAdminRequests: path.resolve(root, "club-admin-requests.html"),
         clubAdminCheckinQr: path.resolve(root, "club-admin-checkin-qr.html"),
         clubScreen: path.resolve(root, "club-screen.html"),

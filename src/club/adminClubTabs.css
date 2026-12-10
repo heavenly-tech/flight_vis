@@ -1,0 +1,34 @@
+.admin-club-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.65rem 0 1.1rem;
+}
+
+.admin-club-tabs a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.4rem 0.95rem;
+  border-radius: var(--fv-radius-pill, 999px);
+  border: 1px solid var(--fv-color-stroke-strong, rgba(255, 255, 255, 0.18));
+  background: var(--fv-color-surface-overlay, rgba(255, 255, 255, 0.03));
+  color: var(--fv-color-text, #f4f7fb);
+  font-size: var(--fv-text-sm, 0.86rem);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.admin-club-tabs a:hover {
+  background: var(--fv-color-surface-hover, rgba(255, 255, 255, 0.06));
+  border-color: var(--fv-color-stroke-accent, rgba(103, 232, 249, 0.35));
+}
+
+.admin-club-tabs a[aria-current="page"],
+.admin-club-tabs a[aria-current="page"]:visited,
+.admin-club-tabs a[aria-current="page"]:hover {
+  background: var(--admin-nav-active-bg, #ecebff);
+  color: var(--admin-nav-active-fg, #15132a);
+  border-color: var(--admin-nav-active-border, #ecebff);
+}

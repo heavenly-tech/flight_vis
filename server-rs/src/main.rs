@@ -443,6 +443,16 @@ async fn club_admin_kiosk_layout_html_redirect(uri: Uri) -> impl IntoResponse {
     redirect_found(&location)
 }
 
+async fn club_admin_checkin_qr_html_redirect(uri: Uri) -> impl IntoResponse {
+    let location = match uri.query() {
+        Some(q) if !q.is_empty() && !q.bytes().any(|b| b < 0x20 || b == 0x7f) => {
+            format!("/club-admin-kiosk.html?{q}")
+        }
+        _ => "/club-admin-kiosk.html".to_string(),
+    };
+    redirect_found(&location)
+}
+
 async fn login_legacy_redirect(Query(query): Query<HashMap<String, String>>) -> impl IntoResponse {
     redirect_found(&login_redirect_query(&query, true))
 }
@@ -1136,6 +1146,10 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/club-admin-kiosk-layout.html",
             get(club_admin_kiosk_layout_html_redirect),
+        )
+        .route(
+            "/club-admin-checkin-qr.html",
+            get(club_admin_checkin_qr_html_redirect),
         )
         .route("/logout", get(logout).post(logout));
     if state.club.is_some() {
