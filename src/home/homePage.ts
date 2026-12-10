@@ -12,12 +12,6 @@ import { parseTrailsPayload } from "../club/liveTrail";
 import { createFlightViewer } from "../viz/viewer";
 import { apiErrorMessage, applyI18nDocument, t } from "../i18n/index";
 import { isTrackFile } from "../library";
-import {
-  DEMO_FLIGHT_SLUG,
-  isDemoFlightSlug,
-  readDemoFlightVisible,
-  writeDemoFlightVisible,
-} from "./demoFlight";
 import { parseFlight } from "../track/parse";
 
 const MODE_KEY = "fv-home-map-mode";
@@ -98,10 +92,6 @@ function setModeUi(mode: HomeMode): void {
   if (seeAll) {
     seeAll.href = mode === "library" ? "/" : "/club-pilot.html";
   }
-  const panelTitle = document.getElementById("home-panel-title");
-  if (panelTitle) panelTitle.hidden = mode === "library";
-  const libraryHighlight = document.getElementById("home-library-highlight");
-  if (libraryHighlight && mode === "live") libraryHighlight.hidden = true;
 }
 
 function sparklineSvg(): SVGSVGElement {
@@ -261,57 +251,21 @@ function paintHud(ac: PublicMapAircraft | null): void {
   if (time) time.textContent = "—";
 }
 
-type LibraryRefreshCtx = {
-  demoVisible: boolean;
-  onSelectSlug: (slug: string) => void;
-};
-
-async function refreshLibraryPanel(listEl: HTMLElement, ctx: LibraryRefreshCtx): Promise<boolean> {
-  const highlight = document.getElementById("home-library-highlight");
-  const demoList = document.getElementById("home-demo-highlight-list");
+async function refreshLibraryPanel(
+  listEl: HTMLElement,
+  onSelectSlug: (slug: string) => void,
+): Promise<void> {
   try {
     const items = await listFlights();
-    const demoItem = items.find((f) => isDemoFlightSlug(f.slug)) ?? null;
-    const hasDemo = demoItem != null;
-    if (highlight) highlight.hidden = !hasDemo;
-
-    if (hasDemo && demoItem && demoList) {
-      if (ctx.demoVisible) {
-        demoList.hidden = false;
-        const meta = demoItem.updatedAt ? new Date(demoItem.updatedAt).toLocaleString() : "";
-        renderFlightRows(
-          demoList,
-          [{ title: demoItem.name || demoItem.slug, meta, slug: demoItem.slug }],
-          { onSelectSlug: ctx.onSelectSlug },
-        );
-      } else {
-        demoList.hidden = true;
-        demoList.replaceChildren();
-      }
-    }
-
-    const rows = items
-      .filter((f) => !isDemoFlightSlug(f.slug))
-      .slice(0, 8)
-      .map((f: FlightListItem) => ({
-        title: f.name || f.slug,
-        meta: f.updatedAt ? new Date(f.updatedAt).toLocaleString() : "",
-        slug: f.slug,
-      }));
-    renderFlightRows(listEl, rows, { onSelectSlug: ctx.onSelectSlug });
-    return hasDemo;
+    const rows = items.slice(0, 8).map((f: FlightListItem) => ({
+      title: f.name || f.slug,
+      meta: f.updatedAt ? new Date(f.updatedAt).toLocaleString() : "",
+      slug: f.slug,
+    }));
+    renderFlightRows(listEl, rows, { onSelectSlug });
   } catch {
     listEl.replaceChildren();
-    if (highlight) highlight.hidden = true;
-    return false;
   }
-}
-
-function syncDemoToggleButton(visible: boolean): void {
-  const toggle = document.querySelector<HTMLButtonElement>("#home-demo-toggle");
-  if (!toggle) return;
-  toggle.setAttribute("aria-pressed", visible ? "true" : "false");
-  toggle.setAttribute("aria-label", t(visible ? "home.demoToggleAriaHide" : "home.demoToggleAriaShow"));
 }
 
 let globeViewer: Awaited<ReturnType<typeof createFlightViewer>> | null = null;
@@ -326,17 +280,7 @@ async function ensureGlobe(): Promise<Awaited<ReturnType<typeof createFlightView
   return globeViewer;
 }
 
-async function unloadGlobe(): Promise<void> {
-  if (globeViewer) {
-    globeViewer.destroy();
-    globeViewer = null;
-    globeLoadedSlug = null;
-  }
-}
-
-async function loadGlobeSlug(slug: string, opts?: { allowDemo?: boolean }): Promise<void> {
-  const allowDemo = opts?.allowDemo ?? true;
-  if (!allowDemo && isDemoFlightSlug(slug)) return;
+async function loadGlobeSlug(slug: string): Promise<void> {
   const viewer = await ensureGlobe();
   if (!viewer) return;
   if (globeLoadedSlug === slug) return;
@@ -345,19 +289,6 @@ async function loadGlobeSlug(slug: string, opts?: { allowDemo?: boolean }): Prom
   const flight = await parseFlight(stored.track, stored.fileName);
   await viewer.setFlight(flight, "altitude");
   globeLoadedSlug = slug;
-}
-
-async function syncLibraryGlobe(demoVisible: boolean, preferredSlug?: string | null): Promise<void> {
-  if (!demoVisible) {
-    if (globeLoadedSlug && isDemoFlightSlug(globeLoadedSlug)) {
-      await unloadGlobe();
-    }
-    if (preferredSlug && !isDemoFlightSlug(preferredSlug)) {
-      await loadGlobeSlug(preferredSlug);
-    }
-    return;
-  }
-  await loadGlobeSlug(preferredSlug && !isDemoFlightSlug(preferredSlug) ? preferredSlug : DEMO_FLIGHT_SLUG);
 }
 
 async function boot(): Promise<void> {
@@ -430,30 +361,12 @@ async function boot(): Promise<void> {
     if (res.ok) location.reload();
   });
 
-  const accountId = me.account?.id?.trim() ?? null;
-  let demoVisible = readDemoFlightVisible(accountId);
-  syncDemoToggleButton(demoVisible);
-
   let mode = readMode();
   setModeUi(mode);
   const listEl = document.getElementById("home-flight-list")!;
-
-  const libraryCtx = (): LibraryRefreshCtx => ({
-    demoVisible,
-    onSelectSlug: (slug) => {
-      void loadGlobeSlug(slug, { allowDemo: demoVisible });
-    },
-  });
-
-  document.getElementById("home-demo-toggle")?.addEventListener("click", () => {
-    demoVisible = !demoVisible;
-    writeDemoFlightVisible(accountId, demoVisible);
-    syncDemoToggleButton(demoVisible);
-    void (async () => {
-      await syncLibraryGlobe(demoVisible);
-      await refreshLibraryPanel(listEl, libraryCtx());
-    })();
-  });
+  const onSelectSlug = (slug: string): void => {
+    void loadGlobeSlug(slug);
+  };
 
   const applyMode = async (next: HomeMode): Promise<void> => {
     mode = next;
@@ -467,9 +380,13 @@ async function boot(): Promise<void> {
       await refreshLivePanel(shellState, me!);
       livePollTimer = window.setInterval(() => void refreshLivePanel(shellState, me!), 5000);
     } else {
-      syncDemoToggleButton(demoVisible);
-      await refreshLibraryPanel(listEl, libraryCtx());
-      await syncLibraryGlobe(demoVisible);
+      await refreshLibraryPanel(listEl, onSelectSlug);
+      try {
+        const items = await listFlights();
+        if (items[0]) await loadGlobeSlug(items[0].slug);
+      } catch {
+        /* ignore */
+      }
     }
   };
 
