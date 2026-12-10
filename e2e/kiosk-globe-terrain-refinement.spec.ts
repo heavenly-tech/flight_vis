@@ -15,11 +15,24 @@ async function stubKioskTerrainNetwork(page: import("@playwright/test").Page): P
   });
   await page.route(/elevation3d\.arcgis\.com/i, async (route) => {
     const url = route.request().url();
-    if (/f=pjson/i.test(url) || /\/tilemap\//i.test(url)) {
+    if (/f=pjson/i.test(url)) {
+      try {
+        const response = await route.fetch();
+        await route.fulfill({ response });
+      } catch {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: terrainServicePjson,
+        });
+      }
+      return;
+    }
+    if (/\/tilemap\//i.test(url)) {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: /f=pjson/i.test(url) ? terrainServicePjson : "{}",
+        body: "{}",
       });
       return;
     }
