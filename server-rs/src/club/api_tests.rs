@@ -2085,7 +2085,14 @@ async fn account_session_is_signed_in_but_cannot_manage_disk_library() {
     let (status, body) = call_json(&mut fx.router, "GET", "/api/flights", Some(cookie), "").await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.is_array(), "expected a JSON array, got {body}");
-    assert!(body.as_array().unwrap().is_empty());
+    let flights = body.as_array().unwrap();
+    assert_eq!(
+        flights.len(),
+        1,
+        "account gets seeded demo library import only"
+    );
+    assert_eq!(flights[0]["name"], "Vuelo demo");
+    assert_eq!(flights[0]["accountOwned"], true);
 
     let (status, body) = put_disk_flight(&mut fx.router, Some(cookie), "acct-denied").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
