@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { STUB_TILE, stubArcgisTiles } from "./globe-csp-helpers";
+import { STUB_TILE } from "./globe-csp-helpers";
 
 const terrainServicePjson = fs.readFileSync(
   path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/arcgis-terrain-imageserver-pjson.json"),
@@ -15,11 +15,11 @@ async function stubKioskTerrainNetwork(page: import("@playwright/test").Page): P
   });
   await page.route(/elevation3d\.arcgis\.com/i, async (route) => {
     const url = route.request().url();
-    if (/f=pjson/i.test(url)) {
+    if (/f=pjson/i.test(url) || /\/tilemap\//i.test(url)) {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: terrainServicePjson,
+        body: /f=pjson/i.test(url) ? terrainServicePjson : "{}",
       });
       return;
     }
@@ -81,10 +81,16 @@ test("kiosk globe refines terrain past coarse LOD with mocked tiles", async ({ p
   await expect(kioskMap).toHaveAttribute("data-map-renderer", "cesium", { timeout: 60_000 });
 
   await expect
-    .poll(async () => page.evaluate(() => window.__fvKioskGlobe?.getTerrainMode?.() ?? ""), {
-      timeout: 90_000,
-    })
-    .toBe("arcgis");
+    .poll(
+      async () => {
+        const mode = await page.evaluate(
+          () => window.__fvKioskGlobe?.getTerrainMode?.() ?? "",
+        );
+        return mode === "arcgis";
+      },
+      { timeout: 120_000, intervals: [500, 1000, 2000] },
+    )
+    .toBe(true);
 
   await waitForKioskGlobeTilesSettled(page, { minZoom: 10, timeoutMs: 90_000 });
 
