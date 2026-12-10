@@ -38,6 +38,7 @@ import {
   t,
 } from "./i18n/index";
 import { friendlyErrorMessage } from "./i18n/errorMessages";
+import { globeDemoFallbackEnabled } from "./home/demoFlight";
 
 const SAMPLE_URL = `${import.meta.env.BASE_URL}samples/vuelo5.gpx`;
 const HANDLE = 10;
@@ -91,7 +92,11 @@ let auth: AuthStatus = { authenticated: false, configured: true, canManageLibrar
 let library: LibraryHandle | null = null;
 
 // Session state for account/club login
-let session: { loggedIn: boolean; clubAdmin: boolean } = { loggedIn: false, clubAdmin: false };
+let session: { loggedIn: boolean; clubAdmin: boolean; accountId: string | null } = {
+  loggedIn: false,
+  clubAdmin: false,
+  accountId: null,
+};
 
 function syncPlayLabel(): void {
   playButton.textContent = playing ? t("globe.pause") : t("globe.play");
@@ -1068,10 +1073,20 @@ async function boot(): Promise<void> {
       const clubMe = (await clubRes.json()) as { pilot: { role: string } | null };
       clubPilot = clubMe.pilot;
     }
-    session = { loggedIn: accountRes.ok || clubPilot !== null, clubAdmin: clubPilot?.role === "admin" };
+    let accountId: string | null = null;
+    if (accountRes.ok) {
+      const accountMe = (await accountRes.json()) as { account?: { id?: string } };
+      const id = accountMe.account?.id;
+      accountId = typeof id === "string" && id.trim() ? id.trim() : null;
+    }
+    session = {
+      loggedIn: accountRes.ok || clubPilot !== null,
+      clubAdmin: clubPilot?.role === "admin",
+      accountId,
+    };
   } catch {
     // Network errors are fine - user is not logged in
-    session = { loggedIn: false, clubAdmin: false };
+    session = { loggedIn: false, clubAdmin: false, accountId: null };
   }
   syncAuthUi();
 
@@ -1196,10 +1211,15 @@ async function boot(): Promise<void> {
       refreshGlobeChrome();
       return;
     }
-    if (await loadFromSlug("vuelo-5")) return;
-    const res = await fetch(SAMPLE_URL);
-    if (!res.ok) throw new Error("Could not load sample flight");
-    await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5", demoSample: true });
+    if (globeDemoFallbackEnabled(session.loggedIn, session.accountId)) {
+      if (await loadFromSlug("vuelo-5")) return;
+      const res = await fetch(SAMPLE_URL);
+      if (!res.ok) throw new Error("Could not load sample flight");
+      await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5", demoSample: true });
+      return;
+    }
+    showMissingFlight();
+    refreshGlobeChrome();
   } catch (error) {
     console.error("[globe] initial flight load failed:", error);
     setGlobeLoading(false);

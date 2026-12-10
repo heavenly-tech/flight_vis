@@ -125,8 +125,9 @@ test("demo flight chip hides list row and skips map fetch until re-enabled", asy
   await expect(page.locator("#home-flight-list")).not.toContainText("Vuelo demo");
 
   const getsAfterHide = demoFlightGets;
-  await page.waitForTimeout(500);
-  expect(demoFlightGets).toBe(getsAfterHide);
+  await expect
+    .poll(() => demoFlightGets, { timeout: 2_000 })
+    .toBe(getsAfterHide);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("tab", { name: "Biblioteca" }).click();

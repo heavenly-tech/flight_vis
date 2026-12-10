@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   DEMO_FLIGHT_SLUG,
   demoVisibilityStorageKey,
+  globeDemoFallbackEnabled,
   isDemoFlightSlug,
   readDemoFlightVisible,
   writeDemoFlightVisible,
@@ -22,5 +23,12 @@ describe("demoFlight helpers", () => {
     writeDemoFlightVisible("acc-1", false);
     expect(readDemoFlightVisible("acc-1")).toBe(false);
     expect(readDemoFlightVisible("acc-2")).toBe(true);
+  });
+
+  it("globe fallback skips demo for logged-in users who hid it", () => {
+    writeDemoFlightVisible("acc-1", false);
+    expect(globeDemoFallbackEnabled(true, "acc-1")).toBe(false);
+    expect(globeDemoFallbackEnabled(false, "acc-1")).toBe(true);
+    expect(globeDemoFallbackEnabled(true, "acc-2")).toBe(true);
   });
 });

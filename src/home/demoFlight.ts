@@ -31,3 +31,9 @@ export function writeDemoFlightVisible(accountId: string | null | undefined, vis
     /* ignore */
   }
 }
+
+/** Logged-out visitors still get the bundled demo on `/`; accounts can opt out. */
+export function globeDemoFallbackEnabled(loggedIn: boolean, accountId: string | null): boolean {
+  if (!loggedIn) return true;
+  return readDemoFlightVisible(accountId);
+}
