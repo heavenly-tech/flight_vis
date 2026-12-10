@@ -88,7 +88,6 @@ async fn setup_fx() -> Fixture {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),

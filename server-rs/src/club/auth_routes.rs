@@ -1,7 +1,6 @@
 use crate::club::{
     auth::{self, set_session_cookie},
     db::{now_ms, GuestClaimError, MagicConsumeError, PilotRow},
-    webauthn::WebauthnRouteError,
 };
 use crate::html_csp::{HTML_STRICT_CSP, SENSITIVE_REFERRER_POLICY};
 use crate::{AppState, ClientIp};
@@ -14,7 +13,6 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
 
 use super::routes::{club_db, is_secure};
 
@@ -277,152 +275,6 @@ fn pilot_ok_response(cookie: &str, pilot: &PilotRow) -> axum::response::Response
         .into_response()
 }
 
-pub async fn webauthn_register_begin(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let Some(webauthn) = &state.webauthn else {
-        return webauthn_disabled();
-    };
-    let Some(db) = club_db(&state) else {
-        return club_disabled();
-    };
-    let now = now_ms();
-    let session = auth::parse_session_cookie(&headers);
-    let (_viewer, pilot) = db.viewer_with_pilot(session.as_deref(), now).await;
-    let Some(pilot) = pilot else {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "unauthorized" })),
-        )
-            .into_response();
-    };
-    if pilot.status != "approved" {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "approved pilot required" })),
-        )
-            .into_response();
-    }
-    match webauthn.register_begin(&pilot) {
-        Ok((public_key, nonce)) => {
-            Json(json!({ "publicKey": public_key, "nonce": nonce })).into_response()
-        }
-        Err(_) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "webauthn begin failed" })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub(crate) struct WebauthnFinishBody {
-    nonce: String,
-    credential: RegisterPublicKeyCredential,
-}
-
-pub async fn webauthn_register_finish(
-    State(state): State<AppState>,
-    Json(body): Json<WebauthnFinishBody>,
-) -> impl IntoResponse {
-    let Some(webauthn) = &state.webauthn else {
-        return webauthn_disabled();
-    };
-    let Some(db) = club_db(&state) else {
-        return club_disabled();
-    };
-    match webauthn
-        .register_finish(db, &body.nonce, body.credential)
-        .await
-    {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(WebauthnRouteError::InvalidSession) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "invalid nonce" })),
-        )
-            .into_response(),
-        Err(_) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "webauthn failed" })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub(crate) struct WebauthnLoginBeginBody {
-    email: String,
-}
-
-pub async fn webauthn_login_begin(
-    State(state): State<AppState>,
-    Json(body): Json<WebauthnLoginBeginBody>,
-) -> impl IntoResponse {
-    let Some(webauthn) = &state.webauthn else {
-        return webauthn_disabled();
-    };
-    let Some(db) = club_db(&state) else {
-        return club_disabled();
-    };
-    let club_id = db.default_club_id().await.unwrap_or_default();
-    match webauthn.login_begin(db, &body.email, &club_id).await {
-        Ok((public_key, nonce)) => {
-            Json(json!({ "publicKey": public_key, "nonce": nonce })).into_response()
-        }
-        Err(WebauthnRouteError::NotFound) => Json(json!({ "ok": true })).into_response(),
-        Err(_) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "webauthn begin failed" })),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub(crate) struct WebauthnLoginFinishBody {
-    nonce: String,
-    credential: PublicKeyCredential,
-}
-
-pub async fn webauthn_login_finish(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<WebauthnLoginFinishBody>,
-) -> impl IntoResponse {
-    let Some(webauthn) = &state.webauthn else {
-        return webauthn_disabled();
-    };
-    let Some(db) = club_db(&state) else {
-        return club_disabled();
-    };
-    let club_id = db.default_club_id().await.unwrap_or_default();
-    match webauthn
-        .login_finish(db, &club_id, &body.nonce, body.credential)
-        .await
-    {
-        Ok((session_id, pilot)) => {
-            let cookie = set_session_cookie(&session_id, is_secure(&headers));
-            pilot_ok_response(&cookie, &pilot)
-        }
-        Err(WebauthnRouteError::InvalidSession) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "invalid nonce" })),
-        )
-            .into_response(),
-        Err(WebauthnRouteError::ClubUnavailable) => (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "club unavailable" })),
-        )
-            .into_response(),
-        Err(_) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "webauthn failed" })),
-        )
-            .into_response(),
-    }
-}
-
 #[derive(Deserialize)]
 pub(crate) struct GuestBody {
     #[serde(default)]
@@ -594,14 +446,6 @@ fn club_disabled() -> axum::response::Response {
         .into_response()
 }
 
-fn webauthn_disabled() -> axum::response::Response {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({ "error": "webauthn disabled" })),
-    )
-        .into_response()
-}
-
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/club/auth/magic-link", post(post_magic_link))
@@ -612,22 +456,6 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/club/auth/magic/consume",
             post(post_magic_consume_json),
-        )
-        .route(
-            "/api/club/auth/webauthn/register/begin",
-            post(webauthn_register_begin),
-        )
-        .route(
-            "/api/club/auth/webauthn/register/finish",
-            post(webauthn_register_finish),
-        )
-        .route(
-            "/api/club/auth/webauthn/login/begin",
-            post(webauthn_login_begin),
-        )
-        .route(
-            "/api/club/auth/webauthn/login/finish",
-            post(webauthn_login_finish),
         )
         .route("/api/club/auth/guest", post(post_guest))
         .route("/api/club/auth/claim", post(post_claim))

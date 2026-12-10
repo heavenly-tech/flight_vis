@@ -86,7 +86,6 @@ async fn setup() -> Harness {
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer: Mailer::from_env(MailOutbox::default()),
-        webauthn: None,
         sse_limiter: Arc::new(SseLimiter::default()),
         superadmin_emails: Default::default(),
         distress_throttle: LoginThrottle::with_max_keys(4096),
