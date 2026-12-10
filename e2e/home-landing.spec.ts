@@ -62,11 +62,22 @@ const pendingMe = {
   ],
 };
 
+async function waitHomeReady(page: Page): Promise<void> {
+  await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 30_000 });
+}
+
 async function stubHomeApis(
   page: Page,
   me: typeof pilotMe,
   opts: { adminPending?: number; clubMapOk?: boolean } = {},
 ): Promise<void> {
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ userLocale: "es", clubDefaultLocale: "es", resolvedLocale: "es" }),
+    });
+  });
   await page.route("**/api/account/me", async (route) => {
     await route.fulfill({
       status: 200,
@@ -149,14 +160,16 @@ async function stubHomeApis(
 }
 
 test("home pilot shows shell, live map, and recent panel", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("fv-home-map-mode", "live"));
   await stubArcgisTiles(page);
   await stubHomeApis(page, pilotMe);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/home.html", { waitUntil: "domcontentloaded" });
+  await waitHomeReady(page);
   await expect(page.locator(".app-shell-nav a.is-active")).toHaveText("Mapa en vivo");
   await expect(page.locator("#home-flight-panel")).toBeVisible();
   await expect(page.locator("#home-map-tile")).toBeVisible();
-  await expect(page.getByText("Mis vuelos recientes")).toBeVisible();
+  await expect(page.locator("#home-flight-panel")).toContainText("Mis vuelos recientes");
 });
 
 test("home admin shows administrar nav link", async ({ page }) => {
@@ -164,6 +177,7 @@ test("home admin shows administrar nav link", async ({ page }) => {
   await stubHomeApis(page, adminMe, { adminPending: 2 });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/home.html", { waitUntil: "domcontentloaded" });
+  await waitHomeReady(page);
   await expect(page.getByRole("link", { name: /Administrar/ })).toBeVisible();
   await expect(page.locator("#home-admin-attention")).toBeVisible();
 });
@@ -173,8 +187,9 @@ test("home no club shows join card", async ({ page }) => {
   await stubHomeApis(page, noClubMe);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/home.html", { waitUntil: "domcontentloaded" });
+  await waitHomeReady(page);
   await expect(page.locator("#home-empty-noclub")).toBeVisible();
-  await expect(page.getByText("Únete a tu club")).toBeVisible();
+  await expect(page.locator("#home-empty-noclub")).toContainText("Únete a tu club");
   await expect(page.locator(".app-shell-tabbar")).toBeVisible();
 });
 
@@ -183,8 +198,9 @@ test("home pending shows approval steps", async ({ page }) => {
   await stubHomeApis(page, pendingMe);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/home.html", { waitUntil: "domcontentloaded" });
+  await waitHomeReady(page);
   await expect(page.locator("#home-empty-pending")).toBeVisible();
-  await expect(page.getByText(/Esperando aprobación de Club Demo/)).toBeVisible();
+  await expect(page.locator("#home-pending-title")).toContainText(/Esperando aprobación de Club Demo/);
 });
 
 test("password login redirects to home by default", async ({ page }) => {

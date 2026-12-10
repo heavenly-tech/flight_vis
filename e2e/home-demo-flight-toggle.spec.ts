@@ -23,7 +23,18 @@ const pilotMe = {
 const MIN_GPX =
   '<?xml version="1.0"?><gpx><trk><trkseg><trkpt lat="-33.4" lon="-70.6"><ele>1000</ele><time>2026-01-01T12:00:00Z</time></trkpt><trkpt lat="-33.41" lon="-70.61"><ele>1100</ele><time>2026-01-01T12:01:00Z</time></trkpt></trkseg></trk></gpx>';
 
+async function waitHomeReady(page: Page): Promise<void> {
+  await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 30_000 });
+}
+
 async function stubDemoHome(page: Page, onDemoFlightGet?: () => void): Promise<void> {
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ userLocale: "es", clubDefaultLocale: "es", resolvedLocale: "es" }),
+    });
+  });
   await page.route("**/api/account/me", async (route) => {
     await route.fulfill({
       status: 200,
@@ -109,14 +120,14 @@ test("demo flight chip hides list row and skips map fetch until re-enabled", asy
     demoFlightGets += 1;
   });
 
+  await page.addInitScript(() => localStorage.setItem("fv-home-map-mode", "library"));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/home.html", { waitUntil: "domcontentloaded" });
-  await page.getByRole("tab", { name: "Biblioteca" }).click();
-
+  await waitHomeReady(page);
   const toggle = page.locator("#home-demo-toggle");
-  await expect(toggle).toBeVisible();
+  await expect(toggle).toBeVisible({ timeout: 15_000 });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#home-demo-highlight-list")).toBeVisible();
+  await expect(page.locator("#home-demo-highlight-list li")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator("#home-demo-highlight-list")).toContainText("Vuelo demo");
 
   await toggle.click();
@@ -130,11 +141,12 @@ test("demo flight chip hides list row and skips map fetch until re-enabled", asy
     .toBe(getsAfterHide);
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByRole("tab", { name: "Biblioteca" }).click();
+  await waitHomeReady(page);
+  await page.locator('.home-mode-btn[data-mode="library"]').click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#home-demo-highlight-list")).toBeHidden();
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#home-demo-highlight-list")).toBeVisible();
+  await expect(page.locator("#home-demo-highlight-list li")).toHaveCount(1, { timeout: 15_000 });
 });

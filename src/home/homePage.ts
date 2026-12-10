@@ -98,6 +98,10 @@ function setModeUi(mode: HomeMode): void {
   if (seeAll) {
     seeAll.href = mode === "library" ? "/" : "/club-pilot.html";
   }
+  const panelTitle = document.getElementById("home-panel-title");
+  if (panelTitle) panelTitle.hidden = mode === "library";
+  const libraryHighlight = document.getElementById("home-library-highlight");
+  if (libraryHighlight && mode === "live") libraryHighlight.hidden = true;
 }
 
 function sparklineSvg(): SVGSVGElement {

@@ -351,6 +351,7 @@ export async function bootI18n(opts?: {
       persistUser: opts?.persistUser ?? dbUserLocale !== null,
     });
   }
+  document.documentElement.classList.add("fv-i18n-painted");
   window.dispatchEvent(new CustomEvent("fv-i18n-ready"));
 }
 

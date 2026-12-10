@@ -30,6 +30,7 @@ test("password login honours safe next after sign-in", async ({ page }) => {
   await page.goto("/login?mode=password&next=/club-admin-kiosk-layout.html", {
     waitUntil: "domcontentloaded",
   });
+  await expect(page.locator("#submit-password")).toBeVisible();
   await page.locator("#login-form input[name=email]").fill("admin@demo.test");
   await page.locator("#login-form input[name=password]").fill("password12");
   await Promise.all([
