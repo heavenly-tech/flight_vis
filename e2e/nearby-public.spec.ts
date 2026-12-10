@@ -222,6 +222,7 @@ test.describe("nearby public flights from other clubs on admin map and club scre
       await expect(screenNonClubChip).toHaveCount(0, { timeout: 10_000 });
 
       // Toggle back ON -> reappears on both admin map and club screen!
+      await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
       await toggle.check();
       await expect(toggle).toBeChecked({ timeout: 10_000 });
       await expect(radiusSelect).toBeEnabled();
