@@ -452,8 +452,8 @@ fn apply_login_mode_html(html: &str, query: &HashMap<String, String>) -> String 
         return html.to_string();
     }
     html.replace(
-        r#"id="login-lead" class="lead" data-i18n="entrar.magicLead""#,
-        r#"id="login-lead" class="lead" data-i18n="entrar.passwordLead""#,
+        r#"id="login-lead" class="auth-lead" data-i18n="entrar.magicLead""#,
+        r#"id="login-lead" class="auth-lead" data-i18n="entrar.passwordLead""#,
     )
     .replace(
         "Ingresa tu correo y te enviaremos un enlace para iniciar sesión.",
@@ -473,12 +473,12 @@ fn apply_login_mode_html(html: &str, query: &HashMap<String, String>) -> String 
         r#"id="submit-password" class="primary-btn" data-i18n="club.login.submit""#,
     )
     .replace(
-        r#"id="use-password" class="muted-link""#,
-        r#"id="use-password" class="muted-link" hidden"#,
+        r#"id="use-password" class="auth-muted-link""#,
+        r#"id="use-password" class="auth-muted-link" hidden"#,
     )
     .replace(
-        r#"id="back-magic" class="muted-link" href="/login" hidden"#,
-        r#"id="back-magic" class="muted-link" href="/login""#,
+        r#"id="back-magic" class="auth-muted-link" href="/login" hidden"#,
+        r#"id="back-magic" class="auth-muted-link" href="/login""#,
     )
     .replace(
         r#"id="legacy-details" class="muted" hidden"#,
@@ -1623,9 +1623,8 @@ mod tests {
 
         // Default magic-link mode: magic lead intact, legacy details hidden, secondary pilot CTA.
         let default_html = apply_login_mode_html(raw, &HashMap::new());
-        assert!(
-            default_html.contains(r#"id="login-lead" class="lead" data-i18n="entrar.magicLead""#)
-        );
+        assert!(default_html
+            .contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.magicLead""#));
         assert!(default_html
             .contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión."));
         assert!(default_html.contains(r#"id="legacy-details" class="muted" hidden"#));
@@ -1648,7 +1647,8 @@ mod tests {
         let mut pw_query = HashMap::new();
         pw_query.insert("mode".to_string(), "password".to_string());
         let pw_html = apply_login_mode_html(raw, &pw_query);
-        assert!(pw_html.contains(r#"id="login-lead" class="lead" data-i18n="entrar.passwordLead""#));
+        assert!(pw_html
+            .contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.passwordLead""#));
         assert!(pw_html.contains("Inicia sesión con tu contraseña."));
         assert!(
             !pw_html.contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión.")

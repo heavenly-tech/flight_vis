@@ -16,7 +16,9 @@
     "pilotEntered": "Registrada por el piloto",
     "backPilot": "← Piloto",
     "backHome": "← Volver a flight_vis",
-    "showBelow300": "Mostrar bajo 300 ft"
+    "showBelow300": "Mostrar bajo 300 ft",
+    "skipToContent": "Saltar al contenido",
+    "overwrite": "Sobrescribir"
   },
   "format": {
     "dateShort": "dd/MM/yyyy",
@@ -436,6 +438,7 @@
     "recenter": "Recentrar"
   },
   "globe": {
+    "pageTitle": "Visor de vuelo",
     "metaDescription": "Visualización 3D de vuelos IGC y GPX.",
     "copernicusDemCredit": "Contiene datos modificados del Copernicus DEM",
     "brandHomeAria": "Inicio de flight_vis",

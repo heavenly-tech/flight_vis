@@ -16,7 +16,9 @@
     "pilotEntered": "Pilot-entered",
     "backPilot": "← Pilot",
     "backHome": "← Back to flight_vis",
-    "showBelow300": "Show below 300 ft"
+    "showBelow300": "Show below 300 ft",
+    "skipToContent": "Skip to content",
+    "overwrite": "Overwrite"
   },
   "format": {
     "dateShort": "MM/dd/yyyy",
@@ -436,6 +438,7 @@
     "recenter": "Recenter"
   },
   "globe": {
+    "pageTitle": "Flight viewer",
     "metaDescription": "3D flight visualization for IGC and GPX tracks.",
     "copernicusDemCredit": "Contains modified Copernicus DEM data",
     "brandHomeAria": "flight_vis home",

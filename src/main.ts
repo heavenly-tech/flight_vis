@@ -15,6 +15,7 @@ import {
   applyTelemetryVisibility,
   loadTelemetryVisible,
   saveTelemetryVisible,
+  shouldHandlePlaybackShortcut,
   shouldHandleShortcut,
 } from "./viz/telemetryVisibility";
 import { getLocalFlight, isLocalSlug } from "./live/localFlights";
@@ -1008,10 +1009,11 @@ async function boot(): Promise<void> {
       toggleTelemetry();
       return;
     }
-    if (event.target instanceof HTMLInputElement) return;
-    if (event.code === "Space") {
+    if (!shouldHandlePlaybackShortcut(event)) return;
+    if (event.code === "Space" || event.key === " ") {
       event.preventDefault();
       playButton.click();
+      return;
     }
     if (event.key === "t" || event.key === "T") tagButton.click();
   });
