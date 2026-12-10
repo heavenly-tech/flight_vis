@@ -1,7 +1,12 @@
 # CI on Woodpecker agents omarchibald (linux/amd64) and Pablo's Mac mini (linux/arm64).
 # Images are pinned multi-arch tags; steps run on whichever agent picks the pipeline.
 when:
-  - event: [push, pull_request]
+  - event: pull_request
+  - event: push
+    branch: main
+  - event: push
+    branch: preview/*
+  - event: manual
 
 services:
   - name: postgres
@@ -34,6 +39,7 @@ steps:
       CI: "true"
     commands:
       - apt-get update && apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config postgresql-client
+      - timeout 120 sh -c 'until pg_isready -h postgres -U postgres; do sleep 1; done'
       - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
       - |
         PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 <<'SQL'
@@ -100,6 +106,7 @@ steps:
       - |
         apt-get -o Acquire::Retries=5 update
         apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg postgresql-client
+      - timeout 120 sh -c 'until pg_isready -h postgres -U postgres; do sleep 1; done'
       - chmod +x server-rs/target/release/flight_vis
       - |
         PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 -d flight_vis_test <<'SQL'
