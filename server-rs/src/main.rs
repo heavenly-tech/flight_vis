@@ -1622,9 +1622,8 @@ mod tests {
 
         // Default magic-link mode: magic lead intact, legacy details hidden, secondary pilot CTA.
         let default_html = apply_login_mode_html(raw, &HashMap::new());
-        assert!(
-            default_html.contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.magicLead""#)
-        );
+        assert!(default_html
+            .contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.magicLead""#));
         assert!(default_html
             .contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión."));
         assert!(default_html.contains(r#"id="legacy-details" class="muted" hidden"#));
@@ -1647,7 +1646,8 @@ mod tests {
         let mut pw_query = HashMap::new();
         pw_query.insert("mode".to_string(), "password".to_string());
         let pw_html = apply_login_mode_html(raw, &pw_query);
-        assert!(pw_html.contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.passwordLead""#));
+        assert!(pw_html
+            .contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.passwordLead""#));
         assert!(pw_html.contains("Inicia sesión con tu contraseña."));
         assert!(
             !pw_html.contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión.")
