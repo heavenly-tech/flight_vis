@@ -51,16 +51,25 @@ const authProxy: Record<string, string | ProxyOptions> = {
 const JS_CAP_SRC = "/js-cap.js";
 const I18N_PAINT_SRC = "/i18n-paint.js";
 
+function injectAfterHeadOpen(html: string, snippet: string): string {
+  if (/<head>\s*\n/.test(html)) {
+    return html.replace(/<head>\s*\n/, `<head>\n${snippet}`);
+  }
+  return html.replace("</head>", `${snippet}  </head>`);
+}
+
 function localePaintPlugin(): Plugin {
   return {
     name: "locale-paint-inject",
     transformIndexHtml(html) {
-      if (html.includes(JS_CAP_SRC) && html.includes(I18N_PAINT_SRC)) return html;
-      const block = `    <script src="${JS_CAP_SRC}"></script>\n    <script src="${I18N_PAINT_SRC}"></script>\n`;
-      if (/<head>\s*\n/.test(html)) {
-        return html.replace(/<head>\s*\n/, `<head>\n${block}`);
+      let out = html;
+      if (!out.includes(JS_CAP_SRC)) {
+        out = injectAfterHeadOpen(out, `    <script src="${JS_CAP_SRC}"></script>\n`);
       }
-      return html.replace("</head>", `${block}  </head>`);
+      if (!out.includes(I18N_PAINT_SRC)) {
+        out = injectAfterHeadOpen(out, `    <script src="${I18N_PAINT_SRC}"></script>\n`);
+      }
+      return out;
     },
   };
 }

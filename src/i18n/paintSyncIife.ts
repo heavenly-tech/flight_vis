@@ -3,6 +3,8 @@
  */
 import { applyI18nDocument, initI18n } from "./index";
 
+document.documentElement.classList.add("js");
+
 const REVEAL_CLASS = "fv-i18n-painted";
 const FALLBACK_MS = 2000;
 
