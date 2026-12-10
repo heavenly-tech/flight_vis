@@ -1,0 +1,27 @@
+{
+  "currentVersion": 11.5,
+  "serviceDataType": "esriImageServiceDataTypeElevation",
+  "pixelSizeX": 0.5971642774751897,
+  "pixelSizeY": 0.59716415,
+  "extent": {
+    "xmin": -20037508.342787,
+    "ymin": -20037508.342787,
+    "xmax": 20037508.342787,
+    "ymax": 20037508.342787,
+    "spatialReference": { "wkid": 102100, "latestWkid": 3857 }
+  },
+  "tileInfo": {
+    "rows": 256,
+    "cols": 256,
+    "dpi": 96,
+    "format": "LERC",
+    "origin": { "x": -20037508.342787, "y": 20037508.342787 },
+    "spatialReference": { "wkid": 102100, "latestWkid": 3857 },
+    "lods": [
+      { "level": 0, "resolution": 156543.03392800014, "scale": 591657527.591555 },
+      { "level": 8, "resolution": 611.4962262813797, "scale": 2311162.217155 },
+      { "level": 12, "resolution": 38.21851414253662, "scale": 144447.638572 },
+      { "level": 16, "resolution": 2.388657133974685, "scale": 9027.977411 }
+    ]
+  }
+}

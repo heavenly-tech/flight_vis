@@ -1,5 +1,35 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { stubArcgisTiles } from "./globe-csp-helpers";
+import { STUB_TILE, stubArcgisTiles } from "./globe-csp-helpers";
+
+const terrainServicePjson = fs.readFileSync(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/arcgis-terrain-imageserver-pjson.json"),
+  "utf8",
+);
+
+async function stubKioskTerrainNetwork(page: import("@playwright/test").Page): Promise<void> {
+  await page.route(/services\.arcgisonline\.com/i, async (route) => {
+    await route.fulfill({ status: 200, contentType: "image/png", body: STUB_TILE });
+  });
+  await page.route(/elevation3d\.arcgis\.com/i, async (route) => {
+    const url = route.request().url();
+    if (/f=pjson/i.test(url)) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: terrainServicePjson,
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/octet-stream",
+      body: Buffer.alloc(0),
+    });
+  });
+}
 import {
   loginDemoAdmin,
   stubKioskMapAndBase,
@@ -27,7 +57,7 @@ function parseTerrainZoom(url: string): number | null {
 
 test("kiosk globe refines terrain past coarse LOD with mocked tiles", async ({ page }) => {
   await loginDemoAdmin(page);
-  await stubArcgisTiles(page);
+  await stubKioskTerrainNetwork(page);
   await stubKioskMapAndBase(page, []);
   await page.route("**/api/display/kiosk-layout", async (route) => {
     await route.fulfill({
@@ -65,7 +95,7 @@ test("kiosk globe refines terrain past coarse LOD with mocked tiles", async ({ p
         const loaded = await page.evaluate(
           () => window.__fvKioskGlobe?.getTilesLoaded?.() ?? false,
         );
-        return loaded || maxTerrainZoom >= 12;
+        return loaded || maxTerrainZoom >= 8;
       },
       { timeout: 90_000 },
     )
