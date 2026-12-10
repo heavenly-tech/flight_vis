@@ -32,6 +32,7 @@ pub enum HtmlCspKind {
 pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     // Globe: Cesium viewer (main SPA, shared flight view, mobile 3D embed)
     ("/index.html", HtmlCspKind::Globe),
+    ("/home.html", HtmlCspKind::Globe),
     ("/__spa_index__", HtmlCspKind::Globe),
     ("/share-flight.html", HtmlCspKind::Globe),
     ("/embed/3d", HtmlCspKind::Globe),
@@ -79,6 +80,7 @@ pub const DIST_HTML_FILES: &[&str] = &[
     "login.html",
     "login-legacy.html",
     "account-clubs.html",
+    "home.html",
     "account.html",
     "app.html",
     "club-pilot.html",

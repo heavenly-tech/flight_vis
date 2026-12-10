@@ -5,6 +5,7 @@
 @import "./design/shell.css";
 @import "./design/pages.css";
 @import "./design/public-map.css";
+@import "./design/home.css";
 @import "./design/extracted-misc.css";
 
 :where(a) {

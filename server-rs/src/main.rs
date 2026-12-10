@@ -557,7 +557,7 @@ async fn login_page(
         .unwrap_or(false)
     {
         let next = query.get("next").map(String::as_str).unwrap_or("/");
-        return redirect_found(&auth::login_destination_after_account_auth(next)).into_response();
+        return redirect_found(&auth::account_login_landing_path(next)).into_response();
     }
     let raw = read_login_page(&state.dist_dir, state.auth.configured()).await;
     let html = apply_login_mode_html(&raw, &query);

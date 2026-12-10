@@ -1,0 +1,230 @@
+import { performAccountLogout, pendingAccessRequestsCount, type PendingCounts } from "../club/adminCommon";
+import type { AccountMembership } from "../entrar/misClubs";
+import { ACCOUNT_HOME_PATH } from "../club/accountLanding";
+import { getAuth, type AuthStatus } from "../api";
+import { t } from "../i18n/index";
+
+export type AppShellRole = "pilot" | "admin" | "noclub" | "pending";
+
+export type AppShellState = {
+  email: string;
+  initials: string;
+  role: AppShellRole;
+  activeMembership: AccountMembership | null;
+  memberships: AccountMembership[];
+  auth: AuthStatus;
+  pendingRequests: number;
+};
+
+export type AppShellMount = {
+  refresh: (partial?: Partial<AppShellState>) => void;
+};
+
+function initialsFromEmail(email: string): string {
+  const local = email.split("@")[0] ?? "";
+  const parts = local.split(/[._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+  }
+  return (local.slice(0, 2) || "FV").toUpperCase();
+}
+
+function staffRole(role: string | undefined): boolean {
+  return role === "admin" || role === "staff";
+}
+
+export async function loadAppShellState(): Promise<AppShellState | null> {
+  const [meRes, auth] = await Promise.all([
+    fetch("/api/account/me", { credentials: "same-origin" }),
+    getAuth(),
+  ]);
+  if (!meRes.ok) return null;
+  const me = (await meRes.json()) as {
+    account?: { email?: string };
+    activeMembershipId?: string | null;
+    memberships?: AccountMembership[];
+  };
+  const memberships = me.memberships ?? [];
+  const activeId = me.activeMembershipId ?? null;
+  const active =
+    activeId != null ? memberships.find((m) => m.id === activeId) ?? null : null;
+  const email = typeof me.account?.email === "string" ? me.account.email.trim() : "";
+
+  let role: AppShellRole = "noclub";
+  if (active?.status === "pending") role = "pending";
+  else if (active?.status === "active") role = staffRole(active.role) ? "admin" : "pilot";
+  else if (memberships.some((m) => m.status === "active")) role = "pilot";
+  else if (memberships.some((m) => m.status === "pending")) role = "pending";
+
+  let pendingRequests = 0;
+  if (role === "admin") {
+    try {
+      const counts = (await fetch("/api/admin/pending-counts", {
+        credentials: "same-origin",
+      }).then((r) => (r.ok ? r.json() : null))) as PendingCounts | null;
+      if (counts) pendingRequests = pendingAccessRequestsCount(counts);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return {
+    email,
+    initials: initialsFromEmail(email || "fv"),
+    role,
+    activeMembership: active,
+    memberships,
+    auth,
+    pendingRequests,
+  };
+}
+
+function ensureShellSlots(): { header: HTMLElement; tabbar: HTMLElement } {
+  let header = document.getElementById("app-shell-header");
+  let tabbar = document.getElementById("app-shell-tabbar");
+  if (!header) {
+    header = document.createElement("div");
+    header.id = "app-shell-header";
+    header.className = "app-shell-header-slot";
+    document.body.prepend(header);
+  }
+  if (!tabbar) {
+    tabbar = document.createElement("div");
+    tabbar.id = "app-shell-tabbar";
+    tabbar.className = "app-shell-tabbar-slot";
+    document.body.append(tabbar);
+  }
+  return { header, tabbar };
+}
+
+function clubSwitcherLabel(state: AppShellState): string {
+  const active = state.activeMembership;
+  if (!active) return t("home.shell.noClub");
+  const name = active.name ?? active.slug ?? t("club.login.unnamedClub");
+  if (active.status === "pending") return `${name} · ${t("club.login.statusPending")}`;
+  return name;
+}
+
+function paintShell(state: AppShellState, activePath: string): void {
+  const { header, tabbar } = ensureShellSlots();
+  const showClubSwitcher = state.memberships.filter((m) => m.status === "active").length >= 2;
+  const isHome = activePath.includes("home.html");
+  const pendingBadge =
+    state.pendingRequests > 0
+      ? `<span class="badge" aria-label="${t("home.shell.pendingBadge", { count: String(state.pendingRequests) })}">${state.pendingRequests}</span>`
+      : "";
+
+  header.innerHTML = `
+    <header class="app-shell-topbar fv-site-header">
+      <a class="app-shell-brand fv-site-brand" href="${ACCOUNT_HOME_PATH}">
+        <img class="brand-logo" src="/assets/brand/flightvis-logo.svg" width="36" height="36" alt="" decoding="async" />
+        <span>flight_vis</span>
+      </a>
+      <nav class="app-shell-nav" aria-label="${t("home.shell.mainNavAria")}">
+        <a href="${ACCOUNT_HOME_PATH}" class="${isHome ? "is-active" : ""}" ${isHome ? 'aria-current="page"' : ""}>${t("home.shell.liveMap")}</a>
+        <a href="/club-pilot.html">${t("home.shell.myFlights")}</a>
+        ${state.role === "admin" ? `<a href="/club-admin-map.html">${t("home.shell.administer")}${pendingBadge}</a>` : ""}
+        ${state.role === "admin" ? `<a href="/club-screen.html">${t("home.shell.screen")}</a>` : ""}
+      </nav>
+      <div class="app-shell-actions">
+        ${showClubSwitcher ? `<button type="button" class="app-shell-club-chip" id="app-shell-club" aria-haspopup="listbox">${clubSwitcherLabel(state)} ▾</button>` : `<span class="app-shell-club-chip" id="app-shell-club-static">${clubSwitcherLabel(state)}</span>`}
+        <a class="btn-primary app-shell-upload-desktop" href="${ACCOUNT_HOME_PATH}?upload=1">${t("home.shell.upload")}</a>
+        <div class="app-shell-menu">
+          <button type="button" class="app-shell-avatar" id="app-shell-avatar" aria-haspopup="menu" aria-expanded="false">${state.initials}</button>
+          <div id="app-shell-menu-panel" class="app-shell-menu-panel" hidden role="menu">
+            <a href="/account.html" role="menuitem">${t("nav.myAccount")}</a>
+            <a href="/account-clubs.html" role="menuitem">${t("nav.myClubs")}</a>
+            <button type="button" id="app-shell-logout" role="menuitem">${t("pilot.logOut")}</button>
+          </div>
+        </div>
+      </div>
+    </header>`;
+
+  const tabHome = isHome ? "is-active" : "";
+  tabbar.innerHTML = `
+    <nav class="app-shell-tabbar" aria-label="${t("home.shell.mobileNavAria")}">
+      <a class="app-shell-tab ${tabHome}" href="${ACCOUNT_HOME_PATH}" ${isHome ? 'aria-current="page"' : ""}>${t("home.shell.tabMap")}</a>
+      <a class="app-shell-tab" href="/club-pilot.html">${t("home.shell.tabFlights")}</a>
+      <a class="app-shell-tab app-shell-tab-fab" href="${ACCOUNT_HOME_PATH}?upload=1" aria-label="${t("home.shell.upload")}">↑</a>
+      <button type="button" class="app-shell-tab" id="app-shell-tab-account">${t("home.shell.tabAccount")}</button>
+    </nav>`;
+
+  const avatar = header.querySelector<HTMLButtonElement>("#app-shell-avatar");
+  const menu = header.querySelector<HTMLElement>("#app-shell-menu-panel");
+  avatar?.addEventListener("click", () => {
+    if (!menu) return;
+    const open = menu.hidden;
+    menu.hidden = !open;
+    avatar.setAttribute("aria-expanded", String(open));
+  });
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!menu || !avatar) return;
+      if (e.target instanceof Node && (menu.contains(e.target) || avatar.contains(e.target))) return;
+      menu.hidden = true;
+      avatar.setAttribute("aria-expanded", "false");
+    },
+    { capture: true },
+  );
+
+  header.querySelector("#app-shell-logout")?.addEventListener("click", () => {
+    void performAccountLogout();
+  });
+  tabbar.querySelector("#app-shell-tab-account")?.addEventListener("click", () => {
+    avatar?.click();
+  });
+
+  const clubBtn = header.querySelector<HTMLButtonElement>("#app-shell-club");
+  clubBtn?.addEventListener("click", () => {
+    void openClubSwitcher(state, clubBtn);
+  });
+}
+
+async function openClubSwitcher(state: AppShellState, anchor: HTMLElement): Promise<void> {
+  const actives = state.memberships.filter((m) => m.status === "active");
+  if (actives.length < 2) return;
+  const existing = document.getElementById("app-shell-club-menu");
+  existing?.remove();
+  const menu = document.createElement("div");
+  menu.id = "app-shell-club-menu";
+  menu.className = "app-shell-menu-panel";
+  menu.setAttribute("role", "listbox");
+  for (const m of actives) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = m.name ?? m.slug ?? m.id;
+    btn.setAttribute("role", "option");
+    if (state.activeMembership?.id === m.id) btn.setAttribute("aria-selected", "true");
+    btn.addEventListener("click", async () => {
+      await fetch("/api/account/switch-club", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ membershipId: m.id }),
+      });
+      location.reload();
+    });
+    menu.append(btn);
+  }
+  const rect = anchor.getBoundingClientRect();
+  menu.style.position = "fixed";
+  menu.style.top = `${rect.bottom + 4}px`;
+  menu.style.left = `${rect.left}px`;
+  document.body.append(menu);
+  const close = (): void => {
+    menu.remove();
+    document.removeEventListener("click", close, true);
+  };
+  window.setTimeout(() => document.addEventListener("click", close, true), 0);
+}
+
+export function mountAppShell(initial: AppShellState): AppShellMount {
+  const activePath = `${location.pathname}`;
+  paintShell(initial, activePath);
+  return {
+    refresh(next) {
+      paintShell({ ...initial, ...next }, activePath);
+    },
+  };
+}

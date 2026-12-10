@@ -915,7 +915,7 @@ async fn delete_admin_club(
                     StatusCode::OK,
                     Json(json!({
                         "ok": true,
-                        "redirect": "/account-clubs.html",
+                        "redirect": "/home.html",
                         "clubId": next_pilot.club_id,
                         "slug": next_slug,
                     })),
@@ -940,7 +940,7 @@ async fn delete_admin_club(
         StatusCode::OK,
         Json(json!({
             "ok": true,
-            "redirect": "/account-clubs.html",
+            "redirect": "/home.html",
         })),
     )
         .into_response();

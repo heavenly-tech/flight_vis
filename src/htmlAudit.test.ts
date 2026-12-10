@@ -155,6 +155,7 @@ describe("root HTML accessibility and shared styling audit", () => {
       "club-signup.html": ["#msg"],
       "account.html": ["#msg"],
       "account-clubs.html": ["#join-msg", "#clubs-msg"],
+      "home.html": ["#home-join-msg", "#home-panel-status"],
       "app.html": ["#status"],
       "club-admin-map.html": [
         "#club-locale-msg",

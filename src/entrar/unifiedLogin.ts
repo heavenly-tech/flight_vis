@@ -1,3 +1,4 @@
+import { accountLoginLandingPath } from "../club/accountLanding";
 import { loginDestinationAfterAccountAuth, safeNextPath } from "../club/safeNext";
 
 export const MAGIC_LEAD_KEY = "entrar.magicLead";
@@ -188,12 +189,7 @@ export function bootUnifiedLogin(opts: BootUnifiedLoginOptions = {}): void {
         location.replace(nextAfterLogin);
         return;
       }
-      const rawNext = safeNextPath(params.get("next") ?? "/");
-      location.replace(
-        rawNext !== "/"
-          ? `/account-clubs.html?next=${encodeURIComponent(rawNext)}`
-          : "/account-clubs.html",
-      );
+      location.replace(accountLoginLandingPath(params.get("next") ?? "/"));
     }
   })();
 }

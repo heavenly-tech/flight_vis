@@ -654,16 +654,12 @@ async fn post_account_web_magic(
             let cookie = auth::set_account_session_cookie(&session_id, secure);
             let clear_nonce = auth::clear_signup_nonce_cookie(secure);
             let clear_web = clear_magic_web_session_cookie(secure);
-            let dest = crate::auth::login_destination_after_account_auth(
+            let dest = crate::auth::account_login_landing_path(
                 form.next.as_deref().unwrap_or("/"),
             );
-            let next_q: String = url::form_urlencoded::byte_serialize(dest.as_bytes()).collect();
             let mut res = (
                 StatusCode::FOUND,
-                [(
-                    header::LOCATION,
-                    format!("/account-clubs.html?next={next_q}"),
-                )],
+                [(header::LOCATION, dest)],
             )
                 .into_response();
             res.headers_mut()

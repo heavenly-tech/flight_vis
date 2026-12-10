@@ -9,13 +9,14 @@ const PAGES = [
   { path: "/signup.html", name: "signup" },
   { path: "/app.html", name: "app" },
   { path: "/account-clubs.html", name: "account-clubs" },
+  { path: "/home.html", name: "home" },
   { path: "/", name: "globe-home" },
   { path: "/live/sess-a11y", name: "globe-live" },
 ];
 
 for (const { path, name } of PAGES) {
   test(`axe: ${name} has no serious or critical violations`, async ({ page }, testInfo) => {
-    if (name.startsWith("globe")) {
+    if (name === "home" || name.startsWith("globe")) {
       await stubArcgisTiles(page);
       if (name === "globe-live") {
         await page.addInitScript(() => {
@@ -68,6 +69,57 @@ for (const { path, name } of PAGES) {
           };
         });
       }
+    }
+    if (name === "home") {
+      await page.route("**/api/account/me", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            account: { id: "acc-a11y", email: "pilot@demo.test" },
+            activeMembershipId: "m1",
+            memberships: [{ id: "m1", name: "Club Demo", status: "active", role: "pilot" }],
+          }),
+        });
+      });
+      await page.route("**/api/club/map", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ clubName: "Club Demo", base: null, aircraft: [] }),
+        });
+      });
+      await page.route("**/api/me/flights", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ flights: [] }),
+        });
+      });
+      await page.route("**/api/me/live-trails?*", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ trails: [] }),
+        });
+      });
+      await page.route("**/api/flights", async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              slug: "vuelo-5",
+              name: "Vuelo demo",
+              fileName: "vuelo5.gpx",
+              updatedAt: "2026-12-10T11:42:00.000Z",
+              createdAt: "2026-12-10T11:42:00.000Z",
+              size: 1200,
+            },
+          ]),
+        });
+      });
     }
     await page.goto(path);
     await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 30_000 });
