@@ -1,10 +1,24 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
   locale: "es-CL",
-  extraHTTPHeaders: { "Accept-Language": "es" },
+  extraHTTPHeaders: { "Accept-Language": "es-CL,es;q=0.9" },
 });
+
+async function stubClubLocaleEs(page: Page): Promise<void> {
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        userLocale: "es",
+        clubDefaultLocale: "es",
+        resolvedLocale: "es",
+      }),
+    });
+  });
+}
 
 test.describe("admin live map, tail filter persistence, and kiosk links", () => {
   test.setTimeout(60_000);
@@ -16,6 +30,7 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(login.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
     await stubArcgisTiles(page);
 
@@ -138,6 +153,7 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(login.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
     await stubArcgisTiles(page);
     await page.route("**/api/admin/map", async (route) => {
@@ -184,6 +200,7 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(login.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
     for (const path of ["/club-admin-kiosk.html"]) {
       await page.goto(path, { waitUntil: "load" });

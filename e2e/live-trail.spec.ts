@@ -6,8 +6,22 @@ import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
   locale: "es-CL",
-  extraHTTPHeaders: { "Accept-Language": "es" },
+  extraHTTPHeaders: { "Accept-Language": "es-CL,es;q=0.9" },
 });
+
+async function stubClubLocaleEs(page: Page): Promise<void> {
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        userLocale: "es",
+        clubDefaultLocale: "es",
+        resolvedLocale: "es",
+      }),
+    });
+  });
+}
 
 async function countPaintedCanvasPixels(page: Page, selector: string): Promise<number> {
   return page.evaluate((sel) => {
@@ -38,6 +52,7 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(adminLogin.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
     // Sign in as demo pilot in a separate API context to own and override N101's flight.
     const pilotCtx = await browser.newContext({ baseURL });
@@ -163,6 +178,7 @@ test.describe("live aircraft trails on admin map and club screen", () => {
 
       // Club default trail lives on the settings tab (phase 4 hub).
       await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
+      await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 15_000 });
       await expect(page.locator('#club-trail [data-i18n="admin.trailTitle"]')).toHaveText("Estela");
 
       const chipRow = page.locator('[data-testid="club-trail-chips"]');
@@ -203,6 +219,7 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       const shotsDir = process.env.SHOTS_DIR;
       if (shotsDir) {
         fs.mkdirSync(shotsDir, { recursive: true });
+        await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
         await page.locator("#club-trail").scrollIntoViewIfNeeded();
         await page.screenshot({
           path: path.join(shotsDir, "admin-trail-setting-1280x800.png"),
@@ -220,6 +237,8 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       }
 
       // Setting club default to Off (0) hides N202's trail while keeping N101's 2-min override.
+      await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
+      await expect(chipRow.locator("button")).toHaveCount(7);
       await chipRow.locator('button[data-trail-value="0"]').click();
       await expect(chipRow.locator('button[data-trail-value="0"]')).toHaveAttribute(
         "aria-pressed",
