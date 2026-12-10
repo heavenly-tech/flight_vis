@@ -2733,7 +2733,13 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(lib.as_array().map(Vec::len), Some(0));
+    let lib_flights = lib.as_array().expect("library array");
+    assert_eq!(
+        lib_flights.len(),
+        1,
+        "pending account still has seeded demo import"
+    );
+    assert_eq!(lib_flights[0]["name"], "Vuelo demo");
     let (st, _) = put_disk_flight(&mut fx.router, Some(&acct_cookie), "pending-denied").await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
