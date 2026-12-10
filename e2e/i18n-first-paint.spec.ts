@@ -15,6 +15,7 @@ const ENGLISH_LOGIN_SNIPPETS = [
 
 test("login first paint is Spanish when locale is es", async ({ page }) => {
   await page.goto("/login", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveClass(/\bjs\b/, { timeout: 5_000 });
   await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 5_000 });
 
   const h1 = await page.locator("h1").innerText();
@@ -30,6 +31,7 @@ test("login first paint is Spanish when locale is es", async ({ page }) => {
 test("globe home shell text is Spanish before viewer modules finish loading", async ({ page }) => {
   await stubArcgisTiles(page);
   await page.goto("/vuelo-5", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveClass(/\bjs\b/, { timeout: 5_000 });
   await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 5_000 });
 
   const loginChip = page.locator("#btn-login");

@@ -48,17 +48,19 @@ const authProxy: Record<string, string | ProxyOptions> = {
   "/club/screen": api,
 };
 
+const JS_CAP_SRC = "/js-cap.js";
 const I18N_PAINT_SRC = "/i18n-paint.js";
 
 function localePaintPlugin(): Plugin {
   return {
     name: "locale-paint-inject",
     transformIndexHtml(html) {
-      if (html.includes(I18N_PAINT_SRC)) return html;
-      return html.replace(
-        "</head>",
-        `    <script src="${I18N_PAINT_SRC}"></script>\n  </head>`,
-      );
+      if (html.includes(JS_CAP_SRC) && html.includes(I18N_PAINT_SRC)) return html;
+      const block = `    <script src="${JS_CAP_SRC}"></script>\n    <script src="${I18N_PAINT_SRC}"></script>\n`;
+      if (/<head>\s*\n/.test(html)) {
+        return html.replace(/<head>\s*\n/, `<head>\n${block}`);
+      }
+      return html.replace("</head>", `${block}  </head>`);
     },
   };
 }

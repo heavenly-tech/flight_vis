@@ -2,12 +2,12 @@
 
 @import "./tokens.css";
 
-/* Hide shell pages until blocking i18n-paint.js runs; kiosk (plain body) stays visible. */
-html:not(.fv-i18n-painted) body:is(.fv-auth-page, .fv-page, .fv-shell) {
+/* With JS: hide shell until i18n-paint.js runs. Without JS (html has no .js): stay visible for SSR e2e. */
+html.js:not(.fv-i18n-painted) body:is(.fv-auth-page, .fv-page, .fv-shell) {
   visibility: hidden;
 }
 
-html.fv-i18n-painted body:is(.fv-auth-page, .fv-page, .fv-shell) {
+html.js.fv-i18n-painted body:is(.fv-auth-page, .fv-page, .fv-shell) {
   visibility: visible;
 }
 
