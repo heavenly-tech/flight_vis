@@ -160,6 +160,21 @@ export async function createKioskGlobeScene(
   let lastFocusedKey: string | null = null;
   let lastAircraft: KioskGlobeAircraft[] = [];
   let lastBase: { icao: string; lat: number; lon: number } | null = null;
+  let lastCameraSyncKey: string | null = null;
+
+  const cameraSyncKey = (
+    view: KioskViewResult,
+    focusedKey: string | null,
+    base: { lat: number; lon: number } | null,
+    aircraft: KioskGlobeAircraft[],
+  ): string => {
+    const target = resolveKioskGlobeCameraTarget({
+      focusedKey,
+      base,
+      aircraft: aircraft.map((a) => ({ focusKey: a.focusKey, lat: a.lat, lon: a.lon })),
+    });
+    return JSON.stringify({ viewType: view.viewType, focusedKey, target });
+  };
 
   const unlockCamera = () => {
     widget.camera.lookAtTransform(Matrix4.IDENTITY);
@@ -389,21 +404,35 @@ export async function createKioskGlobeScene(
         followingAircraft = false;
         followFocusKey = null;
         unlockCamera();
+        lastCameraSyncKey = null;
         applyCamera(
           lastView,
           lastAircraft,
           lastBase ? { lat: lastBase.lat, lon: lastBase.lon } : null,
           lastFocusedKey,
         );
+        lastCameraSyncKey = cameraSyncKey(
+          lastView,
+          lastFocusedKey,
+          lastBase ? { lat: lastBase.lat, lon: lastBase.lon } : null,
+          lastAircraft,
+        );
       }
     },
     onIdleResume: () => {
       if (lastView) {
+        lastCameraSyncKey = null;
         applyCamera(
           lastView,
           lastAircraft,
           lastBase ? { lat: lastBase.lat, lon: lastBase.lon } : null,
           lastFocusedKey,
+        );
+        lastCameraSyncKey = cameraSyncKey(
+          lastView,
+          lastFocusedKey,
+          lastBase ? { lat: lastBase.lat, lon: lastBase.lon } : null,
+          lastAircraft,
         );
       }
     },
@@ -510,16 +539,26 @@ export async function createKioskGlobeScene(
         if (!trailKeys.has(key)) removeTrail(key);
       }
 
+      const syncKey = cameraSyncKey(
+        input.view,
+        input.focusedKey,
+        input.base,
+        input.aircraft,
+      );
+
       if (input.focusedKey && !followCtrl.isFollowPaused()) {
         const ac = input.aircraft.find((a) => a.focusKey === input.focusedKey);
         if (ac) {
           followingAircraft = true;
           followFocusKey = input.focusedKey;
           lookAtTarget(altToCartesian(ac.lat, ac.lon, ac.alt), FOCUS_RANGE_M);
-        } else {
+          lastCameraSyncKey = syncKey;
+        } else if (syncKey !== lastCameraSyncKey) {
+          lastCameraSyncKey = syncKey;
           applyCamera(input.view, input.aircraft, input.base, input.focusedKey);
         }
-      } else if (!followCtrl.isFollowPaused()) {
+      } else if (!followCtrl.isFollowPaused() && syncKey !== lastCameraSyncKey) {
+        lastCameraSyncKey = syncKey;
         applyCamera(input.view, input.aircraft, input.base, input.focusedKey);
       }
 
