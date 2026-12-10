@@ -19,13 +19,172 @@ use axum::{
     Json, Router,
 };
 use serde_json::json;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 pub const GPX_IMPORT_MAX_PER_ACCOUNT: usize = 60;
 pub const GPX_IMPORT_MAX_PER_IP: usize = 120;
 
-#[cfg(test)]
-use std::sync::atomic::{AtomicUsize, Ordering};
+/// Process-wide imports reading or holding a GPX body at once.
+///
+/// One import peaks at about 100 to 150 MiB, which is 2 to 3 times the 50 MiB
+/// body. Two in flight is about 200 to 300 MiB, within the 512 MiB container.
+pub const GPX_IMPORT_MAX_INFLIGHT: usize = 2;
+
+/// One in-flight import per account, so one client cannot occupy every slot.
+pub const GPX_IMPORT_MAX_INFLIGHT_PER_ACCOUNT: usize = 1;
+
+/// Seconds a client should wait before retrying a capacity rejection.
+/// Slots free when the current import finishes, which is much shorter than the
+/// rate-limit window.
+pub const GPX_IMPORT_BUSY_RETRY_AFTER_SECS: u64 = 1;
+
+struct GpxImportInflightInner {
+    global: AtomicUsize,
+    accounts: Mutex<HashMap<String, usize>>,
+}
+
+/// Non-blocking in-flight cap for `POST /api/me/flights/import`.
+///
+/// `try_acquire` returns immediately. It does not queue waiters, so a full
+/// limit never holds the request body or the socket.
+#[derive(Clone)]
+pub(crate) struct GpxImportInflight {
+    inner: Arc<GpxImportInflightInner>,
+}
+
+pub(crate) struct GpxImportPermit {
+    inner: Arc<GpxImportInflightInner>,
+    account_id: String,
+}
+
+impl Default for GpxImportInflight {
+    fn default() -> Self {
+        Self {
+            inner: Arc::new(GpxImportInflightInner {
+                global: AtomicUsize::new(0),
+                accounts: Mutex::new(HashMap::new()),
+            }),
+        }
+    }
+}
+
+fn release_account(accounts: &mut HashMap<String, usize>, account_id: &str) {
+    let next = accounts
+        .get(account_id)
+        .copied()
+        .unwrap_or(0)
+        .saturating_sub(1);
+    if next == 0 {
+        accounts.remove(account_id);
+    } else {
+        accounts.insert(account_id.to_string(), next);
+    }
+}
+
+/// Releases a global slot, and the account slot once one has been reserved,
+/// unless disarmed after the permit takes ownership. Covers a panic between
+/// the global increment and the permit being returned.
+struct InflightRollback {
+    inner: Arc<GpxImportInflightInner>,
+    account_id: Option<String>,
+    armed: bool,
+}
+
+impl Drop for InflightRollback {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        self.inner.global.fetch_sub(1, Ordering::SeqCst);
+        let Some(account_id) = self.account_id.as_deref() else {
+            return;
+        };
+        let mut accounts = self
+            .inner
+            .accounts
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
+        release_account(&mut accounts, account_id);
+    }
+}
+
+impl GpxImportInflight {
+    /// Admit one import for `account_id`, or return `None` if the global or
+    /// per-account cap is already full.
+    pub(crate) fn try_acquire(&self, account_id: &str) -> Option<GpxImportPermit> {
+        loop {
+            let current = self.inner.global.load(Ordering::SeqCst);
+            if current >= GPX_IMPORT_MAX_INFLIGHT {
+                return None;
+            }
+            if self
+                .inner
+                .global
+                .compare_exchange(current, current + 1, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                break;
+            }
+        }
+
+        let mut rollback = InflightRollback {
+            inner: Arc::clone(&self.inner),
+            account_id: None,
+            armed: true,
+        };
+        let account_id = account_id.to_string();
+        {
+            let mut accounts = rollback
+                .inner
+                .accounts
+                .lock()
+                .unwrap_or_else(|err| err.into_inner());
+            let count = accounts.get(&account_id).copied().unwrap_or(0);
+            if count >= GPX_IMPORT_MAX_INFLIGHT_PER_ACCOUNT {
+                return None;
+            }
+            accounts.insert(account_id.clone(), count + 1);
+            rollback.account_id = Some(account_id);
+        }
+
+        let account_id = rollback.account_id.clone()?;
+        let permit = GpxImportPermit {
+            inner: Arc::clone(&rollback.inner),
+            account_id,
+        };
+        rollback.armed = false;
+        Some(permit)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inflight(&self) -> usize {
+        self.inner.global.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn account_entries(&self) -> usize {
+        self.inner
+            .accounts
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .len()
+    }
+}
+
+impl Drop for GpxImportPermit {
+    fn drop(&mut self) {
+        self.inner.global.fetch_sub(1, Ordering::SeqCst);
+        let mut accounts = self
+            .inner
+            .accounts
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
+        release_account(&mut accounts, &self.account_id);
+    }
+}
 
 #[cfg(test)]
 static GPX_IMPORT_MAX_PER_IP_TEST_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
@@ -63,7 +222,7 @@ pub(crate) fn normalize_client_uuid(raw: &str) -> Option<String> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/me/flights/import", post(import_my_flight_gpx))
-        // Same 10 MiB cap as `to_bytes` below. The handler applies this limit
+        // Same 50 MiB cap as `to_bytes` below. The handler applies this limit
         // only after auth, the flight uuid, and the rate limits; `disable()`
         // would leave the framework limit unbounded.
         .layer(DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES))
@@ -155,6 +314,26 @@ async fn resolve_import_account(
         })?
     };
     Ok((acct.id, pilot_id))
+}
+
+fn import_busy() -> (StatusCode, HeaderMap, Json<serde_json::Value>) {
+    let mut hdrs = HeaderMap::new();
+    hdrs.insert(
+        header::RETRY_AFTER,
+        GPX_IMPORT_BUSY_RETRY_AFTER_SECS
+            .to_string()
+            .parse()
+            .unwrap(),
+    );
+    // 503, not 429. This API uses 429 only for the time-window rate limit
+    // (`rate_limited`). A full in-flight cap is temporary capacity, same class
+    // as the existing 503 responses, and clients should retry after the short
+    // `Retry-After` rather than backing off for the rate-limit window.
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        hdrs,
+        Json(json!({ "error": "busy" })),
+    )
 }
 
 fn gpx_throttle429(retry_after: u64) -> (StatusCode, HeaderMap, Json<serde_json::Value>) {
@@ -252,9 +431,16 @@ async fn import_my_flight_gpx(
         return too_large().into_response();
     }
 
+    // After auth, the flight uuid, content type, rate limits, and the
+    // Content-Length gate. `try_acquire` does not wait, and the permit drops
+    // on every return below, including parse errors and a client disconnect.
+    let Some(_permit) = state.gpx_import_inflight.try_acquire(&account_id) else {
+        return import_busy().into_response();
+    };
+
     // `DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES)` on this route. `to_bytes`
     // applies the same cap again so a chunked body with no `Content-Length`
-    // still stops at 10 MiB.
+    // still stops at 50 MiB.
     let body = request.into_limited_body();
     let body = match to_bytes(body, GPX_IMPORT_MAX_BYTES).await {
         Ok(b) => b,
