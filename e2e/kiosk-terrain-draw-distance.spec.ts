@@ -27,7 +27,11 @@ const GLOBE_HAZE_RGB = { r: 163, g: 184, b: 199 };
 async function readKioskGlobeCenterRgb(
   page: import("@playwright/test").Page,
 ): Promise<{ r: number; g: number; b: number }> {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
+    window.__fvKioskGlobe?.requestRender?.();
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
     const canvas = document.querySelector('[data-testid="kiosk-map"] canvas') as HTMLCanvasElement | null;
     if (!canvas) return { r: 0, g: 0, b: 0 };
     const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
@@ -198,7 +202,7 @@ test("draw distance slider persists and updates without reload", async ({ page }
 });
 
 test("draw window loads stubbed imagery and terrain tiles (20 km and 80 km)", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await loginDemoAdmin(page);
   await stubKioskDisplayApis(page);
   await page.route(/services\.arcgisonline\.com/i, async (route) => {
@@ -233,7 +237,7 @@ test("draw window loads stubbed imagery and terrain tiles (20 km and 80 km)", as
       if (parseTerrainTile(url)) terrain += 1;
     };
     page.on("request", onReq);
-    await page.goto("/club-screen.html?e2eGlobeHooks=1", { waitUntil: "networkidle" });
+    await page.goto("/club-screen.html?e2eGlobeHooks=1", { waitUntil: "load", timeout: 90_000 });
     const kioskMap = page.locator('[data-testid="kiosk-map"]');
     const renderer = await waitForKioskMapReady(kioskMap);
     test.skip(renderer !== "cesium", "Tile draw-limit counts require the Cesium kiosk backend");

@@ -3,12 +3,22 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { STUB_TILE } from "./globe-csp-helpers";
+import {
+  loginDemoAdmin,
+  stubKioskMapAndBase,
+  waitForKioskGlobeTilesSettled,
+  waitForKioskMapReady,
+} from "./kiosk-live-map-qr-helpers";
 
 const terrainServicePjson = fs.readFileSync(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/arcgis-terrain-imageserver-pjson.json"),
+  path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "fixtures/arcgis-terrain-imageserver-pjson.json",
+  ),
   "utf8",
 );
 
+/** Register after stubKioskMapAndBase so this overrides stubArcgisTiles' `{}` metadata stub. */
 async function stubKioskTerrainNetwork(page: import("@playwright/test").Page): Promise<void> {
   await page.route(/services\.arcgisonline\.com/i, async (route) => {
     await route.fulfill({ status: 200, contentType: "image/png", body: STUB_TILE });
@@ -43,12 +53,6 @@ async function stubKioskTerrainNetwork(page: import("@playwright/test").Page): P
     });
   });
 }
-import {
-  loginDemoAdmin,
-  stubKioskMapAndBase,
-  waitForKioskGlobeTilesSettled,
-  waitForKioskMapReady,
-} from "./kiosk-live-map-qr-helpers";
 
 test.use({
   locale: "es-CL",
@@ -70,8 +74,8 @@ function parseTerrainZoom(url: string): number | null {
 
 test("kiosk globe refines terrain past coarse LOD with mocked tiles", async ({ page }) => {
   await loginDemoAdmin(page);
-  await stubKioskTerrainNetwork(page);
   await stubKioskMapAndBase(page, []);
+  await stubKioskTerrainNetwork(page);
   await page.route("**/api/display/kiosk-layout", async (route) => {
     await route.fulfill({
       status: 200,
