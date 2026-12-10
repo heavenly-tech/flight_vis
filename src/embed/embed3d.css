@@ -84,6 +84,11 @@ body {
   pointer-events: auto;
 }
 
+#credits [data-copernicus-dem-credit] {
+  margin: 0 0 2px;
+  text-align: right;
+}
+
 .embed-status {
   position: fixed;
   left: 50%;

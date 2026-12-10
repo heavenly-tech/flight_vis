@@ -10,6 +10,7 @@ import {
   UrlTemplateImageryProvider,
   createWorldTerrainAsync,
 } from "cesium";
+import { mountCopernicusDemCredit } from "./copernicusCredit";
 import { QUALITY_LEVELS, resolutionScaleForLevel } from "./resolution";
 
 export const ESRI_IMAGERY_URL =
@@ -300,6 +301,11 @@ export async function createGlobeScene(
   }
 
   applyQuality();
+  const creditRoot =
+    typeof resolved.creditContainer === "string"
+      ? document.getElementById(resolved.creditContainer)
+      : resolved.creditContainer;
+  if (creditRoot) mountCopernicusDemCredit(creditRoot);
 
   return {
     widget,

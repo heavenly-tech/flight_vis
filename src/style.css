@@ -94,6 +94,11 @@ body.more-open #credits {
   color: #d7dee8 !important;
 }
 
+#credits [data-copernicus-dem-credit] {
+  margin: 0 0 2px;
+  text-align: right;
+}
+
 #ui {
   position: fixed;
   inset: 0;
