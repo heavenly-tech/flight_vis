@@ -140,7 +140,14 @@ describe("root HTML accessibility and shared styling audit", () => {
 
   it("status and error elements declare live-region roles", () => {
     const statusSelectorsByFile: Record<string, string[]> = {
-      "index.html": ["#status", "#live-status", "#rename-warn", "#admin-qr-status"],
+      "index.html": [
+        "#status",
+        "#live-status",
+        "#globe-loading",
+        "#demo-banner",
+        "#rename-warn",
+        "#admin-qr-status",
+      ],
       "login.html": ["#form-msg"],
       "login-legacy.html": ["#err", "#locked"],
       "signup.html": ["#msg"],

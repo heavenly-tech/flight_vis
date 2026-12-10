@@ -275,7 +275,13 @@
     "publicMapTitle": "Mapa en vivo (público)",
     "expiredTitle": "QR no válido",
     "expiredBody": "El código expiró o no es válido. Pide un nuevo QR en el club y escanéalo de nuevo.",
-    "appInstallGuide": "Ver guía completa de instalación de la app"
+    "appInstallGuide": "Ver guía completa de instalación de la app",
+    "signupTitle": "Crea tu cuenta",
+    "signupLead": "Deja tus datos y te enviamos un enlace para entrar.",
+    "claimName": "Nombre",
+    "claimEmail": "Correo",
+    "claimLicense": "Licencia (opcional)",
+    "claimSubmit": "Enviar enlace"
   },
   "app": {
     "badge": "flight_vis · Android",
@@ -508,6 +514,10 @@
     "removeTag": "Quitar etiqueta",
     "preparingGlobe": "Preparando globo 3D…",
     "parsingTrack": "Analizando registro…",
+    "loadingGlobe": "Cargando visor de vuelo…",
+    "demoSample": "Vuelo de ejemplo (datos de demostración)",
+    "flightNotFoundTitle": "Vuelo no encontrado",
+    "flightNotFoundDetail": "Este enlace no corresponde a un vuelo guardado en el servidor. Abre otro vuelo desde la biblioteca o sube un registro.",
     "liveSession": "Sesión en vivo",
     "liveNearby": "Vuelos en vivo cerca",
     "invalidSlug": "El nombre corto solo puede tener minúsculas, números y guiones (ej. cas-tobalaba).",
@@ -561,6 +571,7 @@
   },
   "viewer": {
     "connecting": "Conectando a la transmisión en vivo…",
+    "fixCount": "{count} posiciones recibidas",
     "reconnecting": "Reconectando…",
     "sessionEnded": "Sesión en vivo finalizada",
     "notFound": "Sesión en vivo no encontrada",
