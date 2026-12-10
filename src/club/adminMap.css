@@ -138,6 +138,18 @@
   color: #cbd5e1;
 }
 
+.admin-kiosk-card {
+  border: 1px solid var(--fv-color-stroke, rgba(255, 255, 255, 0.12));
+  border-radius: var(--fv-radius-lg, 12px);
+  padding: 0.95rem 1rem 1.05rem;
+  margin: 0 0 1.15rem;
+  background: var(--fv-color-surface-overlay, rgba(255, 255, 255, 0.02));
+}
+
+.admin-kiosk-card .toolbar {
+  margin: 0.65rem 0;
+}
+
 .admin-settings-details {
   border: 1px solid var(--stroke, rgba(255, 255, 255, 0.12));
   border-radius: 12px;

@@ -43,15 +43,7 @@ test.describe("admin club settings danger zone (delete club)", () => {
       await route.continue();
     });
 
-    await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
-
-    const settings = page.locator("#club-settings");
-    await expect(settings).toBeVisible();
-    await expect(settings).not.toHaveAttribute("open", "");
-
-    // Open club settings drawer.
-    await page.locator("#club-settings > summary").click();
-    await expect(settings).toHaveAttribute("open", "");
+    await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
 
     const dangerZone = page.locator("#club-danger-zone");
     await expect(dangerZone).toBeVisible();
@@ -131,9 +123,7 @@ test.describe("admin club settings danger zone (delete club)", () => {
       await route.continue();
     });
 
-    await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
-    await page.locator("#club-settings > summary").click();
-    await expect(page.locator("#club-settings")).toHaveAttribute("open", "");
+    await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
     await expect(page.locator("#club-danger-zone")).toBeHidden();
   });
 });

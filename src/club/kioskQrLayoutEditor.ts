@@ -18,6 +18,7 @@ export type KioskQrLayoutEditorOptions = {
   getAspect: () => number;
   canEdit: () => boolean;
   isUnattendedKiosk: () => boolean;
+  onSaveError?: (message: string) => void;
 };
 
 export type KioskQrLayoutEditor = {
@@ -89,6 +90,7 @@ export function createKioskQrLayoutEditor(opts: KioskQrLayoutEditorOptions): Kio
           notifyKioskRefetch();
         } catch (e) {
           console.error("[kioskQrLayoutEditor] save failed:", e);
+          opts.onSaveError?.(t("kiosk.layoutSaveFailed"));
         }
       })();
     }, 400);
@@ -146,6 +148,47 @@ export function createKioskQrLayoutEditor(opts: KioskQrLayoutEditorOptions): Kio
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
 
+  const nudgeLayout = (dxFrac: number, dyFrac: number, dSize: number): void => {
+    if (!editMode || !opts.canEdit()) return;
+    const layout = opts.getLayout();
+    const aspect = opts.getAspect();
+    const rect = viewport.getBoundingClientRect();
+    const short = Math.min(rect.width, rect.height);
+    const left = rect.left + (layout.x + dxFrac) * rect.width;
+    const top = rect.top + (layout.y + dyFrac) * rect.height;
+    const side = Math.max(short * 0.18, layout.size * short + dSize * short);
+    const next = pointerLayoutFromRect(left, top, side, viewport, aspect, layout);
+    opts.setLayout(next);
+    applyLayoutToEl(qrWrap, next, viewport);
+    scheduleSave();
+  };
+
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (!editMode || !opts.canEdit() || opts.isUnattendedKiosk()) return;
+    const step = ev.shiftKey ? 0.03 : 0.012;
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      nudgeLayout(-step, 0, 0);
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      nudgeLayout(step, 0, 0);
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      nudgeLayout(0, -step, 0);
+    } else if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      nudgeLayout(0, step, 0);
+    } else if (ev.key === "+" || ev.key === "=") {
+      ev.preventDefault();
+      nudgeLayout(0, 0, 0.02);
+    } else if (ev.key === "-" || ev.key === "_") {
+      ev.preventDefault();
+      nudgeLayout(0, 0, -0.02);
+    }
+  };
+
+  qrWrap.addEventListener("keydown", onKeyDown);
+
   const syncChrome = () => {
     const editing = editMode && opts.canEdit() && !opts.isUnattendedKiosk();
     qrWrap.classList.toggle("is-visualization-editing", editing);
@@ -153,11 +196,23 @@ export function createKioskQrLayoutEditor(opts: KioskQrLayoutEditorOptions): Kio
     if (resizeHandle) resizeHandle.hidden = !editing;
     qrWrap.style.pointerEvents = editing ? "auto" : "none";
     qrImg.style.pointerEvents = editing ? "none" : "auto";
+    if (editing) {
+      qrWrap.tabIndex = 0;
+      qrWrap.setAttribute("role", "application");
+      qrWrap.setAttribute("aria-label", t("kiosk.editVisualizationQrAria"));
+    } else {
+      qrWrap.removeAttribute("tabindex");
+      qrWrap.removeAttribute("role");
+      qrWrap.removeAttribute("aria-label");
+    }
   };
 
   const setEditMode = (on: boolean) => {
     editMode = on;
     syncChrome();
+    if (editMode && opts.canEdit() && !opts.isUnattendedKiosk()) {
+      qrWrap.focus({ preventScroll: true });
+    }
   };
 
   const destroy = () => {
@@ -166,6 +221,7 @@ export function createKioskQrLayoutEditor(opts: KioskQrLayoutEditorOptions): Kio
     resizeHandle?.removeEventListener("pointerdown", onPointerDown);
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
+    qrWrap.removeEventListener("keydown", onKeyDown);
   };
 
   syncChrome();

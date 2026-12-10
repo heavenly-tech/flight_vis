@@ -30,11 +30,11 @@ describe("club danger zone (delete club)", () => {
 
   function mountDangerZoneHtml(): void {
     initI18n({ stored: "es" });
-    const html = fs.readFileSync(path.join(root, "club-admin-map.html"), "utf8");
+    const html = fs.readFileSync(path.join(root, "club-admin-settings.html"), "utf8");
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const details = doc.querySelector("#club-settings");
-    expect(details).not.toBeNull();
-    document.body.appendChild(document.importNode(details!, true));
+    const danger = doc.querySelector("#club-danger-zone");
+    expect(danger).not.toBeNull();
+    document.body.appendChild(document.importNode(danger!, true));
   }
 
   it("canConfirmClubDelete enforces exact trimmed case-sensitive match", () => {

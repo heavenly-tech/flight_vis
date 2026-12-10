@@ -71,18 +71,21 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       await expect(liveEmpty).toHaveText("No hay aeronaves en vuelo en este momento.");
       await expect(page.locator("#live li")).toHaveCount(0);
 
-      // Section ordering: map -> tail filter -> collapsed settings details (no display token card)
+      // Map / settings / pantalla tabs (settings moved to dedicated page)
       await expect(page.locator("#kiosk-card")).toHaveCount(0);
-      const settingsDetails = page.locator("#club-settings");
-      await expect(settingsDetails).toBeVisible();
-      await expect(settingsDetails).not.toHaveAttribute("open", "");
-      await expect(page.locator("#club-settings > summary")).toHaveText("Configuración del club");
+      const clubTabs = page.locator("nav.admin-club-tabs");
+      await expect(clubTabs).toBeVisible();
+      await expect(clubTabs.locator('a[aria-current="page"]')).toHaveAttribute(
+        "href",
+        "/club-admin-map.html",
+      );
+      await expect(clubTabs.locator('a[href="/club-admin-settings.html"]')).toHaveText("Configuración");
+      await expect(clubTabs.locator('a[href="/club-admin-kiosk.html"]')).toHaveText("Pantalla");
 
       const mapSectionBox = (await page.locator("#live-map-section").boundingBox())!;
       const tailsSectionBox = (await page.locator("#tail-filter-section").boundingBox())!;
-      const settingsBox = (await settingsDetails.boundingBox())!;
       expect(mapSectionBox.y).toBeLessThan(tailsSectionBox.y);
-      expect(tailsSectionBox.y).toBeLessThan(settingsBox.y);
+      await expect(page.locator("#club-settings")).toHaveCount(0);
 
       // Tail checkboxes load and quick buttons work
       const checkboxes = page.locator('#ticks input[type="checkbox"]');
@@ -182,7 +185,7 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
     });
     expect(login.ok()).toBeTruthy();
 
-    for (const path of ["/club-admin-checkin-qr.html"]) {
+    for (const path of ["/club-admin-kiosk.html"]) {
       await page.goto(path, { waitUntil: "load" });
       const link = page.locator("a[data-open-kiosk-link]");
       await expect(link, `${path} kiosk link`).toBeVisible({ timeout: 15_000 });

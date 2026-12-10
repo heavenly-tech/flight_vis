@@ -196,11 +196,11 @@ describe("club trail chip setting control", () => {
 
   function mountClubSettingsHtml(): void {
     initI18n({ stored: "es" });
-    const html = fs.readFileSync(path.join(root, "club-admin-map.html"), "utf8");
+    const html = fs.readFileSync(path.join(root, "club-admin-settings.html"), "utf8");
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const details = doc.querySelector("#club-settings");
-    expect(details).not.toBeNull();
-    document.body.appendChild(document.importNode(details!, true));
+    const trail = doc.querySelector("#club-trail");
+    expect(trail).not.toBeNull();
+    document.body.appendChild(document.importNode(trail!, true));
   }
 
   it("renders es-CL chips, handles admin PATCH, calls onSaved, and relocalizes to en", async () => {
@@ -310,11 +310,11 @@ describe("nearby public flights rendering and settings control", () => {
 
   function mountClubSettingsHtml(locale: "es" | "en" = "es"): void {
     initI18n({ stored: locale });
-    const html = fs.readFileSync(path.join(root, "club-admin-map.html"), "utf8");
+    const html = fs.readFileSync(path.join(root, "club-admin-settings.html"), "utf8");
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const details = doc.querySelector("#club-settings");
-    expect(details).not.toBeNull();
-    document.body.appendChild(document.importNode(details!, true));
+    const nearby = doc.querySelector("#club-nearby-public");
+    expect(nearby).not.toBeNull();
+    document.body.appendChild(document.importNode(nearby!, true));
   }
 
   it("parses otherClub and nonClub flags and renders muted markers, badges, and trail metadata", () => {
