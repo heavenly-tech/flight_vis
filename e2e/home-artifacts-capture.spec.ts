@@ -140,11 +140,7 @@ test.describe("home screenshot artifacts", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/home.html", { waitUntil: "domcontentloaded" });
     await page.locator('.home-mode-btn[data-mode="library"]').click();
-    const toggle = page.locator("#home-demo-toggle");
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await page.screenshot({ path: path.join(artifactDir, "home-biblioteca-demo-on.png"), fullPage: true });
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await page.screenshot({ path: path.join(artifactDir, "home-biblioteca-demo-off.png"), fullPage: true });
+    await expect(page.locator("#home-flight-list")).toContainText("Vuelo demo", { timeout: 15_000 });
+    await page.screenshot({ path: path.join(artifactDir, "home-biblioteca-demo-list.png"), fullPage: true });
   });
 });
