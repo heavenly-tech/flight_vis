@@ -19,7 +19,7 @@ export interface BootUnifiedLoginOptions {
 
 export function bootUnifiedLogin(opts: BootUnifiedLoginOptions = {}): void {
   const params = new URLSearchParams(location.search);
-  let nextAfterLogin = safeNextPath(params.get("next") ?? "/");
+  let nextAfterLogin = loginDestinationAfterAccountAuth(params.get("next") ?? "/");
   const serverPasswordMode = params.get("mode") === "password";
 
   const loginForm = document.querySelector<HTMLFormElement>("#login-form");
@@ -41,13 +41,15 @@ export function bootUnifiedLogin(opts: BootUnifiedLoginOptions = {}): void {
   window.__fvUnifiedLoginReady = true;
 
   function syncNext(): void {
-    if (nextInput) nextInput.value = nextAfterLogin;
+    // Form posts the raw safe `next`; the API maps legacy kiosk URLs to club-screen.
+    if (nextInput) nextInput.value = safeNextPath(params.get("next") ?? "/");
   }
 
   function linkWithNext(href: string, password?: boolean): string {
     const q = new URLSearchParams();
     if (password) q.set("mode", "password");
-    if (nextAfterLogin !== "/") q.set("next", nextAfterLogin);
+    const nextParam = safeNextPath(params.get("next") ?? "/");
+    if (nextParam !== "/") q.set("next", nextParam);
     const qs = q.toString();
     const base = href.split("?")[0];
     return qs ? `${base}?${qs}` : base;
