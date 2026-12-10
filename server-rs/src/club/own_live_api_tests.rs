@@ -52,6 +52,7 @@ async fn stack(db: ClubDb) -> axum::Router {
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        gpx_import_inflight: std::sync::Arc::new(crate::club::GpxImportInflight::default()),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -59,7 +60,6 @@ async fn stack(db: ClubDb) -> axum::Router {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
