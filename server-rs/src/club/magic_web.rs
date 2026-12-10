@@ -654,14 +654,8 @@ async fn post_account_web_magic(
             let cookie = auth::set_account_session_cookie(&session_id, secure);
             let clear_nonce = auth::clear_signup_nonce_cookie(secure);
             let clear_web = clear_magic_web_session_cookie(secure);
-            let dest = crate::auth::account_login_landing_path(
-                form.next.as_deref().unwrap_or("/"),
-            );
-            let mut res = (
-                StatusCode::FOUND,
-                [(header::LOCATION, dest)],
-            )
-                .into_response();
+            let dest = crate::auth::account_login_landing_path(form.next.as_deref().unwrap_or("/"));
+            let mut res = (StatusCode::FOUND, [(header::LOCATION, dest)]).into_response();
             res.headers_mut()
                 .append(header::SET_COOKIE, cookie.parse().unwrap());
             res.headers_mut()
