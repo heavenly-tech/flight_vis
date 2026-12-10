@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { stubArcgisTiles } from "./globe-csp-helpers";
+import { waitForLibraryPanelOpen } from "./library-helpers";
 import { randomUUID } from "node:crypto";
 
 test("account GPX import lists in globe library and opens in viewer", async ({ page }) => {
@@ -47,14 +48,9 @@ test("account GPX import lists in globe library and opens in viewer", async ({ p
   const row = list.find((f) => f.slug === imported.flightId);
   expect(row?.name).toBe(trackName);
 
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  const panel = page.locator("#library-panel");
-  try {
-    await panel.waitFor({ state: "visible", timeout: 8_000 });
-  } catch {
-    await page.click("#btn-library");
-  }
-  await expect(panel).toBeVisible({ timeout: 15_000 });
+  await page.goto("/", { waitUntil: "load", timeout: 60_000 });
+  await expect(page.locator("#btn-login")).toBeHidden({ timeout: 30_000 });
+  await waitForLibraryPanelOpen(page);
   const item = page.locator("#library-list .library-open", { hasText: trackName });
   await expect(item).toBeVisible({ timeout: 15_000 });
   await item.click();

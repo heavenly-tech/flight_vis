@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { stubArcgisTiles } from "./globe-csp-helpers";
+import { waitForLibraryPanelOpen } from "./library-helpers";
 
 test("globe library panel opens for a signed-in club session", async ({ page }) => {
   test.setTimeout(process.env.CI ? 120_000 : 60_000);
@@ -24,17 +25,8 @@ test("globe library panel opens for a signed-in club session", async ({ page }) 
   await page.goto("/", { waitUntil: "load", timeout: 60_000 });
   // Auth is resolved during boot before the library panel is interactive.
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 30_000 });
+  await waitForLibraryPanelOpen(page);
   const panel = page.locator("#library-panel");
-  await expect
-    .poll(
-      async () => {
-        if (await panel.isVisible()) return true;
-        await page.locator("#btn-library").click();
-        return panel.isVisible();
-      },
-      { timeout: 30_000, intervals: [250, 500, 1000] },
-    )
-    .toBe(true);
   await expect(page.locator("#library-login")).toBeHidden({ timeout: 5_000 });
 
   const hint = await page.locator("#library-hint").textContent();
@@ -80,15 +72,7 @@ test("library hides remote delete button when canManageLibrary is false", async 
 
   await page.goto("/");
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
-  // Boot auto-opens the library for a signed-in pilot, and #btn-library toggles,
-  // so wait for the auto-open and only click when the panel stayed closed.
-  const panel = page.locator("#library-panel");
-  try {
-    await panel.waitFor({ state: "visible", timeout: 5_000 });
-  } catch {
-    await page.click("#btn-library");
-  }
-  await expect(panel).toBeVisible({ timeout: 15_000 });
+  await waitForLibraryPanelOpen(page);
   await expect(page.locator("#library-list li")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator("#library-tools")).toBeHidden();
   await expect(page.locator("#library-list .chip.danger")).toHaveCount(0);
@@ -151,15 +135,7 @@ test("library delete dialog updates #delete-title and deletes when canManageLibr
 
   await page.goto("/");
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
-  // Boot auto-opens the library for a signed-in pilot, and #btn-library toggles,
-  // so wait for the auto-open and only click when the panel stayed closed.
-  const panel = page.locator("#library-panel");
-  try {
-    await panel.waitFor({ state: "visible", timeout: 5_000 });
-  } catch {
-    await page.click("#btn-library");
-  }
-  await expect(panel).toBeVisible({ timeout: 15_000 });
+  await waitForLibraryPanelOpen(page);
   await expect(page.locator("#library-list li")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator("#library-tools")).toBeVisible();
 
