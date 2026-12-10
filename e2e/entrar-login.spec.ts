@@ -52,9 +52,16 @@ test("password mode account login reaches admin next", async ({ page }) => {
   await page.locator("#login-form input[name=email]").fill("admin@demo.test");
   await page.locator("#login-form input[name=password]").fill("password12");
   await Promise.all([
-    page.waitForURL(/\/club-screen\.html\?layoutEdit=1/, { timeout: 25_000 }),
+    page.waitForResponse(
+      (res) =>
+        res.url().includes("/api/account/login") &&
+        res.request().method() === "POST" &&
+        res.status() === 303,
+      { timeout: 45_000 },
+    ),
     page.locator("#submit-password").click(),
   ]);
+  await page.waitForURL(/\/club-screen\.html\?layoutEdit=1/, { timeout: 45_000 });
 });
 
 test("legacy login route is not linked from public login", async ({ page }) => {

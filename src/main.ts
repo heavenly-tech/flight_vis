@@ -224,6 +224,8 @@ function showMissingFlight(): void {
   setGlobeLoading(false);
   setDemoSample(false);
   setStatus(null);
+  nameEl.removeAttribute("data-i18n");
+  nameEl.textContent = t("globe.flightNotFoundTitle");
 }
 
 function xForTime(timeMs: number, width: number, pad: number): number {
