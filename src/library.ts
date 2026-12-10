@@ -71,6 +71,7 @@ export function mountLibrary(opts: {
   let currentSlug: string | null = opts.currentSlug();
   let renaming: FlightListItem | null = null;
   let deleting: LibraryEntry | null = null;
+  let listLoaded = false;
 
   function setOpen(open: boolean): void {
     panel.hidden = !open;
@@ -114,6 +115,17 @@ export function mountLibrary(opts: {
     const visible = auth.authenticated ? items : items.filter((item) => item.local);
     if (!auth.authenticated && visible.length) {
       hint.textContent = t("globe.libraryLocalCount", { count: visible.length });
+    }
+
+    if (listLoaded && !visible.length) {
+      const empty = document.createElement("li");
+      empty.className = "library-empty fv-empty";
+      empty.setAttribute("role", "status");
+      const title = document.createElement("p");
+      title.className = "fv-empty__title";
+      title.textContent = auth.authenticated ? t("globe.libraryNoSaved") : t("globe.libraryLoginHint");
+      empty.append(title);
+      listEl.append(empty);
     }
 
     for (const item of visible) {
@@ -187,6 +199,7 @@ export function mountLibrary(opts: {
     const localItems = localRows.map(mapLocal);
     if (!auth.authenticated) {
       items = localItems;
+      listLoaded = true;
       render();
       return;
     }
@@ -197,6 +210,7 @@ export function mountLibrary(opts: {
       items = localItems;
       flash(error instanceof Error ? error.message : t("globe.libraryCouldNotList"));
     }
+    listLoaded = true;
     render();
   }
 

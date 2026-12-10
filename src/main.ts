@@ -12,6 +12,12 @@ import { clampTrim, fullRange, newTagId, rangeStats, suggestTrim } from "./track
 import { cssForUnit } from "./viz/colors";
 import { nextChromeTap, shouldToggleChrome, type ChromeTap } from "./viz/globeChrome";
 import {
+  bindGlobeDisclosureMenus,
+  closeOtherDisclosureMenus,
+  focusFirstMenuItem,
+  type GlobeDisclosureMenu,
+} from "./viz/globeDisclosureMenu";
+import {
   applyTelemetryVisibility,
   loadTelemetryVisible,
   saveTelemetryVisible,
@@ -49,6 +55,11 @@ const tagButton = document.querySelector<HTMLButtonElement>("#btn-tag")!;
 const speedSelect = document.querySelector<HTMLSelectElement>("#play-speed")!;
 const profile = document.querySelector<HTMLCanvasElement>("#profile")!;
 const statusEl = document.querySelector<HTMLParagraphElement>("#status")!;
+const globeLoadingEl = document.querySelector<HTMLParagraphElement>("#globe-loading")!;
+const demoBanner = document.querySelector<HTMLParagraphElement>("#demo-banner")!;
+const globeEmpty = document.querySelector<HTMLDivElement>("#globe-empty")!;
+const emptyLibraryBtn = document.querySelector<HTMLButtonElement>("#btn-empty-library")!;
+const emptyFileBtn = document.querySelector<HTMLButtonElement>("#btn-empty-file")!;
 const hud = document.querySelector<HTMLElement>("#hud")!;
 const hudToggle = document.querySelector<HTMLButtonElement>("#btn-hud")!;
 const transport = document.querySelector<HTMLElement>(".transport")!;
@@ -188,14 +199,33 @@ function pathSlug(): string | null {
   return slugFromPath(window.location.pathname);
 }
 
-function setStatus(text: string | null): void {
+function setStatus(text: string | null, opts?: { error?: boolean }): void {
   if (!text) {
     statusEl.hidden = true;
     statusEl.textContent = "";
+    statusEl.classList.remove("status-error");
     return;
   }
   statusEl.hidden = false;
   statusEl.textContent = text;
+  statusEl.classList.toggle("status-error", Boolean(opts?.error));
+}
+
+function setGlobeLoading(loading: boolean): void {
+  document.body.classList.toggle("globe-loading", loading);
+  globeLoadingEl.hidden = !loading;
+}
+
+function setDemoSample(show: boolean): void {
+  demoBanner.hidden = !show;
+}
+
+function showMissingFlight(): void {
+  document.body.classList.add("globe-missing-flight");
+  globeEmpty.hidden = false;
+  setGlobeLoading(false);
+  setDemoSample(false);
+  setStatus(null);
 }
 
 function xForTime(timeMs: number, width: number, pad: number): number {
@@ -415,6 +445,7 @@ function hitHandle(x: number, width: number): "start" | "end" | null {
 
 async function boot(): Promise<void> {
   syncTelemetryUi();
+  setGlobeLoading(true);
   await bootI18n({ persistUser: true });
   refreshGlobeChrome();
   const liveRouteEarly = parseLivePath(window.location.pathname);
@@ -490,7 +521,11 @@ async function boot(): Promise<void> {
 
   window.addEventListener("flight-tags", () => viewer.setTags(tags));
 
-  async function loadParsed(next: Flight, text: string, opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string }): Promise<void> {
+  async function loadParsed(
+    next: Flight,
+    text: string,
+    opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string; demoSample?: boolean },
+  ): Promise<void> {
     flight = next;
     trackText = text;
     if (opts?.slug) slugInput.value = opts.slug;
@@ -500,16 +535,24 @@ async function boot(): Promise<void> {
     playing = false;
     syncPlayLabel();
     nameEl.textContent = next.name;
+    document.body.classList.remove("globe-missing-flight");
+    globeEmpty.hidden = true;
+    setDemoSample(Boolean(opts?.demoSample));
     await viewer.setFlight(next, colorMode, trim);
     viewer.setTags(tags);
     renderTags();
     refreshTrimStats();
     renderHud();
+    setGlobeLoading(false);
     setStatus(null);
     viewer.setSample(sampleAt(next, cursorMs), false);
   }
 
-  async function loadText(text: string, fileName: string, opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string }): Promise<void> {
+  async function loadText(
+    text: string,
+    fileName: string,
+    opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string; demoSample?: boolean },
+  ): Promise<void> {
     setStatus(t("globe.parsingTrack"));
     await loadParsed(await parseFlight(text, fileName), text, opts);
   }
@@ -653,14 +696,37 @@ async function boot(): Promise<void> {
     document.body.classList.toggle("more-open", open);
     if (open) resizeProfile();
     layoutHud();
+    if (open) focusFirstMenuItem(morePanel);
   }
+
+  const disclosureMenus: GlobeDisclosureMenu[] = [
+    {
+      trigger: fileButton,
+      panel: filePanel,
+      isOpen: () => !filePanel.hidden,
+      setOpen: setFileOpen,
+    },
+    {
+      trigger: tagsButton,
+      panel: tagsPanel,
+      isOpen: () => !tagsPanel.hidden,
+      setOpen: setTagsOpen,
+    },
+    {
+      trigger: moreButton,
+      panel: morePanel,
+      isOpen: () => !morePanel.hidden,
+      setOpen: setMoreOpen,
+    },
+  ];
+  bindGlobeDisclosureMenus(disclosureMenus);
 
   fileButton.addEventListener("click", () => {
     const open = filePanel.hidden;
     setFileOpen(open);
     if (open) {
-      setMoreOpen(false);
-      setTagsOpen(false);
+      closeOtherDisclosureMenus(disclosureMenus, disclosureMenus[0]!);
+      focusFirstMenuItem(filePanel);
     }
   });
 
@@ -674,8 +740,8 @@ async function boot(): Promise<void> {
     const open = tagsPanel.hidden;
     setTagsOpen(open);
     if (open) {
-      setFileOpen(false);
-      setMoreOpen(false);
+      closeOtherDisclosureMenus(disclosureMenus, disclosureMenus[1]!);
+      focusFirstMenuItem(tagsPanel);
     }
   });
 
@@ -683,9 +749,21 @@ async function boot(): Promise<void> {
     const open = morePanel.hidden;
     setMoreOpen(open);
     if (open) {
-      setFileOpen(false);
-      setTagsOpen(false);
+      closeOtherDisclosureMenus(disclosureMenus, disclosureMenus[2]!);
     }
+  });
+
+  emptyLibraryBtn.addEventListener("click", () => {
+    globeEmpty.hidden = true;
+    document.body.classList.remove("globe-missing-flight");
+    library?.setOpen(true);
+  });
+
+  emptyFileBtn.addEventListener("click", () => {
+    globeEmpty.hidden = true;
+    document.body.classList.remove("globe-missing-flight");
+    setFileOpen(true);
+    focusFirstMenuItem(filePanel);
   });
 
   hudToggle.addEventListener("click", () => {
@@ -1112,14 +1190,20 @@ async function boot(): Promise<void> {
 
   try {
     const slug = pathSlug();
-    if (slug && (await loadFromSlug(slug))) return;
+    if (slug) {
+      if (await loadFromSlug(slug)) return;
+      showMissingFlight();
+      refreshGlobeChrome();
+      return;
+    }
     if (await loadFromSlug("vuelo-5")) return;
     const res = await fetch(SAMPLE_URL);
     if (!res.ok) throw new Error("Could not load sample flight");
-    await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5" });
+    await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5", demoSample: true });
   } catch (error) {
     console.error("[globe] initial flight load failed:", error);
-    setStatus(friendlyErrorMessage(error, "globe.couldNotLoadFlight"));
+    setGlobeLoading(false);
+    setStatus(friendlyErrorMessage(error, "globe.couldNotLoadFlight"), { error: true });
   }
 }
 

@@ -25,21 +25,24 @@
         <p class="muted" data-i18n="checkin.iosSoon"></p>
       </section>
       <section class="card" id="signup-card" hidden>
-        <h2 class="checkin-section-title checkin-section-title--tight">Crea tu cuenta</h2>
-        <p class="muted checkin-account-lead">
+        <h2 class="checkin-section-title checkin-section-title--tight" data-i18n="checkin.signupTitle">Crea tu cuenta</h2>
+        <p class="muted checkin-account-lead" data-i18n="checkin.signupLead">
           Deja tus datos y te enviamos un enlace para entrar.
         </p>
         <form id="claim-form">
-          <label>Nombre
+          <label>
+            <span data-i18n="checkin.claimName">Nombre</span>
             <input id="claim-name" name="name" autocomplete="name" required />
           </label>
-          <label>Correo
+          <label>
+            <span data-i18n="checkin.claimEmail">Correo</span>
             <input id="claim-email" name="email" type="email" autocomplete="email" required />
           </label>
-          <label>Licencia (opcional)
+          <label>
+            <span data-i18n="checkin.claimLicense">Licencia (opcional)</span>
             <input id="claim-license" name="license" autocomplete="off" />
           </label>
-          <button id="claim-submit" type="submit">Enviar enlace</button>
+          <button id="claim-submit" type="submit" data-i18n="checkin.claimSubmit">Enviar enlace</button>
         </form>
         <p id="claim-status" class="muted" role="status" aria-live="polite"></p>
       </section>

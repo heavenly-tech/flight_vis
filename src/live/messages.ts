@@ -18,12 +18,16 @@ export function setLiveLang(lang: LiveLang): void {
   void setLocale(lang);
 }
 
-export function msg(key: string, lang?: LiveLang): string {
+export function msg(
+  key: string,
+  lang?: LiveLang,
+  params?: Record<string, string | number>,
+): string {
   if (lang && lang !== getLocale()) {
     initI18n();
     void setLocale(lang);
   }
-  return t(`viewer.${key}`);
+  return t(`viewer.${key}`, params);
 }
 
 export { bundledLocaleIds, CANONICAL_LOCALE, initI18n, t };
