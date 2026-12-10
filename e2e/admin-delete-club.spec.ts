@@ -1,12 +1,26 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
   locale: "es-CL",
-  extraHTTPHeaders: { "Accept-Language": "es" },
+  extraHTTPHeaders: { "Accept-Language": "es-CL,es;q=0.9" },
 });
+
+async function stubClubLocaleEs(page: Page): Promise<void> {
+  await page.route("**/api/club/i18n/context", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        userLocale: "es",
+        clubDefaultLocale: "es",
+        resolvedLocale: "es",
+      }),
+    });
+  });
+}
 
 test.describe("admin club settings danger zone (delete club)", () => {
   test.setTimeout(60_000);
@@ -18,6 +32,7 @@ test.describe("admin club settings danger zone (delete club)", () => {
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(login.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
     await stubArcgisTiles(page);
     await page.route("**/api/admin/map", async (route) => {
@@ -43,15 +58,7 @@ test.describe("admin club settings danger zone (delete club)", () => {
       await route.continue();
     });
 
-    await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
-
-    const settings = page.locator("#club-settings");
-    await expect(settings).toBeVisible();
-    await expect(settings).not.toHaveAttribute("open", "");
-
-    // Open club settings drawer.
-    await page.locator("#club-settings > summary").click();
-    await expect(settings).toHaveAttribute("open", "");
+    await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
 
     const dangerZone = page.locator("#club-danger-zone");
     await expect(dangerZone).toBeVisible();
@@ -95,6 +102,7 @@ test.describe("admin club settings danger zone (delete club)", () => {
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(login.ok()).toBeTruthy();
+    await stubClubLocaleEs(page);
 
     await stubArcgisTiles(page);
     await page.route("**/api/admin/map", async (route) => {
@@ -131,9 +139,7 @@ test.describe("admin club settings danger zone (delete club)", () => {
       await route.continue();
     });
 
-    await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
-    await page.locator("#club-settings > summary").click();
-    await expect(page.locator("#club-settings")).toHaveAttribute("open", "");
+    await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
     await expect(page.locator("#club-danger-zone")).toBeHidden();
   });
 });

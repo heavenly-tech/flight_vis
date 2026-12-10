@@ -165,8 +165,8 @@ test.describe("Admin data UX (es-CL)", () => {
     await page.goto("/club-admin-pilots.html", { waitUntil: "networkidle" });
 
     // Updated nav labels (Item 17a) and Solicitudes badge includes pending pilot; Pilotos badge hidden.
-    await expect(page.locator('a[href="/club-admin-checkin-qr.html"]')).toHaveText(
-      "QR en celular",
+    await expect(page.locator('a[href="/club-admin-kiosk-layout.html"]')).toHaveText(
+      "Diseño de pantalla",
     );
     await expect(page.locator("#admin-nav-requests-badge")).toHaveText("1");
     await expect(page.locator("#admin-nav-pilots-badge")).toBeHidden();
@@ -597,7 +597,7 @@ test.describe("Admin data UX (en locale safety)", () => {
     });
 
     await page.goto("/club-admin-pilots.html", { waitUntil: "networkidle" });
-    await expect(page.locator('a[href="/club-admin-checkin-qr.html"]')).toHaveText("Phone QR");
+    await expect(page.locator('a[href="/club-admin-kiosk-layout.html"]')).toHaveText("Screen layout");
     await expect(page.locator("#invite-section h2")).toHaveText("Invite to club");
     await expect(page.locator("#pending-pilots-notice")).toHaveText(
       "1 pilot is awaiting approval in Requests.",

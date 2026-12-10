@@ -38,6 +38,8 @@ export const HTML_CSP_ROUTE_TABLE = Object.freeze({
   "/club-admin-checkouts.html": "strict",
   "/club-admin-requests.html": "strict",
   "/club-admin-checkin-qr.html": "strict",
+  "/club-admin-settings.html": "strict",
+  "/club-admin-kiosk.html": "strict",
   "/club-map.html": "strict",
   "/e2e-live.html": "strict",
   "/club-checkin-landing.html": "strict",
