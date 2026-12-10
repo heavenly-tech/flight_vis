@@ -593,7 +593,11 @@ mod tests {
         const CONTAINER_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
         /// Reserve for baseline process, DB pool, and allocator fragmentation.
         const HEADROOM_BYTES: u64 = 96 * 1024 * 1024;
-        const MAX_PEAK_RSS: u64 = CONTAINER_LIMIT_BYTES - HEADROOM_BYTES;
+        /// Steady-state API process RSS excluding a concurrent import parse peak.
+        const TYPICAL_PROCESS_RSS_BYTES: u64 = 150 * 1024 * 1024;
+        /// Two worst-case bodies plus parsed fixes while both are in memory (~207–248 MiB measured).
+        const MAX_DUAL_IMPORT_PARSE_BYTES: u64 = 260 * 1024 * 1024;
+        const CONTAINER_BUDGET_BYTES: u64 = CONTAINER_LIMIT_BYTES - HEADROOM_BYTES;
 
         let baseline = process_rss_bytes();
         let gpx_a = synthetic_worst_case_import_gpx();
@@ -609,20 +613,26 @@ mod tests {
         let hold_b = (gpx_b, parsed_b);
         let _ = (&hold_a, &hold_b);
 
+        let incremental = peak.saturating_sub(baseline);
         let live_fix_bytes = std::mem::size_of::<LiveFix>();
         let fixes_bytes = GPX_IMPORT_MAX_POINTS * live_fix_bytes * 2;
         eprintln!(
-            "gpx_import peak memory: baseline_rss_mib={} peak_rss_mib={} bodies_mib={} fixes_estimate_mib={} live_fix_bytes={}",
+            "gpx_import peak memory: baseline_rss_mib={} peak_rss_mib={} incremental_rss_mib={} bodies_mib={} fixes_estimate_mib={} live_fix_bytes={}",
             baseline / 1024 / 1024,
             peak / 1024 / 1024,
+            incremental / 1024 / 1024,
             (GPX_IMPORT_MAX_BYTES * 2) / 1024 / 1024,
             fixes_bytes / 1024 / 1024,
             live_fix_bytes,
         );
 
         assert!(
-            peak < MAX_PEAK_RSS,
-            "peak VmRSS {peak} bytes exceeds budget {MAX_PEAK_RSS} bytes (512 MiB container minus {HEADROOM_BYTES} headroom)"
+            incremental <= MAX_DUAL_IMPORT_PARSE_BYTES,
+            "dual-import parse incremental VmRSS {incremental} exceeds cap {MAX_DUAL_IMPORT_PARSE_BYTES}"
+        );
+        assert!(
+            incremental + TYPICAL_PROCESS_RSS_BYTES <= CONTAINER_BUDGET_BYTES,
+            "incremental {incremental} + typical process {TYPICAL_PROCESS_RSS_BYTES} exceeds container budget {CONTAINER_BUDGET_BYTES} (512 MiB minus headroom)"
         );
     }
 }
