@@ -38,6 +38,10 @@
         </div>
         <div class="top-actions">
           <a id="btn-login" class="chip" href="/login" data-i18n="globe.logIn">Log in</a>
+          <label id="low-alt-toggle" class="low-alt-toggle chip" hidden>
+            <input id="low-alt-input" type="checkbox" />
+            <span data-i18n="common.showBelow300">Mostrar bajo 300 ft</span>
+          </label>
           <a id="btn-account" class="chip" href="/account-clubs.html" hidden data-i18n="nav.myAccount">Mi cuenta</a>
           <button type="button" id="btn-admin-qr" class="chip" hidden aria-pressed="false" aria-controls="admin-qr-overlay" data-i18n="globe.adminQr">QR check-in</button>
           <button type="button" id="btn-logout" class="chip" hidden data-i18n="globe.logOut">Log out</button>
@@ -266,6 +270,12 @@
       <div id="admin-qr-resize" class="admin-qr-resize"></div>
     </div>
     <button type="button" id="admin-qr-pill" class="admin-qr-pill chip" hidden data-i18n="globe.adminQrRestore">Show QR</button>
+
+    <dialog id="live-list-dialog" class="live-list-dialog" aria-labelledby="live-list-title">
+      <p id="live-list-title" data-i18n="viewer.yourLiveFlights">Tus vuelos en vivo</p>
+      <p id="live-list-empty" role="status" aria-live="polite" hidden data-i18n="viewer.noLiveFlights">No tienes vuelos en vivo en este momento.</p>
+      <ul id="live-list-items" class="live-list-items"></ul>
+    </dialog>
 
     <script src="/live-route-boot.js"></script>
     <script type="module" src="/src/main.ts"></script>

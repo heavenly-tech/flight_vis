@@ -4,6 +4,7 @@ import type { ColorMode, Flight, TrimRange } from "../track/types";
 import { sampleAt } from "../track/parse";
 import type { FlightViewer } from "../viz/viewer";
 import { fetchLiveFixes, listLiveSessions, loginUrl } from "./api";
+import type { LiveSessionSummary } from "./types";
 import { fixesToFlight } from "./fixesToFlight";
 import { flightToGpx } from "./flightToGpx";
 import { createIngestQueue } from "./ingestQueue";
@@ -91,6 +92,11 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
   const trimEnd = document.querySelector<HTMLInputElement>("#live-trim-end")!;
   const trimTz = document.querySelector<HTMLParagraphElement>("#live-trim-tz")!;
   const timelineEdge = document.querySelector<HTMLElement>("#timeline-live-edge")!;
+  const listDialog = document.querySelector<HTMLDialogElement>("#live-list-dialog")!;
+  const listTitle = document.querySelector<HTMLParagraphElement>("#live-list-title")!;
+  const listItems = document.querySelector<HTMLUListElement>("#live-list-items")!;
+  const listEmpty = document.querySelector<HTMLParagraphElement>("#live-list-empty")!;
+  let listedSessions: LiveSessionSummary[] = [];
 
   function setLiveStatus(text: string | null): void {
     if (!text) {
@@ -407,30 +413,68 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
 
   applyLangUi();
 
+  function showLiveList(sessions: LiveSessionSummary[], mode: "pick" | "empty"): void {
+    listedSessions = sessions;
+    listTitle.textContent = msg(mode === "empty" ? "yourLiveFlights" : "pickSession", lang);
+    listEmpty.hidden = mode !== "empty";
+    listEmpty.textContent = msg("noLiveFlights", lang);
+    listItems.replaceChildren();
+    if (mode === "pick") {
+      for (const session of sessions) {
+        const li = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "chip";
+        button.dataset.source = session.source;
+        button.dataset.liveId = session.id;
+        const label = session.device.trim() || session.id;
+        button.textContent = label;
+        button.addEventListener("click", () => {
+          listDialog.close();
+          void startSession(session.id);
+        });
+        li.append(button);
+        listItems.append(li);
+      }
+    }
+    if (!listDialog.open) listDialog.show();
+  }
+
   async function startList(): Promise<void> {
     const auth = host.getAuth();
     if (!auth.authenticated) {
       window.location.href = loginUrl(`/live`);
       return;
     }
+    let sessions: LiveSessionSummary[];
     try {
-      const sessions = await listLiveSessions();
-      const activeSessions = sessions.filter((s) => s.phase === "active");
-      if (!activeSessions.length) {
-        host.setStatus(msg("noLiveSessions", lang));
-        window.setTimeout(() => host.setStatus(null), 2600);
-        return;
-      }
-      const pick = activeSessions[0];
-      history.replaceState({ live: pick.id }, "", `/live/${pick.id}`);
-      await startSession(pick.id);
+      sessions = await listLiveSessions();
     } catch (error) {
       if (error instanceof Error && error.message === "auth") {
         host.setStatus(msg("loginRequired", lang));
+        window.location.href = loginUrl(`/live`);
         return;
       }
-      host.setStatus(msg("noLiveSessions", lang));
+      showLiveList([], "empty");
+      host.setFlightName(msg("yourLiveFlights", lang));
+      host.setStatus(msg("noLiveFlights", lang));
+      return;
     }
+    const activeSessions = sessions.filter((session) => session.phase === "active");
+    if (!activeSessions.length) {
+      showLiveList([], "empty");
+      host.setFlightName(msg("yourLiveFlights", lang));
+      host.setStatus(msg("noLiveFlights", lang));
+      return;
+    }
+    if (activeSessions.length === 1) {
+      if (listDialog.open) listDialog.close();
+      await startSession(activeSessions[0]!.id);
+      return;
+    }
+    showLiveList(activeSessions, "pick");
+    host.setFlightName(msg("yourLiveFlights", lang));
+    host.setStatus(msg("pickSession", lang));
   }
 
   async function startSession(id: string): Promise<void> {
@@ -501,6 +545,9 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
     onLocale: () => {
       lang = getLocale() as LiveLang;
       applyLangUi();
+      if (listDialog.open) {
+        showLiveList(listedSessions, listedSessions.length ? "pick" : "empty");
+      }
     },
   };
 }

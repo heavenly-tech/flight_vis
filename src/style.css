@@ -821,6 +821,45 @@ body.live-session .timeline-scrub canvas#profile {
   color: var(--muted);
 }
 
+.low-alt-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.low-alt-toggle input {
+  accent-color: #67e8f9;
+  margin: 0;
+}
+
+#live-list-dialog {
+  position: fixed;
+  top: 4.75rem;
+  left: max(12px, env(safe-area-inset-left));
+  margin: 0;
+  grid-row: 1;
+  grid-column: 1;
+  z-index: 8;
+  pointer-events: auto;
+  min-width: min(280px, calc(100vw - 24px));
+  max-width: 22rem;
+}
+
+.live-list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-list-items .chip {
+  width: 100%;
+  text-align: left;
+}
+
 dialog {
   border: 1px solid var(--stroke);
   background: #10151d;
