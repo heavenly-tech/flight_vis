@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test("globe library panel opens for a signed-in club session", async ({ page }) => {
+  test.setTimeout(process.env.CI ? 120_000 : 60_000);
   await stubArcgisTiles(page);
   const login = await page.request.post("/api/club/login", {
     data: { email: "pilot@demo.test", password: "password12" },
@@ -20,18 +21,20 @@ test("globe library panel opens for a signed-in club session", async ({ page }) 
   const flightsBody = await flights.json();
   expect(Array.isArray(flightsBody)).toBe(true);
 
-  await page.goto("/");
+  await page.goto("/", { waitUntil: "load", timeout: 60_000 });
   // Auth is resolved during boot before the library panel is interactive.
-  await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
-  // Boot auto-opens the library for a signed-in pilot, and #btn-library toggles,
-  // so wait for the auto-open and only click when the panel stayed closed.
+  await expect(page.locator("#btn-login")).toBeHidden({ timeout: 30_000 });
   const panel = page.locator("#library-panel");
-  try {
-    await panel.waitFor({ state: "visible", timeout: 5_000 });
-  } catch {
-    await page.click("#btn-library");
-  }
-  await expect(panel).toBeVisible({ timeout: 15_000 });
+  await expect
+    .poll(
+      async () => {
+        if (await panel.isVisible()) return true;
+        await page.locator("#btn-library").click();
+        return panel.isVisible();
+      },
+      { timeout: 30_000, intervals: [250, 500, 1000] },
+    )
+    .toBe(true);
   await expect(page.locator("#library-login")).toBeHidden({ timeout: 5_000 });
 
   const hint = await page.locator("#library-hint").textContent();

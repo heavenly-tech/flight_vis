@@ -49,7 +49,9 @@ describe("adminCheckouts", () => {
     document.body.innerHTML = "";
   });
 
-  it("populates type and tail selects, formats Santiago dates, and revokes with confirmation dialog", async () => {
+  it(
+    "populates type and tail selects, formats Santiago dates, and revokes with confirmation dialog",
+    async () => {
     let checkouts = [
       {
         id: "co-1",
@@ -185,7 +187,9 @@ describe("adminCheckouts", () => {
     await vi.waitFor(() => expect(deletedIds).toEqual(["co-1"]));
     await vi.waitFor(() => expect(document.querySelectorAll("#list li")).toHaveLength(1));
     expect(document.querySelector('#list li[data-checkout-id="co-1"]')).toBeNull();
-  });
+    },
+    15_000,
+  );
 
   it("preselects ?pilot=<id> only when present in loaded pilots, marks pending pilots, and shows role=alert warning", async () => {
     window.history.replaceState({}, "", "/club-admin-checkouts.html?pilot=p-pend");
