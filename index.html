@@ -21,9 +21,10 @@
     </button>
 
     <div id="ui">
-      <header class="topbar">
+      <p id="globe-loading" class="globe-loading" role="status" aria-live="polite" data-i18n="globe.loadingGlobe">Cargando visor de vuelo…</p>
+      <header class="topbar fv-site-header">
         <div class="brand-block">
-          <a class="brand-lockup" href="/" aria-label="Inicio de flight_vis" data-i18n-aria="globe.brandHomeAria">
+          <a class="brand-lockup fv-site-brand" href="/" aria-label="Inicio de flight_vis" data-i18n-aria="globe.brandHomeAria">
             <img
               class="brand-logo"
               src="/assets/brand/flightvis-logo.svg"
@@ -35,6 +36,7 @@
             <span class="brand">flight_vis</span>
           </a>
           <p id="flight-name" class="flight-name" data-i18n="common.loading">Cargando…</p>
+          <p id="demo-banner" class="demo-banner" role="status" aria-live="polite" hidden data-i18n="globe.demoSample">Vuelo de ejemplo (datos de demostración)</p>
         </div>
         <div class="top-actions">
           <a id="btn-login" class="chip" href="/login" data-i18n="globe.logIn">Iniciar sesión</a>
@@ -103,6 +105,15 @@
           <span data-i18n="globe.stats">Resumen</span> <span class="caret" aria-hidden="true">^</span>
         </button>
       </aside>
+
+      <div id="globe-empty" class="globe-empty fv-empty" role="alert" hidden>
+        <p class="fv-empty__title" data-i18n="globe.flightNotFoundTitle">Vuelo no encontrado</p>
+        <p class="globe-empty__detail" data-i18n="globe.flightNotFoundDetail">Este enlace no corresponde a un vuelo guardado en el servidor.</p>
+        <div class="globe-empty__actions">
+          <button type="button" id="btn-empty-library" class="chip" data-i18n="globe.library">Biblioteca</button>
+          <button type="button" id="btn-empty-file" class="chip" data-i18n="globe.openTrack">Abrir vuelo</button>
+        </div>
+      </div>
 
       <p id="status" class="status" role="status" aria-live="polite" hidden></p>
       <p id="live-status" class="status live-status" role="status" aria-live="polite" hidden></p>

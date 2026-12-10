@@ -274,7 +274,13 @@
     "publicMapTitle": "Live map (public)",
     "expiredTitle": "Invalid QR",
     "expiredBody": "The code expired or is invalid. Ask the club for a new QR and scan again.",
-    "appInstallGuide": "View full app installation guide"
+    "appInstallGuide": "View full app installation guide",
+    "signupTitle": "Create your account",
+    "signupLead": "Leave your details and we will email you a sign-in link.",
+    "claimName": "Name",
+    "claimEmail": "Email",
+    "claimLicense": "License (optional)",
+    "claimSubmit": "Send link"
   },
   "app": {
     "badge": "flight_vis · Android",
@@ -506,6 +512,10 @@
     "removeTag": "Remove tag",
     "preparingGlobe": "Preparing 3D globe…",
     "parsingTrack": "Parsing flight…",
+    "loadingGlobe": "Loading flight viewer…",
+    "demoSample": "Sample flight (demo data)",
+    "flightNotFoundTitle": "Flight not found",
+    "flightNotFoundDetail": "This link does not match a saved flight on the server. Open another flight from the library or upload a track.",
     "liveSession": "Live session",
     "invalidSlug": "Short name must be lowercase letters, numbers, and dashes (e.g. cas-tobalaba).",
     "couldNotOpen": "Could not open that flight",
@@ -558,6 +568,7 @@
   },
   "viewer": {
     "connecting": "Connecting to live stream…",
+    "fixCount": "{count} positions received",
     "reconnecting": "Reconnecting…",
     "sessionEnded": "Live session ended",
     "notFound": "Live session not found",
