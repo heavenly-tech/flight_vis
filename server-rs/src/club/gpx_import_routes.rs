@@ -29,8 +29,10 @@ pub const GPX_IMPORT_MAX_PER_IP: usize = 120;
 
 /// Process-wide imports reading or holding a GPX body at once.
 ///
-/// One import peaks at about 100 to 150 MiB, which is 2 to 3 times the 50 MiB
-/// body. Two in flight is about 200 to 300 MiB, within the 512 MiB container.
+/// Peak per import is roughly the 50 MiB body plus parsed fixes (about 35 to
+/// 45 MiB for 500k points) while parsing; the handler drops the body as soon as
+/// parsing succeeds. Two concurrent imports stay under about 200 MiB of import
+/// data, within the 512 MiB container (see `gpx_parse` memory tests).
 pub const GPX_IMPORT_MAX_INFLIGHT: usize = 2;
 
 /// One in-flight import per account, so one client cannot occupy every slot.
@@ -459,6 +461,7 @@ async fn import_my_flight_gpx(
                 .into_response();
         }
     };
+    drop(body);
     if parsed.fixes.len() > GPX_IMPORT_MAX_POINTS {
         return too_large().into_response();
     }
