@@ -77,16 +77,12 @@ pub async fn try_seed_account_demo(
         now_ms,
     };
 
-    let imported = match db.import_gpx_flight_atomic(&commit).await {
-        Ok(GpxImportResult::Created { .. }) | Ok(GpxImportResult::Retry { .. }) => true,
+    match db.import_gpx_flight_atomic(&commit).await {
+        Ok(GpxImportResult::Created { .. }) | Ok(GpxImportResult::Retry { .. }) => {}
         Ok(GpxImportResult::HashConflict) => return Err(db_proto_err("demo import hash conflict")),
         Err(GpxImportError::InvalidTail) => return Err(db_proto_err("demo import invalid")),
         Err(GpxImportError::Busy) => return Err(db_proto_err("demo import busy")),
         Err(GpxImportError::Db(e)) => return Err(e),
-    };
-
-    if !imported {
-        return Err(db_proto_err("demo import failed"));
     }
 
     let rows = sqlx::query(
@@ -124,17 +120,13 @@ pub async fn backfill_account_demos(db: &ClubDb, now_ms: i64) -> Result<usize, D
             Ok(DemoSeedOutcome::Skipped) => skipped += 1,
             Err(error) => {
                 failed += 1;
-                tracing::warn!(account_id = %id, error = %error, "account demo library seed failed");
+                eprintln!("warn: account demo library seed failed for {id}: {error}");
             }
         }
     }
 
-    tracing::info!(
-        seeded,
-        skipped,
-        failed,
-        total,
-        "account demo library backfill finished"
+    eprintln!(
+        "info: account demo library backfill finished seeded={seeded} skipped={skipped} failed={failed} total={total}"
     );
 
     Ok(seeded)

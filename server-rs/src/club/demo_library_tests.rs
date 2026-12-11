@@ -170,30 +170,62 @@ async fn user_cannot_read_other_accounts_demo_flight() {
 
 #[tokio::test]
 #[serial_test::serial]
-async fn demo_seed_works_when_cwd_is_not_repo() {
+async fn backfill_continues_after_per_account_failure() {
     let db = test_db().await;
     let now = now_ms();
-    let account_id = new_id();
-    sqlx::query("INSERT INTO accounts (id, email, created_at) VALUES ($1, $2, $3)")
-        .bind(&account_id)
-        .bind(format!("demo-cwd-{account_id}@test.local"))
-        .bind(now)
+    let fail_id = new_id();
+    let ok_id = new_id();
+    for (id, label) in [(&fail_id, "fail"), (&ok_id, "ok")] {
+        sqlx::query("INSERT INTO accounts (id, email, created_at) VALUES ($1, $2, $3)")
+            .bind(id)
+            .bind(format!("demo-bf-{label}-{id}@test.local"))
+            .bind(now)
+            .execute(&db.pool)
+            .await
+            .expect("account");
+    }
+    sqlx::query(
+        "INSERT INTO flight_gpx_imports (account_id, client_uuid, content_hash, flight_id, created_at)
+         VALUES ($1, $2, $3, NULL, $4)",
+    )
+    .bind(&fail_id)
+    .bind(DEMO_IMPORT_CLIENT_UUID)
+    .bind("synthetic-conflict-hash")
+    .bind(now)
+    .execute(&db.pool)
+    .await
+    .expect("stub import");
+
+    sqlx::query("UPDATE accounts SET created_at = $1 WHERE id = $2")
+        .bind(now - 1)
+        .bind(&fail_id)
         .execute(&db.pool)
         .await
-        .expect("account");
+        .expect("order fail first");
 
-    let repo_cwd = std::env::current_dir().expect("repo cwd");
-    let work = tempfile::tempdir().expect("tempdir");
-    std::env::set_current_dir(work.path()).expect("chdir");
-    let seed_result = {
-        let bytes = load_demo_gpx_bytes().expect("embedded bytes");
-        assert!(bytes.len() > 1000);
-        try_seed_account_demo(&db, &account_id, now)
+    let seeded = super::demo_library::backfill_account_demos(&db, now + 2)
+        .await
+        .expect("backfill");
+    assert_eq!(seeded, 1);
+
+    let ok_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM flight_gpx_imports
+         WHERE account_id = $1 AND client_uuid = $2 AND flight_id IS NOT NULL",
+    )
+    .bind(&ok_id)
+    .bind(DEMO_IMPORT_CLIENT_UUID)
+    .fetch_one(&db.pool)
+    .await
+    .expect("ok import");
+    assert_eq!(ok_count, 1);
+
+    let fail_marker: Option<i64> =
+        sqlx::query_scalar("SELECT demo_seeded_at FROM accounts WHERE id = $1")
+            .bind(&fail_id)
+            .fetch_one(&db.pool)
             .await
-            .expect("seed")
-    };
-    std::env::set_current_dir(&repo_cwd).expect("restore cwd");
-    assert_eq!(seed_result, DemoSeedOutcome::Seeded);
+            .expect("fail marker");
+    assert!(fail_marker.is_none());
 }
 
 #[tokio::test]
