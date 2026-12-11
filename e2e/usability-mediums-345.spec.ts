@@ -5,6 +5,31 @@ test.use({ locale: "es-CL", extraHTTPHeaders: { "Accept-Language": "es-CL,es;q=0
 
 test("globe HUD, ARIA, and document lang localize in es-CL and switch to en", async ({ page }) => {
   await stubArcgisTiles(page);
+  const miniGpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
+  <trk><name>Vuelo 5</name><trkseg>
+    <trkpt lat="-33.4000" lon="-70.6000"><time>2024-06-01T12:00:00Z</time><ele>1200</ele></trkpt>
+    <trkpt lat="-33.4100" lon="-70.6100"><time>2024-06-01T12:01:00Z</time><ele>1250</ele></trkpt>
+    <trkpt lat="-33.4200" lon="-70.6200"><time>2024-06-01T12:02:00Z</time><ele>1300</ele></trkpt>
+  </trkseg></trk>
+</gpx>`;
+  await page.route("**/api/flights/vuelo-5", (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        slug: "vuelo-5",
+        name: "Vuelo 5",
+        fileName: "vuelo5.gpx",
+        trimStartMs: null,
+        trimEndMs: null,
+        tags: [],
+        track: miniGpx,
+        updatedAt: "2026-06-01T12:00:00.000Z",
+      }),
+    });
+  });
   await page.goto(hooksUrl("/vuelo-5"));
 
   await expect(page.locator("#flight-name")).not.toHaveText(/Loading|Cargando/, { timeout: 60_000 });
