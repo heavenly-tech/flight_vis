@@ -1,0 +1,44 @@
+# Optional ion-terrain kiosk screenshots on the default branch only (needs repo secret).
+depends_on:
+  - ci
+
+when:
+  - event: push
+    branch: main
+  - event: manual
+
+concurrency: 1
+
+services:
+  - name: postgres
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flight_vis_test
+    ports:
+      - 5432
+
+steps:
+  - name: kiosk-screenshots-ion
+    image: flight_vis-ci-playwright:1.65.1-noble
+    pull: false
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
+      FLIGHT_CLUB_SLUG: demo
+      FLIGHT_CLUB_SEED_DEMO: "1"
+      FV_KIOSK_ARTIFACT_DIR: artifacts/kiosk-ion
+      VITE_USE_CESIUM_ION_TERRAIN: "1"
+      VITE_CESIUM_ION_TOKEN:
+        from_secret: vite_cesium_ion_token
+      FV_CI_SKIP_NPM_BUILD: "1"
+      npm_config_cache: /cache/npm
+    commands:
+      - sh scripts/ci-init-cache.sh
+      - npm ci
+      - sh scripts/ci-restore-artifacts.sh
+      - sh scripts/ci-pg-wait.sh
+      - sh scripts/ci-pg-reset-public.sh
+      - npm run capture:kiosk-cesium

@@ -79,8 +79,8 @@ enforce_size_cap() {
 	trim_registry_git_deps
 	bytes="$(cache_bytes)"
 	if [ -n "$bytes" ] && [ "$bytes" -gt "$max_bytes" ] 2>/dev/null; then
-		echo "ci-trim-cache: WARNING still over cap after staged trim (${bytes} bytes > ${max_bytes} max); wiping /cache" >&2
-		find /cache -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+		echo "ci-trim-cache: WARNING still over cap after staged trim (${bytes} bytes > ${max_bytes} max); wiping /cache (preserving /cache/artifacts)" >&2
+		find /cache -mindepth 1 -maxdepth 1 ! -name artifacts -exec rm -rf {} + 2>/dev/null || true
 	fi
 }
 

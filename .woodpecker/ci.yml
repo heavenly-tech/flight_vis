@@ -49,6 +49,7 @@ steps:
       - npm run lint:ci
       - npm run lint:woodpecker
       - npm run lint:woodpecker-secrets
+      - sh scripts/check-kiosk-workflow.sh
 
   - name: rust
     image: rust:1.100.1-bookworm
@@ -167,56 +168,14 @@ steps:
       - node scripts/e2e-seed.mjs
       - npm run test:e2e
 
-  - name: kiosk-artifacts
-    image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+  - name: ci-artifacts
+    image: alpine:3.20
     pull: false
-    depends_on: [e2e]
+    depends_on: [rust, frontend]
     volumes:
       - flight_vis-ci-cache:/cache
-    when:
-      - event: push
-        branch: main
-      - event: manual
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
-      FLIGHT_CLUB_SLUG: demo
-      FLIGHT_CLUB_SEED_DEMO: "1"
-      FV_KIOSK_ARTIFACT_DIR: artifacts/kiosk
-      FV_CI_SKIP_NPM_BUILD: "1"
-      npm_config_cache: /cache/npm
     commands:
-      - sh scripts/ci-apt-install.sh playwright
-      - sh scripts/ci-pg-wait.sh
-      - sh scripts/ci-pg-reset-public.sh
-      - sh scripts/ci-link-release-bin.sh
-      - npm run capture:kiosk-cesium
-
-  - name: kiosk-artifacts-ion
-    image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-    pull: false
-    depends_on: [kiosk-artifacts]
-    volumes:
-      - flight_vis-ci-cache:/cache
-    when:
-      - event: push
-        branch: main
-      - event: manual
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
-      FLIGHT_CLUB_SLUG: demo
-      FLIGHT_CLUB_SEED_DEMO: "1"
-      FV_KIOSK_ARTIFACT_DIR: artifacts/kiosk-ion
-      VITE_USE_CESIUM_ION_TERRAIN: "1"
-      VITE_CESIUM_ION_TOKEN:
-        from_secret: vite_cesium_ion_token
-      FV_CI_SKIP_NPM_BUILD: "1"
-      npm_config_cache: /cache/npm
-    commands:
-      - sh scripts/ci-apt-install.sh playwright
-      - sh scripts/ci-pg-wait.sh
-      - sh scripts/ci-pg-reset-public.sh
-      - sh scripts/ci-link-release-bin.sh
-      - npm run capture:kiosk-cesium
+      - sh scripts/ci-publish-artifacts.sh
 
   - name: cache-trim
     image: rust:1.100.1-bookworm
@@ -230,6 +189,7 @@ steps:
       - dist-guards
       - docker-image
       - e2e
+      - ci-artifacts
     volumes:
       - flight_vis-ci-cache:/cache
     environment:

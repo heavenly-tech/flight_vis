@@ -1,0 +1,42 @@
+# Real-Cesium kiosk screenshots; artifacts land under artifacts/kiosk in the repo workspace.
+# Reuses release binary + dist/ published by the ci workflow on flight_vis-ci-cache.
+depends_on:
+  - ci
+
+when:
+  - event: push
+    branch: main
+  - event: manual
+
+concurrency: 1
+
+services:
+  - name: postgres
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flight_vis_test
+    ports:
+      - 5432
+
+steps:
+  - name: kiosk-screenshots
+    image: flight_vis-ci-playwright:1.65.1-noble
+    pull: false
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
+      FLIGHT_CLUB_SLUG: demo
+      FLIGHT_CLUB_SEED_DEMO: "1"
+      FV_KIOSK_ARTIFACT_DIR: artifacts/kiosk
+      FV_CI_SKIP_NPM_BUILD: "1"
+      npm_config_cache: /cache/npm
+    commands:
+      - sh scripts/ci-init-cache.sh
+      - npm ci
+      - sh scripts/ci-restore-artifacts.sh
+      - sh scripts/ci-pg-wait.sh
+      - sh scripts/ci-pg-reset-public.sh
+      - npm run capture:kiosk-cesium

@@ -37,6 +37,6 @@ docker compose up -d --build
 
 Run Cargo and npm from the repo root so the default `data` and `dist` paths resolve. The compose host mount `./data` must be writable by uid `65534`, so run `chown -R 65534:65534 ./data` before `docker compose up -d`.
 
-Woodpecker CI (`.woodpecker/ci.yml`) uses a per-runner named volume `flight_vis-ci-cache:/cache` with `CARGO_HOME=/cache/cargo`, `CARGO_TARGET_DIR=/cache/target-$(uname -m)`, shared `npm_config_cache`, and apt caches under `/cache/apt`. Kiosk screenshot steps run in that pipeline on `main` and manual events only.
+Woodpecker CI (`.woodpecker/ci.yml`) uses a per-runner named volume `flight_vis-ci-cache:/cache` with `CARGO_HOME=/cache/cargo`, `CARGO_TARGET_DIR=/cache/target-$(uname -m)`, shared `npm_config_cache`, and apt caches under `/cache/apt`. The `ci` workflow publishes `dist/` and the release binary under `/cache/artifacts/<sha>-<arch>/`; `kiosk-artifacts*.yml` workflows (`depends_on: [ci]`, `main`/`manual` only) restore them and run Playwright in `flight_vis-ci-playwright:1.65.1-noble` (build once per agent: `docker build -f docker/ci/playwright-e2e.Dockerfile -t flight_vis-ci-playwright:1.65.1-noble .`).
 
 The runtime image is `FROM scratch`: the static musl binary, the built frontend, CA certs, and `ffmpeg`/`ffprobe` with their Alpine library closure. There is no shell, `wget`, or `curl`; the healthcheck is `/app/flight_vis healthcheck` (`GET /api/health` on `PORT`).
