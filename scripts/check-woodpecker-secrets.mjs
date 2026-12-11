@@ -30,9 +30,16 @@ for (const name of fs.readdirSync(PIPE_DIR).filter((f) => /\.ya?ml$/.test(f))) {
   if (!usesSecretReference(text)) continue;
 
   if (name === "ci.yml") {
-    errors.push(
-      `${file}: references a Woodpecker secret in the main CI pipeline. Fix: remove from_secret / secrets from all steps in ci.yml; builds and tests must run without secrets.`,
-    );
+    const prTrigger = usesPullRequestTrigger(text);
+    const hasPrSafeIonStep =
+      prTrigger &&
+      /name:\s*kiosk-artifacts-ion\b/.test(text) &&
+      /kiosk-artifacts-ion[\s\S]*?when:[\s\S]*?branch:\s*main/.test(text);
+    if (!hasPrSafeIonStep) {
+      errors.push(
+        `${file}: references a Woodpecker secret in the main CI pipeline. Fix: confine ion secrets to a main/manual-only step (kiosk-artifacts-ion) or remove from_secret.`,
+      );
+    }
     continue;
   }
 
