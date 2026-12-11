@@ -2,7 +2,8 @@
 
 use super::db::now_ms;
 use super::demo_library::{
-    load_demo_gpx_bytes, try_seed_account_demo, DEMO_IMPORT_CLIENT_UUID, DEMO_LIBRARY_TITLE,
+    load_demo_gpx_bytes, try_seed_account_demo, DemoSeedOutcome, DEMO_IMPORT_CLIENT_UUID,
+    DEMO_LIBRARY_TITLE,
 };
 use super::library_globe::{delete_account_import, flight_record_for_account_import};
 use super::{auth::new_id, ClubDb};
@@ -25,9 +26,12 @@ async fn new_account_gets_one_demo_import() {
         .await
         .expect("account");
 
-    try_seed_account_demo(&db, &account_id, now)
-        .await
-        .expect("seed");
+    assert_eq!(
+        try_seed_account_demo(&db, &account_id, now)
+            .await
+            .expect("seed"),
+        DemoSeedOutcome::Seeded
+    );
 
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM flight_gpx_imports
@@ -84,9 +88,12 @@ async fn demo_not_reseeded_after_delete_or_second_call() {
         .expect("delete");
     assert!(deleted);
 
-    try_seed_account_demo(&db, &account_id, now + 1)
-        .await
-        .expect("seed2 noop");
+    assert_eq!(
+        try_seed_account_demo(&db, &account_id, now + 1)
+            .await
+            .expect("seed2 noop"),
+        DemoSeedOutcome::Skipped
+    );
     let after: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM flight_gpx_imports
          WHERE account_id = $1 AND client_uuid = $2 AND flight_id IS NOT NULL",
@@ -161,11 +168,76 @@ async fn user_cannot_read_other_accounts_demo_flight() {
         .is_none());
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn demo_seed_works_when_cwd_is_not_repo() {
+    let db = test_db().await;
+    let now = now_ms();
+    let account_id = new_id();
+    sqlx::query("INSERT INTO accounts (id, email, created_at) VALUES ($1, $2, $3)")
+        .bind(&account_id)
+        .bind(format!("demo-cwd-{account_id}@test.local"))
+        .bind(now)
+        .execute(&db.pool)
+        .await
+        .expect("account");
+
+    let work = tempfile::tempdir().expect("tempdir");
+    std::env::set_current_dir(work.path()).expect("chdir");
+    let bytes = load_demo_gpx_bytes().expect("embedded bytes");
+    assert!(bytes.len() > 1000);
+    assert_eq!(
+        try_seed_account_demo(&db, &account_id, now)
+            .await
+            .expect("seed"),
+        DemoSeedOutcome::Seeded
+    );
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn failed_demo_seed_leaves_demo_seeded_at_null() {
+    let db = test_db().await;
+    let now = now_ms();
+    let account_id = new_id();
+    sqlx::query("INSERT INTO accounts (id, email, created_at) VALUES ($1, $2, $3)")
+        .bind(&account_id)
+        .bind(format!("demo-fail-{account_id}@test.local"))
+        .bind(now)
+        .execute(&db.pool)
+        .await
+        .expect("account");
+
+    sqlx::query(
+        "INSERT INTO flight_gpx_imports (account_id, client_uuid, content_hash, flight_id, created_at)
+         VALUES ($1, $2, $3, NULL, $4)",
+    )
+    .bind(&account_id)
+    .bind(DEMO_IMPORT_CLIENT_UUID)
+    .bind("synthetic-conflict-hash")
+    .bind(now)
+    .execute(&db.pool)
+    .await
+    .expect("stub import");
+
+    let err = try_seed_account_demo(&db, &account_id, now + 1)
+        .await
+        .expect_err("hash conflict");
+    assert!(err.to_string().contains("hash conflict"));
+
+    let marker: Option<Option<i64>> =
+        sqlx::query_scalar("SELECT demo_seeded_at FROM accounts WHERE id = $1")
+            .bind(&account_id)
+            .fetch_one(&db.pool)
+            .await
+            .expect("marker");
+    assert_eq!(marker, Some(None));
+}
+
 #[test]
-fn bundled_demo_gpx_still_on_disk_after_delete() {
-    let before = load_demo_gpx_bytes().expect("bundled sample path");
-    assert!(before.len() > 1000);
-    // Deleting a user's DB row does not touch the bundle; re-read proves file still present.
-    let after = load_demo_gpx_bytes().expect("still on disk");
-    assert_eq!(before.len(), after.len());
+fn embedded_demo_gpx_is_stable() {
+    let a = load_demo_gpx_bytes().expect("bytes");
+    let b = load_demo_gpx_bytes().expect("bytes again");
+    assert_eq!(a, b);
+    assert!(a.len() > 1000);
 }

@@ -9,25 +9,27 @@ use super::gpx_parse::{gpx_content_hash, parse_gpx_document, GpxParseError};
 pub const DEMO_IMPORT_CLIENT_UUID: &str = "vuelo-demo-library-v1";
 pub const DEMO_LIBRARY_TITLE: &str = "Vuelo demo";
 
-fn demo_gpx_candidate_paths() -> Vec<std::path::PathBuf> {
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    vec![
-        root.join("../public/samples/vuelo5.gpx"),
-        root.join("../dist/samples/vuelo5.gpx"),
-        root.join("../samples/vuelo5.gpx"),
-    ]
+/// Demo GPX bytes baked in at compile time (`public/samples/vuelo5.gpx` in the repo root).
+pub const DEMO_GPX_BYTES: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../public/samples/vuelo5.gpx"
+));
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DemoSeedOutcome {
+    Seeded,
+    Skipped,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn load_demo_gpx_bytes() -> Result<Vec<u8>, std::io::Error> {
-    for path in demo_gpx_candidate_paths() {
-        if path.is_file() {
-            return std::fs::read(path);
-        }
+    if DEMO_GPX_BYTES.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "embedded demo GPX is empty",
+        ));
     }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::NotFound,
-        "bundled demo GPX (public/samples/vuelo5.gpx) not found",
-    ))
+    Ok(DEMO_GPX_BYTES.to_vec())
 }
 
 /// Insert the demo import for `account_id` when `accounts.demo_seeded_at` is still null.
@@ -36,7 +38,7 @@ pub async fn try_seed_account_demo(
     db: &ClubDb,
     account_id: &str,
     now_ms: i64,
-) -> Result<(), DbError> {
+) -> Result<DemoSeedOutcome, DbError> {
     let already: Option<Option<i64>> =
         sqlx::query_scalar("SELECT demo_seeded_at FROM accounts WHERE id = $1")
             .bind(account_id)
@@ -44,13 +46,13 @@ pub async fn try_seed_account_demo(
             .await?;
     match already {
         None => return Err(db_proto_err("account not found")),
-        Some(Some(_)) => return Ok(()),
+        Some(Some(_)) => return Ok(DemoSeedOutcome::Skipped),
         Some(None) => {}
     }
 
-    let body = load_demo_gpx_bytes().map_err(db_io_err)?;
-    let content_hash = gpx_content_hash(&body);
-    let parsed = parse_gpx_document(&body).map_err(|e| match e {
+    let body = DEMO_GPX_BYTES;
+    let content_hash = gpx_content_hash(body);
+    let parsed = parse_gpx_document(body).map_err(|e| match e {
         GpxParseError::TooManyPoints => db_proto_err("demo gpx too large"),
         _ => db_proto_err("demo gpx invalid"),
     })?;
@@ -87,13 +89,20 @@ pub async fn try_seed_account_demo(
         return Err(db_proto_err("demo import failed"));
     }
 
-    sqlx::query("UPDATE accounts SET demo_seeded_at = $1 WHERE id = $2 AND demo_seeded_at IS NULL")
-        .bind(now_ms)
-        .bind(account_id)
-        .execute(&db.pool)
-        .await?;
+    let rows = sqlx::query(
+        "UPDATE accounts SET demo_seeded_at = $1 WHERE id = $2 AND demo_seeded_at IS NULL",
+    )
+    .bind(now_ms)
+    .bind(account_id)
+    .execute(&db.pool)
+    .await?
+    .rows_affected();
 
-    Ok(())
+    if rows == 0 {
+        return Ok(DemoSeedOutcome::Skipped);
+    }
+
+    Ok(DemoSeedOutcome::Seeded)
 }
 
 /// Startup backfill after migrations: accounts without `demo_seeded_at` only (idempotent).
@@ -104,21 +113,35 @@ pub async fn backfill_account_demos(db: &ClubDb, now_ms: i64) -> Result<usize, D
     .fetch_all(&db.pool)
     .await?;
 
-    let mut done = 0usize;
+    let total = ids.len();
+    let mut seeded = 0usize;
+    let mut skipped = 0usize;
+    let mut failed = 0usize;
+
     for id in ids {
-        if try_seed_account_demo(db, &id, now_ms).await.is_ok() {
-            done += 1;
+        match try_seed_account_demo(db, &id, now_ms).await {
+            Ok(DemoSeedOutcome::Seeded) => seeded += 1,
+            Ok(DemoSeedOutcome::Skipped) => skipped += 1,
+            Err(error) => {
+                failed += 1;
+                tracing::warn!(account_id = %id, error = %error, "account demo library seed failed");
+            }
         }
     }
-    Ok(done)
+
+    tracing::info!(
+        seeded,
+        skipped,
+        failed,
+        total,
+        "account demo library backfill finished"
+    );
+
+    Ok(seeded)
 }
 
 fn db_proto_err(msg: &str) -> DbError {
     DbError::Protocol(msg.into())
-}
-
-fn db_io_err(e: std::io::Error) -> DbError {
-    DbError::Protocol(e.to_string())
 }
 
 #[cfg(test)]
@@ -126,11 +149,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn demo_gpx_bundle_is_readable_when_present() {
-        if let Ok(bytes) = load_demo_gpx_bytes() {
-            assert!(bytes.len() > 100);
-            let parsed = parse_gpx_document(&bytes).expect("parse demo gpx");
-            assert!(!parsed.fixes.is_empty());
-        }
+    fn embedded_demo_gpx_parses() {
+        assert!(DEMO_GPX_BYTES.len() > 100);
+        let parsed = parse_gpx_document(DEMO_GPX_BYTES).expect("parse demo gpx");
+        assert!(!parsed.fixes.is_empty());
     }
 }
