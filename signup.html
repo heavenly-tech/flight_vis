@@ -5,16 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="account.signup.title">flight_vis</title>
     <link rel="stylesheet" href="/src/style.css" />
-    <style>
-      .club-toggle { display: flex; align-items: center; gap: .5rem; margin: .65rem 0 .35rem; cursor: pointer; }
-      .club-toggle input[type="checkbox"] { width: auto; margin: 0; }
-      #club-select-wrap { margin: .35rem 0 .5rem; }
-      #club-select-wrap[hidden] { display: none; }
-      #club-pending-hint { margin: .25rem 0 0; font-size: .88rem; }
-    </style>
   </head>
   <body class="fv-auth-page">
-    <main class="auth-card" data-page="account-signup">
+    <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <main id="main-content" class="auth-card fv-shell__main" data-page="account-signup">
       <div id="lang-slot" class="lang-bar"></div>
       <h1 data-i18n="account.signup.title">Crea tu cuenta</h1>
       <p class="muted" data-i18n="account.signup.lead">Una cuenta personal; después únete a clubes.</p>
