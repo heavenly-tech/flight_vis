@@ -12,6 +12,7 @@ mode="${1:-}"
 
 case "${CARGO_HOME:-}" in
 /cache/cargo) ;;
+/cache/cargo-*) ;;
 *)
 	echo "ci-ensure-tools: refuse (unexpected CARGO_HOME)" >&2
 	exit 1

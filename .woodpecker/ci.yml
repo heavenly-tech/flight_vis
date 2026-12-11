@@ -52,6 +52,7 @@ steps:
       - npm run lint:e2e
       - npm run lint:ci
       - npm run lint:ci-docker-inputs
+      - npm run lint:ci-cache-max-bytes
       - npm run lint:woodpecker
       - npm run lint:woodpecker-secrets
       - sh scripts/check-kiosk-workflow.sh
@@ -219,5 +220,6 @@ steps:
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
+        command -v jq >/dev/null 2>&1 || sh scripts/ci-apt-install.sh jq
         sh scripts/ci-ensure-tools.sh sweep || echo "ci-cache-trim: warning: cargo-sweep setup failed (ignored)" >&2
         sh scripts/ci-trim-cache.sh
