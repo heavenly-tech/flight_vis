@@ -1,7 +1,12 @@
 # CI on Woodpecker agents omarchibald (linux/amd64) and Pablo's Mac mini (linux/arm64).
 # Images are pinned multi-arch tags; steps run on whichever agent picks the pipeline.
 when:
-  - event: [push, pull_request]
+  - event: pull_request
+  - event: push
+    branch: main
+  - event: push
+    branch: preview/*
+  - event: manual
 
 services:
   - name: postgres
@@ -33,15 +38,20 @@ steps:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
     commands:
-      - apt-get update && apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config postgresql-client
-      - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
       - |
+        set -eu
+        apt-get update && apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config postgresql-client
+        command -v psql pg_isready
+        timeout 120 sh -c 'until pg_isready -h postgres -U postgres; do sleep 1; done'
         PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 <<'SQL'
         DROP DATABASE IF EXISTS flight_vis_owner_test;
         DROP ROLE IF EXISTS flightvis;
         CREATE ROLE flightvis LOGIN NOSUPERUSER PASSWORD 'flightvis_ci_test';
         CREATE DATABASE flight_vis_owner_test OWNER flightvis;
         SQL
+      - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
+      - |
+        set -eu
         DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
           cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
       - cargo test --manifest-path server-rs/Cargo.toml
@@ -98,16 +108,18 @@ steps:
       FLIGHT_VIS_E2E_SERVER_BIN: server-rs/target/release/flight_vis
     commands:
       - |
+        set -eu
         apt-get -o Acquire::Retries=5 update
         apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg postgresql-client
-      - chmod +x server-rs/target/release/flight_vis
-      - |
+        command -v psql pg_isready
+        timeout 120 sh -c 'until pg_isready -h postgres -U postgres; do sleep 1; done'
         PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 -d flight_vis_test <<'SQL'
         DROP SCHEMA public CASCADE;
         CREATE SCHEMA public;
         GRANT ALL ON SCHEMA public TO postgres;
         GRANT ALL ON SCHEMA public TO public;
         SQL
+      - chmod +x server-rs/target/release/flight_vis
       - node scripts/e2e-seed.mjs
       - npm ci
       - npm run test:e2e
