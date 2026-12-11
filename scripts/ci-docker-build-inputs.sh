@@ -16,18 +16,48 @@ docker_input_path_match() {
 	return 1
 }
 
-docker_inputs_changed() {
-	files="$1"
-	_old=$IFS
-	IFS='
-'
-	for line in $files; do
-		IFS=$_old
+# Return 0 if any path in Woodpecker CI_PIPELINE_FILES (JSON array) matches docker inputs.
+# Return 1 if the list is present, parsed, non-empty, and has no matches.
+# Return 0 (build) on unset/empty string, empty array, or parse failure.
+docker_pipeline_files_touch_inputs() {
+	raw="${1:-${CI_PIPELINE_FILES:-}}"
+	if [ -z "$raw" ]; then
+		return 0
+	fi
+
+	list=$(mktemp)
+	trap 'rm -f "$list"' EXIT INT TERM HUP
+
+	if ! sh "$(dirname "$0")/ci-parse-pipeline-files.sh" "$raw" >"$list" 2>/dev/null; then
+		return 0
+	fi
+
+	if [ ! -s "$list" ]; then
+		return 0
+	fi
+
+	while IFS= read -r line || [ -n "$line" ]; do
 		[ -z "$line" ] && continue
 		if docker_input_path_match "$line"; then
 			return 0
 		fi
-	done
-	IFS=$_old
+	done <"$list"
+	return 1
+}
+
+# Return 0 when the docker-image step should run docker build + check-i18n.
+docker_image_should_build() {
+	event="${CI_PIPELINE_EVENT:-}"
+
+	if [ "$event" = "manual" ]; then
+		return 0
+	fi
+	if [ "$event" = "push" ] && [ "${CI_COMMIT_BRANCH:-}" = "main" ]; then
+		return 0
+	fi
+
+	if docker_pipeline_files_touch_inputs "${CI_PIPELINE_FILES:-}"; then
+		return 0
+	fi
 	return 1
 }

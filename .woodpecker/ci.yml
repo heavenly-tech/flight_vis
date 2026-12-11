@@ -51,6 +51,7 @@ steps:
       - npm run lint:toolchain
       - npm run lint:e2e
       - npm run lint:ci
+      - npm run lint:ci-docker-inputs
       - npm run lint:woodpecker
       - npm run lint:woodpecker-secrets
       - sh scripts/check-kiosk-workflow.sh
@@ -69,7 +70,7 @@ steps:
     commands:
       - |
         set -eu
-        eval "$(sh scripts/ci-cargo-env.sh)"
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         sh scripts/ci-init-cache.sh
         sh scripts/ci-apt-install.sh rust
         sh scripts/ci-pg-wait.sh
@@ -81,24 +82,24 @@ steps:
         SQL
       - |
         set -eu
-        eval "$(sh scripts/ci-cargo-env.sh)"
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         cargo fmt --manifest-path server-rs/Cargo.toml -- --check
       - |
         set -eu
-        eval "$(sh scripts/ci-cargo-env.sh)"
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
           cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
       - |
         set -eu
-        eval "$(sh scripts/ci-cargo-env.sh)"
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         cargo test --manifest-path server-rs/Cargo.toml
       - |
         set -eu
-        eval "$(sh scripts/ci-cargo-env.sh)"
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
       - |
         set -eu
-        eval "$(sh scripts/ci-cargo-env.sh)"
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         cargo build --release --manifest-path server-rs/Cargo.toml
       - sh scripts/ci-link-release-bin.sh
       - sh scripts/log-ci-cache-sizes.sh
@@ -204,12 +205,12 @@ steps:
     environment:
       CI_WORKSPACE: ${CI_WORKSPACE}
       CARGO_INCREMENTAL: "0"
-      FLIGHT_VIS_CACHE_MAX_GB: "4"
+      FLIGHT_VIS_CACHE_MAX_GB: "6"
       CI_TOOLS_ROOT: /cache/tools-${CI_PIPELINE_EVENT}
       PATH: /cache/tools-${CI_PIPELINE_EVENT}/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     commands:
       - |
         set -eu
-        eval "$(sh scripts/ci-cargo-env.sh)"
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         sh scripts/ci-ensure-tools.sh sweep || echo "ci-cache-trim: warning: cargo-sweep setup failed (ignored)" >&2
         sh scripts/ci-trim-cache.sh

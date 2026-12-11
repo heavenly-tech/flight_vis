@@ -3,7 +3,7 @@
 set -u
 
 ws="${CI_WORKSPACE:-}"
-max_gb="${FLIGHT_VIS_CACHE_MAX_GB:-4}"
+max_gb="${FLIGHT_VIS_CACHE_MAX_GB:-6}"
 manifest="${CI_CARGO_MANIFEST:-server-rs/Cargo.toml}"
 
 warn() {
@@ -22,7 +22,8 @@ if [ -z "$ws" ]; then
 	exit 0
 fi
 
-eval "$(sh "$(dirname "$0")/ci-cargo-env.sh")"
+cargo_env=$(sh "$(dirname "$0")/ci-cargo-env.sh") || exit $?
+eval "$cargo_env"
 target="$CARGO_TARGET_DIR"
 cargo_home="$CARGO_HOME"
 
@@ -46,6 +47,12 @@ event="${CI_PIPELINE_EVENT:-unknown}"
 tools="${CI_TOOLS_ROOT:-/cache/tools-${event}}"
 export PATH="${tools}/bin:${PATH}"
 
+artifact_commit_dirs() {
+	find /cache/artifacts -mindepth 1 -maxdepth 1 -type d \
+		! -name '.lock-*' \
+		! -name '*.staging.*'
+}
+
 cache_bytes() {
 	if ! bytes=$(du -sb /cache 2>/dev/null | awk '{print $1}'); then
 		warn "du -sb /cache failed"
@@ -60,22 +67,23 @@ target_sweep_gb="$(awk "BEGIN {printf \"%.1f\", ${max_gb} * 5 / 8}")"
 prune_artifacts() {
 	[ -d /cache/artifacts ] || return 0
 	echo "ci-trim-cache: pruning old artifact dirs under /cache/artifacts"
-	# Drop dirs older than 24h.
-	if find /cache/artifacts -mindepth 1 -maxdepth 1 -type d -mtime +1 2>/dev/null | grep -q .; then
-		find /cache/artifacts -mindepth 1 -maxdepth 1 -type d -mtime +1 -exec rm -rf {} + || warn "artifact prune (mtime) had errors"
+	# Drop commit artifact dirs not touched in 24h (mmin, not mtime +1).
+	if find /cache/artifacts -mindepth 1 -maxdepth 1 -type d \
+		! -name '.lock-*' ! -name '*.staging.*' -mmin +1440 2>/dev/null | grep -q .; then
+		find /cache/artifacts -mindepth 1 -maxdepth 1 -type d \
+			! -name '.lock-*' ! -name '*.staging.*' -mmin +1440 -exec rm -rf {} + ||
+			warn "artifact prune (mmin) had errors"
 	fi
-	# Keep at most 8 newest commit artifact dirs.
-	count=$(find /cache/artifacts -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+	count=$(artifact_commit_dirs 2>/dev/null | wc -l | tr -d ' ')
 	if [ "$count" -gt 8 ]; then
-		find /cache/artifacts -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null |
+		artifact_commit_dirs -printf '%T@ %p\n' 2>/dev/null |
 			LC_ALL=C sort -n |
 			head -n "$((count - 8))" |
 			while read -r _ts path; do
 				rm -rf "$path" || warn "failed to remove old artifact dir ${path}"
 			done
 	fi
-	# Remove stale lock dirs.
-	find /cache/artifacts -maxdepth 1 -type d -name '.lock-*' -mmin +60 -exec rmdir {} + 2>/dev/null || true
+	find /cache/artifacts -maxdepth 1 -type d -name '.lock-*' -mmin +60 -exec rmdir {} + || true
 }
 
 log_sizes() {
@@ -113,6 +121,23 @@ trim_registry_git_deps() {
 	done
 }
 
+wipe_cache_except_protected() {
+	for entry in /cache/*; do
+		[ -e "$entry" ] || continue
+		base=$(basename "$entry")
+		case "$base" in
+		artifacts) continue ;;
+		cargo-main)
+			[ "$event" = "pull_request" ] && continue
+			;;
+		target-*-main)
+			[ "$event" = "pull_request" ] && continue
+			;;
+		esac
+		rm -rf "$entry" || warn "failed to remove ${entry}"
+	done
+}
+
 enforce_size_cap() {
 	bytes="$(cache_bytes)" || bytes=""
 	if [ -z "$bytes" ] || [ "$bytes" -le "$max_bytes" ] 2>/dev/null; then
@@ -123,8 +148,12 @@ enforce_size_cap() {
 	trim_registry_git_deps
 	bytes="$(cache_bytes)" || bytes=""
 	if [ -n "$bytes" ] && [ "$bytes" -gt "$max_bytes" ] 2>/dev/null; then
-		warn "still over cap after staged trim; wiping cache except /cache/artifacts"
-		find /cache -mindepth 1 -maxdepth 1 ! -name artifacts -exec rm -rf {} + || warn "cache wipe had errors"
+		if [ "$event" = "pull_request" ]; then
+			warn "still over cap after staged trim; PR trim skips main cargo/target dirs"
+		else
+			warn "still over cap after staged trim; wiping cache except protected dirs"
+		fi
+		wipe_cache_except_protected || warn "cache wipe had errors"
 	fi
 }
 

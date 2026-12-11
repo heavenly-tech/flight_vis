@@ -1,15 +1,10 @@
 #!/bin/sh
 # Atomically publish release binary and optionally dist/ into /cache/artifacts/<sha>-<arch>/.
+# Writers are serialized by Woodpecker concurrency.group; publish uses staging dir + rename.
 set -eu
 
 publish_dist="${CI_PUBLISH_DIST:-1}"
 dest="$(sh "$(dirname "$0")/ci-artifact-dir.sh")"
-lock="$(dirname "$dest")/.lock-$(basename "$dest")"
-
-while ! mkdir "$lock" 2>/dev/null; do
-	sleep 1
-done
-trap 'rmdir "$lock" 2>/dev/null || true' EXIT INT TERM HUP
 
 bin="server-rs/target/release/flight_vis"
 if [ ! -f "$bin" ]; then

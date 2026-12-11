@@ -2,7 +2,8 @@
 # Create shared Woodpecker cache dirs on flight_vis-ci-cache (/cache).
 set -eu
 
-eval "$(sh "$(dirname "$0")/ci-cargo-env.sh")"
+cargo_env=$(sh "$(dirname "$0")/ci-cargo-env.sh") || exit $?
+eval "$cargo_env"
 
 case "$CARGO_HOME" in
 /cache/cargo-*) ;;

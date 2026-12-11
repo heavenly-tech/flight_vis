@@ -56,7 +56,7 @@ steps:
     commands:
       - |
         set -eu
-        eval "$(sh scripts/ci-cargo-env.sh)"
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         sh scripts/ci-init-cache.sh
       - npm ci
       - sh scripts/ci-restore-artifacts.sh
