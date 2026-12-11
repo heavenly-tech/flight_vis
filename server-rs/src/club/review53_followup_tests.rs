@@ -104,7 +104,7 @@ async fn setup_fx() -> Fixture {
     }
 }
 
-/// Write a tiny deterministic flat-elevation DEM tile (SRTM-style 3x3 HGT) covering S34W071
+/// Write a tiny flat GeoTIFF DEM tile named by its south-west corner (S34W071).
 /// so fail-closed 300 ft AGL evaluation passes deterministically for test coordinates near SCTB.
 struct EnvGuard {
     key: &'static str,
@@ -131,13 +131,7 @@ impl Drop for EnvGuard {
 
 fn write_flat_dem_tile(data_dir: &std::path::Path, tile_name: &str, elevation_m: i16) {
     let dem_dir = data_dir.join("dem");
-    std::fs::create_dir_all(&dem_dir).unwrap();
-    let e = elevation_m as f64;
-    std::fs::write(
-        dem_dir.join(format!("{tile_name}.asc")),
-        format!("# {e} m flat terrain\n{e} {e} {e}\n{e} {e} {e}\n{e} {e} {e}\n"),
-    )
-    .unwrap();
+    crate::club::dem::write_flat_tile(&dem_dir, tile_name, f64::from(elevation_m));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -469,7 +463,7 @@ async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
 async fn item2_m32_omit_id_drops_previous_flight_and_pre_start_leftovers_ingest_and_osmand() {
     let mut fx = setup_fx().await;
     let _dem_guard = EnvGuard::set("FLIGHT_DATA", fx._dir.path());
-    write_flat_dem_tile(fx._dir.path(), "N34W071", 500);
+    write_flat_dem_tile(fx._dir.path(), "S34W071", 500);
 
     // Align T to whole seconds so /api/osmand second-precision timestamps are exact.
     let now_sec_ms = (now_ms() / 1000) * 1000;
@@ -1227,7 +1221,7 @@ async fn item4_l98_mismatch_throttle_saturated_skips_open_flight_context_query()
 async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_response() {
     let mut fx = setup_fx().await;
     let _dem_guard = EnvGuard::set("FLIGHT_DATA", fx._dir.path());
-    write_flat_dem_tile(fx._dir.path(), "N34W071", 500);
+    write_flat_dem_tile(fx._dir.path(), "S34W071", 500);
     let now = now_ms();
 
     let (club_a, _) = create_live_club(&fx.db, "l92-a", -33.456, -70.548).await;
@@ -1835,7 +1829,7 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
 async fn item7_l96_public_map_caps_sql_candidates_at_500() {
     let mut fx = setup_fx().await;
     let _dem_guard = EnvGuard::set("FLIGHT_DATA", fx._dir.path());
-    write_flat_dem_tile(fx._dir.path(), "N34W071", 500);
+    write_flat_dem_tile(fx._dir.path(), "S34W071", 500);
     let now = now_ms();
 
     assert_eq!(PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT, 500);
