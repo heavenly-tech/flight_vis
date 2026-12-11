@@ -8,7 +8,12 @@ when:
     branch: main
   - event: manual
 
-concurrency: 1
+labels:
+  host: omarchibald
+
+concurrency:
+  limit: 1
+  group: flight_vis-ci
 
 services:
   - name: postgres
@@ -27,7 +32,6 @@ steps:
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
-      CARGO_HOME: /cache/cargo
       CARGO_INCREMENTAL: "0"
       npm_config_cache: /cache/npm
     commands:
@@ -47,7 +51,10 @@ steps:
       FV_CI_SKIP_NPM_BUILD: "1"
       npm_config_cache: /cache/npm
     commands:
-      - sh scripts/ci-init-cache.sh
+      - |
+        set -eu
+        . scripts/ci-cargo-env.sh
+        sh scripts/ci-init-cache.sh
       - npm ci
       - sh scripts/ci-restore-artifacts.sh
       - sh scripts/ci-pg-wait.sh

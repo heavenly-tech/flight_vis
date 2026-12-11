@@ -1,22 +1,21 @@
 #!/bin/sh
-# Create shared Woodpecker cache dirs on flight_vis-ci-cache (/cache). Safe under concurrency: 1.
+# Create shared Woodpecker cache dirs on flight_vis-ci-cache (/cache).
 set -eu
 
-arch="$(uname -m)"
-target_default="/cache/target-${arch}"
+. "$(dirname "$0")/ci-cargo-env.sh"
 
-case "${CARGO_HOME:-/cache/cargo}" in
-/cache/cargo) ;;
+case "$CARGO_HOME" in
+/cache/cargo-*) ;;
 *)
-	echo "ci-init-cache: refuse (unexpected CARGO_HOME=${CARGO_HOME:-<unset>})" >&2
+	echo "ci-init-cache: refuse (unexpected CARGO_HOME=${CARGO_HOME})" >&2
 	exit 1
 	;;
 esac
 
-case "${CARGO_TARGET_DIR:-$target_default}" in
-/cache/target-*) ;;
+case "$CARGO_TARGET_DIR" in
+/cache/target-*-*) ;;
 *)
-	echo "ci-init-cache: refuse (unexpected CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-<unset>})" >&2
+	echo "ci-init-cache: refuse (unexpected CARGO_TARGET_DIR=${CARGO_TARGET_DIR})" >&2
 	exit 1
 	;;
 esac
@@ -36,13 +35,14 @@ ensure_dir() {
 	exit 1
 }
 
-ensure_dir /cache/cargo
-ensure_dir /cache/cargo/registry
-ensure_dir /cache/cargo/git
-ensure_dir "${CARGO_TARGET_DIR:-$target_default}"
+ensure_dir "$CARGO_HOME"
+ensure_dir "$CARGO_HOME/registry"
+ensure_dir "$CARGO_HOME/git"
+ensure_dir "$CARGO_TARGET_DIR"
 ensure_dir /cache/npm
 ensure_dir /cache/apt/archives
 ensure_dir /cache/apt/lists
+ensure_dir /cache/artifacts
 
 event="${CI_PIPELINE_EVENT:-unknown}"
 ensure_dir "/cache/tools-${event}"

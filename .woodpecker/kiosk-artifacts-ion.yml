@@ -7,7 +7,12 @@ when:
     branch: main
   - event: manual
 
-concurrency: 1
+labels:
+  host: omarchibald
+
+concurrency:
+  limit: 1
+  group: flight_vis-ci
 
 services:
   - name: postgres
@@ -26,7 +31,7 @@ steps:
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
-      CARGO_HOME: /cache/cargo
+      CI_ENSURE_KIOSK_ARTIFACTS: release-only
       CARGO_INCREMENTAL: "0"
       npm_config_cache: /cache/npm
     commands:
@@ -46,12 +51,18 @@ steps:
       VITE_USE_CESIUM_ION_TERRAIN: "1"
       VITE_CESIUM_ION_TOKEN:
         from_secret: vite_cesium_ion_token
-      FV_CI_SKIP_NPM_BUILD: "1"
+      FV_CI_RESTORE_DIST: "0"
       npm_config_cache: /cache/npm
     commands:
-      - sh scripts/ci-init-cache.sh
+      - |
+        set -eu
+        . scripts/ci-cargo-env.sh
+        sh scripts/ci-init-cache.sh
       - npm ci
       - sh scripts/ci-restore-artifacts.sh
+      - npm run build
+      - node scripts/verify-prod-no-kiosk-globe-stub.mjs
+      - export FV_CI_SKIP_NPM_BUILD=1
       - sh scripts/ci-pg-wait.sh
       - sh scripts/ci-pg-reset-public.sh
       - npm run capture:kiosk-cesium

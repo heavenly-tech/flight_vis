@@ -2,91 +2,130 @@
 # Best-effort trim of rebuildable workspace artifacts; bounded shared /cache (never fails the pipeline).
 set -u
 
-arch="$(uname -m)"
-target="${CARGO_TARGET_DIR:-/cache/target-${arch}}"
-cargo_home="${CARGO_HOME:-}"
 ws="${CI_WORKSPACE:-}"
 max_gb="${FLIGHT_VIS_CACHE_MAX_GB:-4}"
 manifest="${CI_CARGO_MANIFEST:-server-rs/Cargo.toml}"
 
-case "$target" in
-/cache/target-*) ;;
-*)
-	echo "ci-trim-cache: skip (unexpected CARGO_TARGET_DIR: ${target:-<unset>})" >&2
-	exit 0
-	;;
-esac
+warn() {
+	echo "ci-trim-cache: warning: $*" >&2
+}
 
-case "$cargo_home" in
-/cache/cargo) ;;
-*)
-	echo "ci-trim-cache: skip (unexpected CARGO_HOME)" >&2
-	exit 0
-	;;
-esac
+run_optional() {
+	echo "+ $*"
+	if ! "$@"; then
+		warn "$* failed (ignored)"
+	fi
+}
 
 if [ -z "$ws" ]; then
 	echo "ci-trim-cache: skip (CI_WORKSPACE unset)" >&2
 	exit 0
 fi
 
+. "$(dirname "$0")/ci-cargo-env.sh"
+target="$CARGO_TARGET_DIR"
+cargo_home="$CARGO_HOME"
+
+case "$target" in
+/cache/target-*-*) ;;
+*)
+	echo "ci-trim-cache: skip (unexpected CARGO_TARGET_DIR: ${target})" >&2
+	exit 0
+	;;
+esac
+
+case "$cargo_home" in
+/cache/cargo-*) ;;
+*)
+	echo "ci-trim-cache: skip (unexpected CARGO_HOME)" >&2
+	exit 0
+	;;
+esac
+
 event="${CI_PIPELINE_EVENT:-unknown}"
 tools="${CI_TOOLS_ROOT:-/cache/tools-${event}}"
 export PATH="${tools}/bin:${PATH}"
 
 cache_bytes() {
-	du -sb /cache 2>/dev/null | awk '{print $1}'
+	if ! bytes=$(du -sb /cache 2>/dev/null | awk '{print $1}'); then
+		warn "du -sb /cache failed"
+		return 1
+	fi
+	echo "$bytes"
 }
 
 max_bytes=$((max_gb * 1024 * 1024 * 1024))
 target_sweep_gb="$(awk "BEGIN {printf \"%.1f\", ${max_gb} * 5 / 8}")"
 
+prune_artifacts() {
+	[ -d /cache/artifacts ] || return 0
+	echo "ci-trim-cache: pruning old artifact dirs under /cache/artifacts"
+	# Drop dirs older than 24h.
+	if find /cache/artifacts -mindepth 1 -maxdepth 1 -type d -mtime +1 2>/dev/null | grep -q .; then
+		find /cache/artifacts -mindepth 1 -maxdepth 1 -type d -mtime +1 -exec rm -rf {} + || warn "artifact prune (mtime) had errors"
+	fi
+	# Keep at most 8 newest commit artifact dirs.
+	count=$(find /cache/artifacts -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+	if [ "$count" -gt 8 ]; then
+		find /cache/artifacts -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null |
+			LC_ALL=C sort -n |
+			head -n "$((count - 8))" |
+			while read -r _ts path; do
+				rm -rf "$path" || warn "failed to remove old artifact dir ${path}"
+			done
+	fi
+	# Remove stale lock dirs.
+	find /cache/artifacts -maxdepth 1 -type d -name '.lock-*' -mmin +60 -exec rmdir {} + 2>/dev/null || true
+}
+
 log_sizes() {
 	echo "ci-cache-sizes after trim (du -sh):"
-	for path in "$target" /cache/cargo/registry /cache/cargo/git /cache/npm \
+	for path in "$target" "$cargo_home/registry" "$cargo_home/git" /cache/npm /cache/artifacts \
 		/cache/tools-pull_request /cache/tools-push /cache/tools-manual; do
 		if [ -e "$path" ]; then
-			echo "  $(du -sh "$path" 2>/dev/null | awk '{print $1}')  ${path}"
+			if du -sh "$path" 2>/dev/null | awk '{print "  "$1"  '"$path"'"}'; then
+				:
+			else
+				warn "du -sh failed for ${path}"
+			fi
 		fi
 	done
 	if [ -d /cache ]; then
-		echo "  $(du -sh /cache 2>/dev/null | awk '{print $1}')  /cache (total)"
+		du -sh /cache 2>/dev/null | awk '{print "  "$1"  /cache (total)"}' || warn "du -sh /cache failed"
 	fi
 }
 
 trim_registry_git_deps() {
 	echo "ci-trim-cache: trimming registry/src, git checkouts, and target deps"
-	rm -rf /cache/cargo/registry/src 2>/dev/null || true
-	mkdir -p /cache/cargo/registry/src 2>/dev/null || true
-	if [ -d /cache/cargo/git ]; then
-		find /cache/cargo/git -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+	if ! rm -rf "$cargo_home/registry/src"; then
+		warn "rm registry/src failed"
+	fi
+	mkdir -p "$cargo_home/registry/src" || warn "mkdir registry/src failed"
+	if [ -d "$cargo_home/git" ]; then
+		find "$cargo_home/git" -mindepth 1 -maxdepth 1 -exec rm -rf {} + || warn "trim cargo/git failed"
 	fi
 	for deps_dir in "$target/debug/deps" "$target/release/deps"; do
 		if [ -d "$deps_dir" ]; then
 			echo "ci-trim-cache: removing ${deps_dir}"
-			rm -rf "$deps_dir" 2>/dev/null || true
-			mkdir -p "$deps_dir" 2>/dev/null || true
+			rm -rf "$deps_dir" || warn "rm ${deps_dir} failed"
+			mkdir -p "$deps_dir" || warn "mkdir ${deps_dir} failed"
 		fi
 	done
 }
 
 enforce_size_cap() {
-	bytes="$(cache_bytes)"
+	bytes="$(cache_bytes)" || bytes=""
 	if [ -z "$bytes" ] || [ "$bytes" -le "$max_bytes" ] 2>/dev/null; then
 		return 0
 	fi
 	echo "ci-trim-cache: /cache ${bytes} bytes > cap ${max_gb} GiB (${max_bytes} bytes)"
+	prune_artifacts
 	trim_registry_git_deps
-	bytes="$(cache_bytes)"
+	bytes="$(cache_bytes)" || bytes=""
 	if [ -n "$bytes" ] && [ "$bytes" -gt "$max_bytes" ] 2>/dev/null; then
-		echo "ci-trim-cache: WARNING still over cap after staged trim (${bytes} bytes > ${max_bytes} max); wiping /cache (preserving /cache/artifacts)" >&2
-		find /cache -mindepth 1 -maxdepth 1 ! -name artifacts -exec rm -rf {} + 2>/dev/null || true
+		warn "still over cap after staged trim; wiping cache except /cache/artifacts"
+		find /cache -mindepth 1 -maxdepth 1 ! -name artifacts -exec rm -rf {} + || warn "cache wipe had errors"
 	fi
-}
-
-run_optional() {
-	echo "+ $*"
-	"$@" || echo "ci-trim-cache: warning: $* failed (ignored)" >&2
 }
 
 cd "$ws" || {
@@ -94,28 +133,32 @@ cd "$ws" || {
 	exit 0
 }
 
-if ! command -v jq >/dev/null 2>&1; then
-	echo "ci-trim-cache: jq missing; skipping workspace cargo clean -p" >&2
-else
+prune_artifacts
+
+if command -v jq >/dev/null 2>&1; then
 	echo "ci-trim-cache: cargo clean -p for workspace packages (from cargo metadata)"
 	pkgs=$(cargo metadata --manifest-path "$manifest" --format-version 1 --no-deps |
-		jq -r '(.workspace_members // [.packages[0].id])[] as $id | .packages[] | select(.id == $id) | .name' 2>/dev/null ||
+		jq -r '(.workspace_members // [.packages[0].id])[] as $id | .packages[] | select(.id == $id) | .name' ||
 		true)
 	for pkg in $pkgs; do
 		[ -n "$pkg" ] || continue
 		run_optional cargo clean -p "$pkg" --manifest-path "$manifest"
 	done
+else
+	warn "jq missing; skipping workspace cargo clean -p"
 fi
 
 echo "ci-trim-cache: removing incremental directories under ${target}"
-find "$target" -path '*/incremental' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+if ! find "$target" -path '*/incremental' -type d -prune -exec rm -rf {} +; then
+	warn "incremental cleanup had errors"
+fi
 
 if command -v cargo-sweep >/dev/null 2>&1 || cargo sweep --help >/dev/null 2>&1; then
 	echo "ci-trim-cache: cargo sweep (--installed, --maxsize)"
 	run_optional cargo sweep --installed "$ws"
 	run_optional cargo sweep --maxsize "${target_sweep_gb}GiB" "$ws"
 else
-	echo "ci-trim-cache: cargo-sweep missing; skipping sweep" >&2
+	warn "cargo-sweep missing; skipping sweep"
 fi
 
 enforce_size_cap

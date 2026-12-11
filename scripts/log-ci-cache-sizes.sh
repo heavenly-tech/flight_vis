@@ -4,8 +4,9 @@ set -eu
 
 event="${CI_PIPELINE_EVENT:-unknown}"
 tools="${CI_TOOLS_ROOT:-/cache/tools-${event}}"
-arch="$(uname -m)"
-target="${CARGO_TARGET_DIR:-/cache/target-${arch}}"
+. "$(dirname "$0")/ci-cargo-env.sh"
+target="$CARGO_TARGET_DIR"
+cargo_home="$CARGO_HOME"
 
 echo "ci-cache-sizes (du -sh; du -sb is apparent on-disk bytes):"
 
@@ -21,13 +22,8 @@ log_one() {
 }
 
 log_one target "$target"
-if [ -n "${CARGO_HOME:-}" ]; then
-	log_one registry "${CARGO_HOME}/registry"
-	log_one git "${CARGO_HOME}/git"
-else
-	log_one registry /cache/cargo/registry
-	log_one git /cache/cargo/git
-fi
+log_one registry "${cargo_home}/registry"
+log_one git "${cargo_home}/git"
 log_one npm /cache/npm
 log_one tools "$tools"
 if [ -d /cache ]; then

@@ -1,5 +1,8 @@
-# CI on Woodpecker agents omarchibald (linux/amd64) and Pablo's Mac mini (linux/arm64).
+# CI on Woodpecker agent omarchibald (linux/amd64); label host=omarchibald pins all flight_vis workflows.
 # Shared named volume flight_vis-ci-cache per runner; CARGO_TARGET_DIR is arch-specific.
+labels:
+  host: omarchibald
+
 when:
   - event: pull_request
   - event: push
@@ -8,8 +11,9 @@ when:
     branch: preview/*
   - event: manual
 
-# Serialize pipelines on this workflow so concurrent jobs do not corrupt /cache.
-concurrency: 1
+concurrency:
+  limit: 1
+  group: flight_vis-ci
 
 services:
   - name: postgres
@@ -59,7 +63,6 @@ steps:
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
-      CARGO_HOME: /cache/cargo
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
@@ -166,12 +169,17 @@ steps:
       - sh scripts/ci-link-release-bin.sh
       - chmod +x server-rs/target/release/flight_vis
       - node scripts/e2e-seed.mjs
+      - npm ci
       - npm run test:e2e
 
   - name: ci-artifacts
     image: alpine:3.20
     pull: false
     depends_on: [rust, frontend]
+    when:
+      - event: push
+        branch: main
+      - event: manual
     volumes:
       - flight_vis-ci-cache:/cache
     commands:
@@ -194,7 +202,6 @@ steps:
       - flight_vis-ci-cache:/cache
     environment:
       CI_WORKSPACE: ${CI_WORKSPACE}
-      CARGO_HOME: /cache/cargo
       CARGO_INCREMENTAL: "0"
       FLIGHT_VIS_CACHE_MAX_GB: "4"
       CI_TOOLS_ROOT: /cache/tools-${CI_PIPELINE_EVENT}
@@ -203,5 +210,5 @@ steps:
       - |
         set -eu
         . scripts/ci-cargo-env.sh
-      - sh scripts/ci-ensure-tools.sh sweep
-      - sh scripts/ci-trim-cache.sh
+        sh scripts/ci-ensure-tools.sh sweep || echo "ci-cache-trim: warning: cargo-sweep setup failed (ignored)" >&2
+        sh scripts/ci-trim-cache.sh
