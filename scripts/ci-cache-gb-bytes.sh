@@ -1,6 +1,5 @@
 #!/bin/sh
 # Validate FLIGHT_VIS_CACHE_MAX_GB and convert GiB → bytes (no interpolation into awk source).
-CI_CACHE_MAX_GB_DEFAULT=3.5
 
 ci_cache_max_gb_invalid() {
 	raw="$1"
@@ -22,11 +21,11 @@ ci_cache_max_gb_invalid() {
 	return 1
 }
 
-ci_normalize_cache_max_gb() {
-	raw="${1:-${FLIGHT_VIS_CACHE_MAX_GB:-$CI_CACHE_MAX_GB_DEFAULT}}"
+# Print valid GiB cap on stdout; exit 1 if unset, empty, or invalid (fail closed — no default).
+ci_parse_cache_max_gb() {
+	raw="${1-}"
 	if ci_cache_max_gb_invalid "$raw"; then
-		echo "ci-cache-max-gb: warning: invalid FLIGHT_VIS_CACHE_MAX_GB=${raw}; using ${CI_CACHE_MAX_GB_DEFAULT}" >&2
-		raw="$CI_CACHE_MAX_GB_DEFAULT"
+		return 1
 	fi
 	printf '%s' "$raw"
 }
@@ -39,4 +38,20 @@ ci_cache_max_bytes_from_gb() {
 ci_cache_sweep_max_gib_from_gb() {
 	g="$1"
 	awk -v g="$g" 'BEGIN { printf "%.1f", g * 5 / 8 }'
+}
+
+# Disk bytes (1-byte blocks) for cap checks; matches host ci-clean. Falls back to du -sk×1024.
+ci_du_disk_bytes() {
+	path="$1"
+	if bytes=$(du -s --block-size=1 "$path" 2>/dev/null | awk '{print $1}'); then
+		[ -n "$bytes" ] || return 1
+		printf '%s' "$bytes"
+		return 0
+	fi
+	if kib=$(du -sk "$path" 2>/dev/null | awk '{print $1}'); then
+		[ -n "$kib" ] || return 1
+		echo "$((kib * 1024))"
+		return 0
+	fi
+	return 1
 }

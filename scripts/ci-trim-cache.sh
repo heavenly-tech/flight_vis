@@ -6,14 +6,18 @@ ws="${CI_WORKSPACE:-}"
 manifest="${CI_CARGO_MANIFEST:-server-rs/Cargo.toml}"
 
 . "$(dirname "$0")/ci-cache-gb-bytes.sh"
-# Shared volume hard cap is 4 GiB (host ci-clean); trim below that so main runs are not wiped idle.
-max_gb=$(ci_normalize_cache_max_gb "${FLIGHT_VIS_CACHE_MAX_GB:-}")
-max_bytes=$(ci_cache_max_bytes_from_gb "$max_gb")
-target_sweep_gb=$(ci_cache_sweep_max_gib_from_gb "$max_gb")
 
 warn() {
 	echo "ci-trim-cache: warning: $*" >&2
 }
+
+if ! max_gb=$(ci_parse_cache_max_gb "${FLIGHT_VIS_CACHE_MAX_GB:-}"); then
+	warn "invalid or unset FLIGHT_VIS_CACHE_MAX_GB; skipping trim (fail closed, cache unchanged)"
+	exit 0
+fi
+# Shared volume hard cap is 4 GiB (host ci-clean); trim below that so main runs are not wiped idle.
+max_bytes=$(ci_cache_max_bytes_from_gb "$max_gb")
+target_sweep_gb=$(ci_cache_sweep_max_gib_from_gb "$max_gb")
 
 run_optional() {
 	echo "+ $*"
@@ -59,11 +63,24 @@ artifact_commit_dirs() {
 }
 
 cache_bytes() {
-	if ! bytes=$(du -sb /cache 2>/dev/null | awk '{print $1}'); then
-		warn "du -sb /cache failed"
+	if ! bytes=$(ci_du_disk_bytes /cache); then
+		warn "du disk-bytes for /cache failed"
 		return 1
 	fi
 	echo "$bytes"
+}
+
+purge_pr_cache_dirs_on_push() {
+	[ "$event" = "push" ] || return 0
+	echo "ci-trim-cache: push event; removing PR cache dirs (cargo-pr, target-*-pr, tools-pull_request)"
+	for entry in /cache/*; do
+		[ -e "$entry" ] || continue
+		base=$(basename "$entry")
+		case "$base" in
+		cargo-pr | tools-pull_request) rm -rf "$entry" || warn "failed to remove ${entry}" ;;
+		target-*-pr) rm -rf "$entry" || warn "failed to remove ${entry}" ;;
+		esac
+	done
 }
 
 prune_artifacts() {
@@ -90,7 +107,7 @@ prune_artifacts() {
 }
 
 log_sizes() {
-	echo "ci-cache-sizes after trim (du -sh):"
+	echo "ci-cache-sizes after trim (du -sh; cap uses du -s --block-size=1):"
 	for path in "$target" "$cargo_home/registry" "$cargo_home/git" /cache/npm /cache/artifacts \
 		/cache/tools-pull_request /cache/tools-push /cache/tools-manual; do
 		if [ -e "$path" ]; then
@@ -170,6 +187,8 @@ cd "$ws" || {
 	echo "ci-trim-cache: skip (cannot cd to CI_WORKSPACE)" >&2
 	exit 0
 }
+
+purge_pr_cache_dirs_on_push
 
 prune_artifacts
 

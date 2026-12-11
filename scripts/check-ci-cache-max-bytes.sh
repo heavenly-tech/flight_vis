@@ -34,15 +34,22 @@ if command -v busybox >/dev/null 2>&1 && busybox awk 'BEGIN { exit 0 }' 2>/dev/n
 	test_bytes "6 GiB (busybox)" 6 6442450944 busybox awk
 fi
 
-norm=$(ci_normalize_cache_max_gb "3.5")
-[ "$norm" = "3.5" ] || fail "normalize 3.5 => $norm"
+parsed=$(ci_parse_cache_max_gb "3.5") || fail "parse 3.5 failed"
+[ "$parsed" = "3.5" ] || fail "parse 3.5 => $parsed"
 
 for bad in '' '3,5' garbage '-1' '..1' '1.2.3'; do
-	norm=$(ci_normalize_cache_max_gb "$bad" 2>/dev/null || true)
-	[ "$norm" = "3.5" ] || fail "normalize invalid ${bad} => $norm"
+	if parsed=$(ci_parse_cache_max_gb "$bad" 2>/dev/null); then
+		fail "parse must reject invalid ${bad} (got ${parsed})"
+	fi
 done
 
-bytes=$(ci_cache_max_bytes_from_gb "$(ci_normalize_cache_max_gb)")
-[ "$bytes" = "3758096384" ] || fail "default bytes => $bytes"
+bytes=$(ci_cache_max_bytes_from_gb "$(ci_parse_cache_max_gb "3.5")")
+[ "$bytes" = "3758096384" ] || fail "3.5 GiB bytes => $bytes"
 
-echo "ci-cache-max-bytes: awk GiB conversion and FLIGHT_VIS_CACHE_MAX_GB fallback ok"
+tmp=$(mktemp -d)
+printf x >"$tmp/f"
+bytes=$(ci_du_disk_bytes "$tmp") || fail "ci_du_disk_bytes failed"
+[ "$bytes" -ge 1 ] 2>/dev/null || fail "ci_du_disk_bytes unexpected: $bytes"
+rm -rf "$tmp"
+
+echo "ci-cache-max-bytes: awk GiB conversion, fail-closed parse, and du disk bytes ok"
