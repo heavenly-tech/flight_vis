@@ -6,6 +6,7 @@
 /** @type {Readonly<Record<string, HtmlCspKind>>} */
 export const HTML_CSP_ROUTE_TABLE = Object.freeze({
   "/index.html": "globe",
+  "/home.html": "globe",
   "/__spa_index__": "globe",
   "/share-flight.html": "globe",
   "/embed/3d": "globe",

@@ -6,7 +6,7 @@ import { stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({
   locale: "es-CL",
-  extraHTTPHeaders: { "Accept-Language": "es" },
+  extraHTTPHeaders: { "Accept-Language": "es-CL,es;q=0.9" },
 });
 
 async function countPaintedCanvasPixels(page: Page, selector: string): Promise<number> {

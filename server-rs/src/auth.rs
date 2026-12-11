@@ -169,6 +169,18 @@ pub fn login_destination_after_account_auth(input: &str) -> String {
     safe
 }
 
+/// Default signed-in landing when `next` normalizes to `/` (map-first home).
+pub const ACCOUNT_HOME_PATH: &str = "/home.html";
+
+pub fn account_login_landing_path(input: &str) -> String {
+    let dest = login_destination_after_account_auth(input);
+    if dest == "/" {
+        ACCOUNT_HOME_PATH.to_string()
+    } else {
+        dest
+    }
+}
+
 pub fn safe_next(input: &str) -> String {
     let raw = input.trim();
     let value = percent_decode_path(raw);
@@ -333,6 +345,8 @@ mod tests {
         assert_eq!(safe_next("/%5Cevil"), "/");
         assert_eq!(safe_next("/\t/evil"), "/");
         assert_eq!(safe_next("/\n/evil"), "/");
+        assert_eq!(account_login_landing_path("/"), "/home.html");
+        assert_eq!(account_login_landing_path("/vuelo-5"), "/vuelo-5");
         assert_eq!(
             login_destination_after_account_auth("/club-admin-kiosk-layout.html"),
             "/club-screen.html?layoutEdit=1"

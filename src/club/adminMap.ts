@@ -91,7 +91,7 @@ export function mountDeleteClubSection(
         const dest =
           typeof payload.redirect === "string" && payload.redirect.trim()
             ? safeNextPath(payload.redirect)
-            : "/account-clubs.html";
+            : "/home.html";
         navigated = true;
         navigate(dest);
         return;

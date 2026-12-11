@@ -5,9 +5,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/build-i18n-paint.mjs",
     "dev": "vite",
     "dev:api": "cargo run --manifest-path server-rs/Cargo.toml",
-    "prebuild": "node scripts/build-egm96-grid.mjs",
+    "prebuild": "node scripts/build-egm96-grid.mjs && node scripts/build-i18n-paint.mjs",
     "brand:compose": "python3 branding/source/extract-chart-vector.py && python3 scripts/compose-brand-svgs.py",
     "brand:check": "python3 scripts/check-brand-land-iou.py",
     "export:icons": "python3 scripts/compose-brand-svgs.py && node scripts/export-icons.mjs",
@@ -30,6 +31,7 @@
     "test": "cargo test --manifest-path server-rs/Cargo.toml"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.56.0",
     "@resvg/resvg-js": "^2.6.2",
     "@types/pngjs": "^6.0.5",

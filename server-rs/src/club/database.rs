@@ -166,7 +166,9 @@ pub(crate) async fn acquire_test_pg_integration_lock() -> tokio::sync::MutexGuar
 pub async fn run_migrations(pool: &PgPool) -> Result<(), DbConnectError> {
     #[cfg(test)]
     let _migrate_guard = TEST_MIGRATE_LOCK.lock().await;
+    // Staging may apply PR #78's 000042 (drop webauthn) before this branch's 000043 lands in git.
     sqlx::migrate!("./migrations")
+        .set_ignore_missing(true)
         .run(pool)
         .await
         .map_err(|e| DbConnectError::Sqlx(sqlx::Error::Migrate(Box::new(e))))

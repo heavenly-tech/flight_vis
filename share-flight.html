@@ -6,10 +6,10 @@
     <title data-i18n="sharePage.title">flight_vis · vuelo compartido</title>
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/node_modules/cesium/Build/Cesium/Widgets/widgets.css" />
-    <style>#cesiumContainer { width: 100%; height: min(70vh, 560px); }</style>
   </head>
   <body class="fv-page">
-    <main style="padding:1rem">
+    <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <main id="main-content" class="fv-padded-main">
       <h1 id="title" data-i18n="sharePage.title">Vuelo compartido</h1>
       <div id="cesiumContainer"></div>
       <p id="status" class="muted" role="status" aria-live="polite"></p>

@@ -48,6 +48,32 @@ const authProxy: Record<string, string | ProxyOptions> = {
   "/club/screen": api,
 };
 
+const JS_CAP_SRC = "/js-cap.js";
+const I18N_PAINT_SRC = "/i18n-paint.js";
+
+function injectAfterHeadOpen(html: string, snippet: string): string {
+  if (/<head>\s*\n/.test(html)) {
+    return html.replace(/<head>\s*\n/, `<head>\n${snippet}`);
+  }
+  return html.replace("</head>", `${snippet}  </head>`);
+}
+
+function localePaintPlugin(): Plugin {
+  return {
+    name: "locale-paint-inject",
+    transformIndexHtml(html) {
+      let out = html;
+      if (!out.includes(JS_CAP_SRC)) {
+        out = injectAfterHeadOpen(out, `    <script src="${JS_CAP_SRC}"></script>\n`);
+      }
+      if (!out.includes(I18N_PAINT_SRC)) {
+        out = injectAfterHeadOpen(out, `    <script src="${I18N_PAINT_SRC}"></script>\n`);
+      }
+      return out;
+    },
+  };
+}
+
 function liveSpaFallback(): Plugin {
   const rewrite = (req: IncomingMessage, _res: ServerResponse, next: () => void) => {
     const raw = req.url ?? "";
@@ -216,6 +242,7 @@ export default defineConfig({
     ),
   },
   plugins: [
+    localePaintPlugin(),
     liveSpaFallback(),
     clubAdminHtmlGatePlugin(process.env.FLIGHT_VIS_API_ORIGIN ?? api),
     viteStaticCopy({
@@ -247,6 +274,7 @@ export default defineConfig({
         login: path.resolve(root, "login.html"),
         loginLegacy: path.resolve(root, "login-legacy.html"),
         accountClubs: path.resolve(root, "account-clubs.html"),
+        home: path.resolve(root, "home.html"),
         account: path.resolve(root, "account.html"),
         app: path.resolve(root, "app.html"),
         clubPilot: path.resolve(root, "club-pilot.html"),

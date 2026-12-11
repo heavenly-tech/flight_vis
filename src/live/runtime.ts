@@ -39,7 +39,7 @@ export type LiveHost = {
   afterSeek: () => void;
   refreshHud: () => void;
   refreshProfile: () => void;
-  setStatus: (text: string | null) => void;
+  setStatus: (text: string | null, opts?: { error?: boolean }) => void;
   setFlightName: (text: string) => void;
   enableFollow: () => void;
   refreshLibrary: () => Promise<void>;
@@ -92,14 +92,16 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
   const trimTz = document.querySelector<HTMLParagraphElement>("#live-trim-tz")!;
   const timelineEdge = document.querySelector<HTMLElement>("#timeline-live-edge")!;
 
-  function setLiveStatus(text: string | null): void {
+  function setLiveStatus(text: string | null, opts?: { error?: boolean }): void {
     if (!text) {
       liveStatus.hidden = true;
       liveStatus.textContent = "";
+      liveStatus.classList.remove("status-error");
       return;
     }
     liveStatus.hidden = false;
     liveStatus.textContent = text;
+    liveStatus.classList.toggle("status-error", Boolean(opts?.error));
   }
 
   function applyLangUi(): void {
@@ -304,14 +306,14 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
       initial = await fetchLiveFixes(id);
     } catch (error) {
       if (error instanceof Error && error.message === "auth") {
-        host.setStatus(msg("loginRequired", lang));
+        host.setStatus(msg("loginRequired", lang), { error: true });
         return;
       }
-      host.setStatus(msg("notFound", lang));
+      host.setStatus(msg("notFound", lang), { error: true });
       return;
     }
     if (initial === null) {
-      host.setStatus(msg("notFound", lang));
+      host.setStatus(msg("notFound", lang), { error: true });
       setLiveStatus(null);
       return;
     }
@@ -328,14 +330,14 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
       onReconnect: () => setLiveStatus(msg("reconnecting", lang)),
       onError: async (status) => {
         if (status === 401) {
-          host.setStatus(msg("loginRequired", lang));
+          host.setStatus(msg("loginRequired", lang), { error: true });
           setLiveStatus(null);
           stream?.close();
           stream = null;
           return;
         }
         if (status === 404) {
-          host.setStatus(msg("notFound", lang));
+          host.setStatus(msg("notFound", lang), { error: true });
           setLiveStatus(null);
           active = false;
           stream?.close();
@@ -426,7 +428,7 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
       await startSession(pick.id);
     } catch (error) {
       if (error instanceof Error && error.message === "auth") {
-        host.setStatus(msg("loginRequired", lang));
+        host.setStatus(msg("loginRequired", lang), { error: true });
         return;
       }
       host.setStatus(msg("noLiveSessions", lang));
@@ -441,7 +443,7 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
     host.setFlightName(t("globe.liveSession"));
     const auth = host.getAuth();
     if (!auth.authenticated) {
-      host.setStatus(msg("loginRequired", lang));
+      host.setStatus(msg("loginRequired", lang), { error: true });
       window.setTimeout(() => {
         window.location.href = loginUrl(`/live/${id}`);
       }, 900);

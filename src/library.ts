@@ -71,6 +71,7 @@ export function mountLibrary(opts: {
   let currentSlug: string | null = opts.currentSlug();
   let renaming: FlightListItem | null = null;
   let deleting: LibraryEntry | null = null;
+  let listLoaded = false;
 
   function setOpen(open: boolean): void {
     panel.hidden = !open;
@@ -116,6 +117,17 @@ export function mountLibrary(opts: {
       hint.textContent = t("globe.libraryLocalCount", { count: visible.length });
     }
 
+    if (listLoaded && !visible.length) {
+      const empty = document.createElement("li");
+      empty.className = "library-empty fv-empty";
+      empty.setAttribute("role", "status");
+      const title = document.createElement("p");
+      title.className = "fv-empty__title";
+      title.textContent = auth.authenticated ? t("globe.libraryNoSaved") : t("globe.libraryLoginHint");
+      empty.append(title);
+      listEl.append(empty);
+    }
+
     for (const item of visible) {
       const isLocal = Boolean(item.local || isLocalSlug(item.slug));
       const row = document.createElement("li");
@@ -143,7 +155,8 @@ export function mountLibrary(opts: {
 
       const actions = document.createElement("div");
       actions.className = "library-item-actions";
-      if (!isLocal && auth.canManageLibrary) {
+      const owned = Boolean(item.accountOwned);
+      if (!isLocal && (auth.canManageLibrary || owned)) {
         const renameBtn = document.createElement("button");
         renameBtn.type = "button";
         renameBtn.className = "chip";
@@ -151,7 +164,7 @@ export function mountLibrary(opts: {
         renameBtn.addEventListener("click", () => openRename(item));
         actions.append(renameBtn);
       }
-      if (isLocal || auth.canManageLibrary) {
+      if (isLocal || auth.canManageLibrary || owned) {
         const deleteBtn = document.createElement("button");
         deleteBtn.type = "button";
         deleteBtn.className = "chip danger";
@@ -187,6 +200,7 @@ export function mountLibrary(opts: {
     const localItems = localRows.map(mapLocal);
     if (!auth.authenticated) {
       items = localItems;
+      listLoaded = true;
       render();
       return;
     }
@@ -197,14 +211,18 @@ export function mountLibrary(opts: {
       items = localItems;
       flash(error instanceof Error ? error.message : t("globe.libraryCouldNotList"));
     }
+    listLoaded = true;
     render();
   }
 
   function openRename(item: LibraryEntry): void {
-    if (item.local || isLocalSlug(item.slug) || !opts.getAuth().canManageLibrary) return;
+    const owned = Boolean(item.accountOwned);
+    if (item.local || isLocalSlug(item.slug)) return;
+    if (!owned && !opts.getAuth().canManageLibrary) return;
     renaming = item;
     renameName.value = item.name;
     renameSlug.value = item.slug;
+    renameSlug.disabled = owned;
     renameWarn.hidden = true;
     renameWarn.textContent = "";
     renameOverwrite.hidden = true;
@@ -215,7 +233,8 @@ export function mountLibrary(opts: {
 
   function openDelete(item: LibraryEntry): void {
     const isLocal = Boolean(item.local || isLocalSlug(item.slug));
-    if (!isLocal && !opts.getAuth().canManageLibrary) return;
+    const owned = Boolean(item.accountOwned);
+    if (!isLocal && !owned && !opts.getAuth().canManageLibrary) return;
     deleting = item;
     const label = isLocal
       ? item.name || item.slug
@@ -229,13 +248,14 @@ export function mountLibrary(opts: {
   async function applyRename(overwrite: boolean): Promise<void> {
     if (!renaming) return;
     const name = renameName.value.trim();
-    const slug = normalizeSlug(renameSlug.value);
+    const owned = Boolean(renaming.accountOwned);
+    const slug = owned ? renaming.slug : normalizeSlug(renameSlug.value);
     if (!name) {
       renameWarn.hidden = false;
       renameWarn.textContent = t("globe.libraryNameRequired");
       return;
     }
-    if (!isValidSlug(slug)) {
+    if (!owned && !isValidSlug(slug)) {
       renameWarn.hidden = false;
       renameWarn.textContent = t("globe.librarySlugInvalid");
       return;
@@ -346,7 +366,8 @@ export function mountLibrary(opts: {
     const target = deleting;
     deleting = null;
     const isLocal = Boolean(target.local || isLocalSlug(target.slug));
-    if (!isLocal && !opts.getAuth().canManageLibrary) {
+    const owned = Boolean(target.accountOwned);
+    if (!isLocal && !owned && !opts.getAuth().canManageLibrary) {
       return;
     }
     void (async () => {
