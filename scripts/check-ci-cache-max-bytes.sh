@@ -52,4 +52,13 @@ bytes=$(ci_du_disk_bytes "$tmp") || fail "ci_du_disk_bytes failed"
 [ "$bytes" -ge 1 ] 2>/dev/null || fail "ci_du_disk_bytes unexpected: $bytes"
 rm -rf "$tmp"
 
-echo "ci-cache-max-bytes: awk GiB conversion, fail-closed parse, and du disk bytes ok"
+trim_sh="$root/scripts/ci-trim-cache.sh"
+grep -q 'cargo_workspace_dir' "$trim_sh" || fail "ci-trim-cache.sh must set cargo_workspace_dir from repo manifest"
+grep -q 'cargo sweep --installed "\$cargo_workspace_dir"' "$trim_sh" ||
+	fail "cargo sweep --installed must use cargo_workspace_dir (server-rs)"
+grep -q 'cargo sweep --maxsize.*"\$cargo_workspace_dir"' "$trim_sh" ||
+	fail "cargo sweep --maxsize must use cargo_workspace_dir (server-rs)"
+grep -q 'cargo metadata --manifest-path "\$manifest_path"' "$trim_sh" ||
+	fail "cargo metadata must use absolute manifest_path under CI_WORKSPACE"
+
+echo "ci-cache-max-bytes: awk GiB conversion, fail-closed parse, du disk bytes, and trim paths ok"
