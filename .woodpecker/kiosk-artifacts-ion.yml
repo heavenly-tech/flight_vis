@@ -20,9 +20,22 @@ services:
       - 5432
 
 steps:
+  - name: ensure-kiosk-artifacts
+    image: rust:1.100.1-bookworm
+    pull: false
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      CARGO_HOME: /cache/cargo
+      CARGO_INCREMENTAL: "0"
+      npm_config_cache: /cache/npm
+    commands:
+      - sh scripts/ci-ensure-kiosk-artifacts.sh
+
   - name: kiosk-screenshots-ion
     image: flight_vis-ci-playwright:1.65.1-noble
     pull: false
+    depends_on: [ensure-kiosk-artifacts]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
