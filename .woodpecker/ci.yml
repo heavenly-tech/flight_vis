@@ -1,7 +1,19 @@
-# CI on Woodpecker agents omarchibald (linux/amd64) and Pablo's Mac mini (linux/arm64).
-# Images are pinned multi-arch tags; steps run on whichever agent picks the pipeline.
+# CI on Woodpecker agent omarchibald (linux/amd64); label host=omarchibald pins all flight_vis workflows.
+# Shared named volume flight_vis-ci-cache per runner; CARGO_TARGET_DIR is arch-specific.
+labels:
+  host: omarchibald
+
 when:
-  - event: [push, pull_request]
+  - event: pull_request
+  - event: push
+    branch: main
+  - event: push
+    branch: preview/*
+  - event: manual
+
+concurrency:
+  limit: 1
+  group: flight_vis-ci
 
 services:
   - name: postgres
@@ -14,50 +26,103 @@ services:
       - 5432
 
 steps:
-  - name: policy-lints
+  - name: node-deps
     image: node:22.23.5-bookworm
+    pull: false
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      npm_config_cache: /cache/npm
     commands:
+      - sh scripts/ci-init-cache.sh
       - npm ci
       - node scripts/install-woodpecker-cli.mjs
+
+  - name: policy-lints
+    image: node:22.23.5-bookworm
+    pull: false
+    depends_on: [node-deps]
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      npm_config_cache: /cache/npm
+    commands:
       - export PATH="$PWD/.woodpecker-bin:$PATH"
       - npm run lint:toolchain
       - npm run lint:e2e
       - npm run lint:ci
+      - npm run lint:ci-docker-inputs
       - npm run lint:woodpecker
       - npm run lint:woodpecker-secrets
+      - sh scripts/check-kiosk-workflow.sh
 
   - name: rust
     image: rust:1.100.1-bookworm
-    depends_on: [policy-lints]
+    pull: false
+    volumes:
+      - flight_vis-ci-cache:/cache
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     commands:
-      - apt-get update && apt-get install -y --no-install-recommends ffmpeg libssl-dev pkg-config postgresql-client
-      - cargo fmt --manifest-path server-rs/Cargo.toml -- --check
       - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+        sh scripts/ci-init-cache.sh
+        sh scripts/ci-apt-install.sh rust
+        sh scripts/ci-pg-wait.sh
         PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 <<'SQL'
         DROP DATABASE IF EXISTS flight_vis_owner_test;
         DROP ROLE IF EXISTS flightvis;
         CREATE ROLE flightvis LOGIN NOSUPERUSER PASSWORD 'flightvis_ci_test';
         CREATE DATABASE flight_vis_owner_test OWNER flightvis;
         SQL
+      - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+        cargo fmt --manifest-path server-rs/Cargo.toml -- --check
+      - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
         DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
           cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
-      - cargo test --manifest-path server-rs/Cargo.toml
-      - cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
-      - cargo build --release --manifest-path server-rs/Cargo.toml
+      - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+        cargo test --manifest-path server-rs/Cargo.toml
+      - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+        cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
+      - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+        cargo build --release --manifest-path server-rs/Cargo.toml
+      - sh scripts/ci-link-release-bin.sh
+      - sh scripts/log-ci-cache-sizes.sh
 
   - name: frontend
     image: node:22.23.5-bookworm
-    depends_on: [rust]
+    pull: false
+    depends_on: [node-deps]
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      npm_config_cache: /cache/npm
     commands:
-      - npm ci
       - npm run build
 
   - name: dist-guards
     image: node:22.23.5-bookworm
+    pull: false
     depends_on: [frontend]
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      npm_config_cache: /cache/npm
     commands:
       - node scripts/verify-prod-no-kiosk-globe-stub.mjs
       - node scripts/check-dist-inline.mjs
@@ -79,35 +144,73 @@ steps:
       - node scripts/check-globe-csp.mjs
       - node scripts/check-csp-html-dist.mjs
 
-  # Host Docker socket on Woodpecker agents; native arch image per agent (amd64 vs arm64).
   - name: docker-image
     image: docker:27.4.1-cli
-    depends_on: [dist-guards]
+    pull: false
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
-      - docker build -t flight_vis:ci .
-      - docker run --rm flight_vis:ci /app/flight_vis check-i18n
+      - sh scripts/ci-docker-image.sh
 
   - name: e2e
     image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-    depends_on: [docker-image]
+    pull: false
+    depends_on: [rust, frontend]
+    volumes:
+      - flight_vis-ci-cache:/cache
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
+      npm_config_cache: /cache/npm
       FLIGHT_VIS_E2E_SERVER_BIN: server-rs/target/release/flight_vis
     commands:
-      - |
-        apt-get -o Acquire::Retries=5 update
-        apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg postgresql-client
+      - sh scripts/ci-apt-install.sh playwright
+      - sh scripts/ci-pg-wait.sh
+      - sh scripts/ci-pg-reset-public.sh
+      - sh scripts/ci-link-release-bin.sh
       - chmod +x server-rs/target/release/flight_vis
-      - |
-        PGPASSWORD=postgres psql -h postgres -U postgres -v ON_ERROR_STOP=1 -d flight_vis_test <<'SQL'
-        DROP SCHEMA public CASCADE;
-        CREATE SCHEMA public;
-        GRANT ALL ON SCHEMA public TO postgres;
-        GRANT ALL ON SCHEMA public TO public;
-        SQL
       - node scripts/e2e-seed.mjs
       - npm ci
       - npm run test:e2e
+
+  - name: ci-artifacts
+    image: alpine:3.20
+    pull: false
+    depends_on: [rust, frontend]
+    when:
+      - event: push
+        branch: main
+      - event: manual
+    volumes:
+      - flight_vis-ci-cache:/cache
+    commands:
+      - sh scripts/ci-publish-artifacts.sh
+
+  - name: cache-trim
+    image: rust:1.100.1-bookworm
+    pull: false
+    when:
+      - status: [success, failure]
+    depends_on:
+      - policy-lints
+      - rust
+      - frontend
+      - dist-guards
+      - docker-image
+      - e2e
+      - name: ci-artifacts
+        optional: true
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      CI_WORKSPACE: ${CI_WORKSPACE}
+      CARGO_INCREMENTAL: "0"
+      FLIGHT_VIS_CACHE_MAX_GB: "6"
+      CI_TOOLS_ROOT: /cache/tools-${CI_PIPELINE_EVENT}
+      PATH: /cache/tools-${CI_PIPELINE_EVENT}/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    commands:
+      - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+        sh scripts/ci-ensure-tools.sh sweep || echo "ci-cache-trim: warning: cargo-sweep setup failed (ignored)" >&2
+        sh scripts/ci-trim-cache.sh

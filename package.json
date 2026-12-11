@@ -19,6 +19,7 @@
     "lint:e2e": "node scripts/check-e2e-setup.mjs",
     "lint:toolchain": "node scripts/check-rust-toolchain.mjs",
     "lint:ci": "node scripts/check-ci-once.mjs",
+    "lint:ci-docker-inputs": "node scripts/check-ci-docker-inputs.mjs",
     "lint:woodpecker": "woodpecker-cli lint",
     "lint:woodpecker-secrets": "node scripts/check-woodpecker-secrets.mjs",
     "test:unit": "vitest run",

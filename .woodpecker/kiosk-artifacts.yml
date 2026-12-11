@@ -1,6 +1,19 @@
-# Real-Cesium kiosk PR screenshots; artifacts land under artifacts/kiosk in the repo workspace.
+# Real-Cesium kiosk screenshots; artifacts land under artifacts/kiosk in the repo workspace.
+# Reuses release binary + dist/ published by the ci workflow on flight_vis-ci-cache.
+depends_on:
+  - ci
+
 when:
-  - event: [push, pull_request]
+  - event: push
+    branch: main
+  - event: manual
+
+labels:
+  host: omarchibald
+
+concurrency:
+  limit: 1
+  group: flight_vis-ci
 
 services:
   - name: postgres
@@ -13,19 +26,37 @@ services:
       - 5432
 
 steps:
+  - name: ensure-kiosk-artifacts
+    image: rust:1.100.1-bookworm
+    pull: false
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      CARGO_INCREMENTAL: "0"
+      npm_config_cache: /cache/npm
+    commands:
+      - sh scripts/ci-ensure-kiosk-artifacts.sh
+
   - name: kiosk-screenshots
-    image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    image: flight_vis-ci-playwright:1.65.1-noble
+    pull: false
+    depends_on: [ensure-kiosk-artifacts]
+    volumes:
+      - flight_vis-ci-cache:/cache
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       FLIGHT_CLUB_SLUG: demo
       FLIGHT_CLUB_SEED_DEMO: "1"
       FV_KIOSK_ARTIFACT_DIR: artifacts/kiosk
+      FV_CI_SKIP_NPM_BUILD: "1"
+      npm_config_cache: /cache/npm
     commands:
       - |
-        apt-get -o Acquire::Retries=5 update
-        apt-get -o Acquire::Retries=5 install -y --no-install-recommends build-essential ca-certificates curl ffmpeg libssl-dev pkg-config postgresql-client
-      - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
-      - export PATH="$HOME/.cargo/bin:$PATH" && rustup toolchain install
-      - npm ci && npm run build
-      - cargo build --release --manifest-path server-rs/Cargo.toml
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+        sh scripts/ci-init-cache.sh
+      - npm ci
+      - sh scripts/ci-restore-artifacts.sh
+      - sh scripts/ci-pg-wait.sh
+      - sh scripts/ci-pg-reset-public.sh
       - npm run capture:kiosk-cesium
