@@ -36,6 +36,7 @@ import { lerpAngle, wrapAngle, type FollowMode } from "./follow";
 import { createGlobeScene } from "./globeScene";
 import { computeTagLabelLayouts } from "./tagLayout";
 import { e2eGlobeHooksEnabled, markGlobePainted } from "../e2eGlobeHooks";
+import { createPublicTrailLayer, type PublicTrailDraw } from "./publicTrailLayer";
 
 export type FlightViewer = {
   setFlight: (flight: Flight, colorMode: ColorMode, trim?: TrimRange, fly?: boolean) => Promise<void>;
@@ -61,6 +62,9 @@ export type FlightViewer = {
   stepQuality: (fps: number) => void;
   appendLivePoints: (newPoints: TrackPoint[]) => Promise<void>;
   setAccuracyDim: (thresholdM: number) => void;
+  setPublicTrails: (flights: readonly PublicTrailDraw[], opts?: { fly?: boolean }) => void;
+  clearPublicTrails: () => void;
+  clearRecordedFlight: () => void;
   getAircraftPosition: () => { lon: number; lat: number; alt: number } | null;
   resize: () => void;
   destroy: () => void;
@@ -82,6 +86,7 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
     onPostRender: e2eGlobeHooksEnabled() ? markGlobePainted : undefined,
   });
   const viewer = globe.widget;
+  const publicTrails = createPublicTrailLayer(viewer);
 
   let flight: Flight | null = null;
   let colorMode: ColorMode = "altitude";
@@ -371,6 +376,31 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
     );
   }
 
+  function clearRecordedFlight(): void {
+    following = false;
+    captured = false;
+    hasSmoothTarget = false;
+    unlockCamera();
+    clearChunks();
+    if (craft) {
+      viewer.entities.remove(craft);
+      craft = undefined;
+    }
+    for (const entity of tagEntities) viewer.entities.remove(entity);
+    tagEntities = [];
+    flight = null;
+    trim = null;
+    tags = [];
+    linePoints = [];
+    linePositions = [];
+    lineColors = [];
+    allPositions = [];
+    trackPositions = [];
+    drawnTagKey = "";
+    hasTarget = false;
+    requestRender();
+  }
+
   function clearChunks(): void {
     for (const chunk of trackChunks) viewer.scene.primitives.remove(chunk);
     trackChunks = [];
@@ -612,6 +642,7 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
 
   return {
     setFlight: async (next, mode, nextTrim, fly = true) => {
+      publicTrails.clear();
       following = false;
       captured = false;
       hasSmoothTarget = false;
@@ -711,6 +742,18 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
       if (!flight || !trim) return;
       void rebuildTrack(flight, colorMode, trim);
     },
+    setPublicTrails: (flights, opts) => {
+      if (flights.length === 0) {
+        publicTrails.clear();
+        return;
+      }
+      if (flight) clearRecordedFlight();
+      publicTrails.setFlights(flights, opts);
+    },
+    clearPublicTrails: () => {
+      publicTrails.clear();
+    },
+    clearRecordedFlight,
     getAircraftPosition: () => {
       if (!craft?.position) return null;
       const cart = craft.position.getValue(viewer.clock.currentTime);
@@ -726,6 +769,7 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
       globe.resize();
     },
     destroy: () => {
+      publicTrails.destroy();
       removeCameraMoveEnd();
       pickHandler.destroy();
       globe.destroy();

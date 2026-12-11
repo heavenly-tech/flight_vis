@@ -1,4 +1,5 @@
 import { loginUrl } from "../api";
+import { liveResourcePath, normalizeLiveSessions } from "./liveSessions";
 import type { LiveFix, LiveSessionSummary } from "./types";
 
 export async function listLiveSessions(): Promise<LiveSessionSummary[]> {
@@ -9,12 +10,11 @@ export async function listLiveSessions(): Promise<LiveSessionSummary[]> {
   if (!res.ok) {
     throw new Error("Could not list live sessions");
   }
-  const body = (await res.json()) as { sessions?: LiveSessionSummary[] };
-  return body.sessions ?? [];
+  return normalizeLiveSessions(await res.json());
 }
 
 export async function fetchLiveFixes(sessionId: string): Promise<LiveFix[] | null> {
-  const res = await fetch(`/api/live/${encodeURIComponent(sessionId)}/fixes`, {
+  const res = await fetch(liveResourcePath(sessionId, "fixes"), {
     credentials: "same-origin",
   });
   if (res.status === 401) throw new Error("auth");
@@ -25,7 +25,7 @@ export async function fetchLiveFixes(sessionId: string): Promise<LiveFix[] | nul
 }
 
 export function liveStreamUrl(sessionId: string): string {
-  return `/api/live/${encodeURIComponent(sessionId)}/stream`;
+  return liveResourcePath(sessionId, "stream");
 }
 
 export { loginUrl };
