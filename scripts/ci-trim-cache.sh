@@ -83,7 +83,8 @@ prune_artifacts() {
 				rm -rf "$path" || warn "failed to remove old artifact dir ${path}"
 			done
 	fi
-	find /cache/artifacts -maxdepth 1 -type d -name '.lock-*' -mmin +60 -exec rmdir {} + || true
+	find /cache/artifacts -mindepth 1 -maxdepth 1 -type d -name '*.staging.*' -mmin +60 -exec rm -rf {} + ||
+		warn "staging artifact prune had errors"
 }
 
 log_sizes() {
@@ -131,6 +132,12 @@ wipe_cache_except_protected() {
 			[ "$event" = "pull_request" ] && continue
 			;;
 		target-*-main)
+			[ "$event" = "pull_request" ] && continue
+			;;
+		tools-push | tools-manual)
+			[ "$event" = "pull_request" ] && continue
+			;;
+		node-v*)
 			[ "$event" = "pull_request" ] && continue
 			;;
 		esac

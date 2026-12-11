@@ -18,9 +18,9 @@ esac
 
 if [ ! -x "$root/bin/node" ]; then
 	tarball="node-v${version}-${arch}.tar.xz"
+	topdir="node-v${version}-${arch}"
 	base="https://nodejs.org/dist/v${version}"
 	echo "ci-ensure-node22: installing node v${version} (${arch}) into ${root}"
-	mkdir -p "$root"
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT INT TERM HUP
 	expected=$(curl -fsSL "${base}/SHASUMS256.txt" | awk -v f="$tarball" '$2 == f { print $1; exit }')
@@ -33,7 +33,13 @@ if [ ! -x "$root/bin/node" ]; then
 		echo "ci-ensure-node22: SHA256 mismatch for ${tarball}" >&2
 		exit 1
 	fi
-	tar -xJf "${tmp}/${tarball}" --strip-components=1 -C "$root"
+	extract="${tmp}/extract"
+	mkdir -p "$extract"
+	tar -xJf "${tmp}/${tarball}" -C "$extract"
+	rm -rf "$root"
+	mv "${extract}/${topdir}" "$root"
+	rm -rf "$tmp"
+	trap - EXIT INT TERM HUP
 fi
 
 export PATH="$root/bin:$PATH"

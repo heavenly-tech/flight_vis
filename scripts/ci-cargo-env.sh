@@ -1,6 +1,6 @@
 #!/bin/sh
 # Print export statements for CARGO_HOME / CARGO_TARGET_DIR (arch + PR vs main split).
-# Usage: cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+# Usage: cargo_env=$(sh scripts/ci-cargo-env.sh); eval "$cargo_env"
 set -eu
 
 arch=$(uname -m)

@@ -28,7 +28,8 @@ docker_pipeline_files_touch_inputs() {
 	list=$(mktemp)
 	trap 'rm -f "$list"' EXIT INT TERM HUP
 
-	if ! sh "$(dirname "$0")/ci-parse-pipeline-files.sh" "$raw" >"$list" 2>/dev/null; then
+	if ! sh "$(dirname "$0")/ci-parse-pipeline-files.sh" "$raw" >"$list"; then
+		echo "ci-docker-build-inputs: CI_PIPELINE_FILES parse failed; defaulting to docker build" >&2
 		return 0
 	fi
 
