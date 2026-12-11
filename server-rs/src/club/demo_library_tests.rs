@@ -182,16 +182,18 @@ async fn demo_seed_works_when_cwd_is_not_repo() {
         .await
         .expect("account");
 
+    let repo_cwd = std::env::current_dir().expect("repo cwd");
     let work = tempfile::tempdir().expect("tempdir");
     std::env::set_current_dir(work.path()).expect("chdir");
-    let bytes = load_demo_gpx_bytes().expect("embedded bytes");
-    assert!(bytes.len() > 1000);
-    assert_eq!(
+    let seed_result = {
+        let bytes = load_demo_gpx_bytes().expect("embedded bytes");
+        assert!(bytes.len() > 1000);
         try_seed_account_demo(&db, &account_id, now)
             .await
-            .expect("seed"),
-        DemoSeedOutcome::Seeded
-    );
+            .expect("seed")
+    };
+    std::env::set_current_dir(&repo_cwd).expect("restore cwd");
+    assert_eq!(seed_result, DemoSeedOutcome::Seeded);
 }
 
 #[tokio::test]
@@ -225,13 +227,13 @@ async fn failed_demo_seed_leaves_demo_seeded_at_null() {
         .expect_err("hash conflict");
     assert!(err.to_string().contains("hash conflict"));
 
-    let marker: Option<Option<i64>> =
+    let marker: Option<i64> =
         sqlx::query_scalar("SELECT demo_seeded_at FROM accounts WHERE id = $1")
             .bind(&account_id)
             .fetch_one(&db.pool)
             .await
-            .expect("marker");
-    assert_eq!(marker, Some(None));
+            .expect("marker row");
+    assert!(marker.is_none(), "failed seed must not set demo_seeded_at");
 }
 
 #[test]
