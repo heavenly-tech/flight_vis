@@ -15,6 +15,7 @@
     "lint": "tsc --noEmit && npm run lint:i18n && npm run lint:voseo",
     "lint:voseo": "vitest run src/i18n/voseoGuard.test.ts",
     "lint:i18n": "node scripts/i18n-check.mjs",
+    "lint:hygiene": "node scripts/check-repo-hygiene.mjs",
     "lint:e2e": "node scripts/check-e2e-setup.mjs",
     "lint:toolchain": "node scripts/check-rust-toolchain.mjs",
     "lint:ci": "node scripts/check-ci-once.mjs",

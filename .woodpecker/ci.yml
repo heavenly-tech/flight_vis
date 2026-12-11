@@ -48,6 +48,7 @@ steps:
       npm_config_cache: /cache/npm
     commands:
       - export PATH="$PWD/.woodpecker-bin:$PATH"
+      - npm run lint:hygiene
       - npm run lint:toolchain
       - npm run lint:e2e
       - npm run lint:ci

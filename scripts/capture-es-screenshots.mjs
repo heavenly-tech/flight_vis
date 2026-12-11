@@ -7,7 +7,7 @@ import { chromium } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
-const outDir = process.env.SCREENSHOT_DIR ?? "/opt/cursor/artifacts/i18n-screens";
+const outDir = process.env.SCREENSHOT_DIR ?? "artifacts/i18n-screens";
 const base = process.env.PW_BASE ?? "http://127.0.0.1:5173";
 
 const pages = [

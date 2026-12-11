@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,12 +12,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REF = ROOT / "branding" / "source" / "flightvis-logo-final.png"
 SVG = ROOT / "assets/brand/flightvis-logo.svg"
-OUT_DIR = Path("/opt/cursor/artifacts")
+OUT_DIR = ROOT / os.environ.get("FV_ARTIFACT_DIR", "artifacts")
 RENDER = OUT_DIR / "pr-logo-render-1024.png"
 COMPARE = OUT_DIR / "pr-logo-compare-1024.png"
 
 
 def render_svg() -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
             "node",
