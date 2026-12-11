@@ -15,7 +15,8 @@ use super::gpx_track::{cap_library_title, FV_GPX_NS, FV_GPX_NS_LEGACY};
 /// Shared by the `Content-Length` pre-check, this route's `DefaultBodyLimit`,
 /// and `to_bytes` on `POST /api/me/flights/import`.
 pub const GPX_IMPORT_MAX_BYTES: usize = 50 * 1024 * 1024;
-pub const GPX_IMPORT_MAX_POINTS: usize = 200_000;
+/// Maximum track/rte points per GPX import (matches flightvis-client cap).
+pub const GPX_IMPORT_MAX_POINTS: usize = 500_000;
 const GPX_MAX_XML_DEPTH: u32 = 64;
 
 #[derive(Debug, Clone)]
@@ -359,6 +360,73 @@ fn oodt_to_ms(odt: OffsetDateTime) -> i64 {
     odt.unix_timestamp() * 1000 + i64::from(odt.nanosecond() / 1_000_000)
 }
 
+/// Deterministic GPX 1.1 document with exactly `point_count` `<trkpt>` elements (tests only).
+#[cfg(test)]
+pub(crate) fn synthetic_gpx_with_trkpt_count(point_count: usize) -> Vec<u8> {
+    const HEADER: &[u8] =
+        b"<?xml version=\"1.0\"?><gpx xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>";
+    const FOOTER: &[u8] = b"</trkseg></trk></gpx>";
+    let mut out = Vec::with_capacity(HEADER.len() + FOOTER.len() + point_count.saturating_mul(88));
+    out.extend_from_slice(HEADER);
+    for i in 0..point_count {
+        let day = 1 + (i / 86_400) % 28;
+        let hour = (i / 3_600) % 24;
+        let min = (i / 60) % 60;
+        let sec = i % 60;
+        let line = format!(
+            r#"<trkpt lat="-33.{lat:06}" lon="-70.{lon:06}"><time>2024-01-{day:02}T{hour:02}:{min:02}:{sec:02}Z</time></trkpt>"#,
+            lat = i % 1_000_000,
+            lon = i % 1_000_000,
+        );
+        out.extend_from_slice(line.as_bytes());
+    }
+    out.extend_from_slice(FOOTER);
+    out
+}
+
+/// ~50 MiB synthetic GPX at the point cap (pads with an XML comment when below byte cap).
+#[cfg(test)]
+pub(crate) fn synthetic_worst_case_import_gpx() -> Vec<u8> {
+    let body = synthetic_gpx_with_trkpt_count(GPX_IMPORT_MAX_POINTS);
+    if body.len() >= GPX_IMPORT_MAX_BYTES {
+        return body;
+    }
+    let marker = b"</trkseg>";
+    let pos = body
+        .windows(marker.len())
+        .rposition(|w| w == marker)
+        .expect("trkseg close");
+    let pad_inner = GPX_IMPORT_MAX_BYTES
+        .saturating_sub(body.len())
+        .saturating_sub(7);
+    let mut padded = Vec::with_capacity(GPX_IMPORT_MAX_BYTES);
+    padded.extend_from_slice(&body[..pos]);
+    padded.extend_from_slice(b"<!--");
+    padded.extend(std::iter::repeat_n(b' ', pad_inner));
+    padded.extend_from_slice(b"-->");
+    padded.extend_from_slice(&body[pos..]);
+    assert_eq!(padded.len(), GPX_IMPORT_MAX_BYTES);
+    let _ = parse_gpx_document(&padded).expect("padded worst-case GPX still parses");
+    padded
+}
+
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+fn process_rss_bytes() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status.lines().find_map(|line| {
+                let mut parts = line.split_whitespace();
+                match (parts.next(), parts.next()) {
+                    (Some("VmRSS:"), Some(kb)) => kb.parse::<u64>().ok().map(|k| k * 1024),
+                    _ => None,
+                }
+            })
+        })
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,5 +567,72 @@ mod tests {
 </gpx>"#;
         let parsed = parse_gpx_document(body.as_bytes()).unwrap();
         assert_eq!(parsed.track_name.as_deref(), Some("Track Title"));
+    }
+
+    #[test]
+    fn accepts_exactly_max_point_count() {
+        let body = synthetic_gpx_with_trkpt_count(GPX_IMPORT_MAX_POINTS);
+        let parsed = parse_gpx_document(&body).expect("at cap");
+        assert_eq!(parsed.fixes.len(), GPX_IMPORT_MAX_POINTS);
+        assert!(body.len() <= GPX_IMPORT_MAX_BYTES);
+    }
+
+    #[test]
+    fn rejects_one_point_over_max() {
+        let body = synthetic_gpx_with_trkpt_count(GPX_IMPORT_MAX_POINTS + 1);
+        assert!(matches!(
+            parse_gpx_document(&body),
+            Err(GpxParseError::TooManyPoints)
+        ));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn worst_case_two_concurrent_import_parses_stay_within_512_mib() {
+        /// Production container memory limit (documented in deploy).
+        const CONTAINER_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
+        /// Reserve for baseline process, DB pool, and allocator fragmentation.
+        const HEADROOM_BYTES: u64 = 96 * 1024 * 1024;
+        /// Steady-state API process RSS excluding a concurrent import parse peak.
+        const TYPICAL_PROCESS_RSS_BYTES: u64 = 150 * 1024 * 1024;
+        /// Two worst-case bodies plus parsed fixes while both are in memory (~207–248 MiB measured).
+        const MAX_DUAL_IMPORT_PARSE_BYTES: u64 = 260 * 1024 * 1024;
+        const CONTAINER_BUDGET_BYTES: u64 = CONTAINER_LIMIT_BYTES - HEADROOM_BYTES;
+
+        let baseline = process_rss_bytes();
+        let gpx_a = synthetic_worst_case_import_gpx();
+        let gpx_b = synthetic_worst_case_import_gpx();
+        assert_eq!(gpx_a.len(), GPX_IMPORT_MAX_BYTES);
+
+        let mut peak = process_rss_bytes();
+        let parsed_a = parse_gpx_document(&gpx_a).expect("first parse");
+        peak = peak.max(process_rss_bytes());
+        let hold_a = (gpx_a, parsed_a);
+        let parsed_b = parse_gpx_document(&gpx_b).expect("second parse");
+        peak = peak.max(process_rss_bytes());
+        let hold_b = (gpx_b, parsed_b);
+        let _ = (&hold_a, &hold_b);
+
+        let incremental = peak.saturating_sub(baseline);
+        let live_fix_bytes = std::mem::size_of::<LiveFix>();
+        let fixes_bytes = GPX_IMPORT_MAX_POINTS * live_fix_bytes * 2;
+        eprintln!(
+            "gpx_import peak memory: baseline_rss_mib={} peak_rss_mib={} incremental_rss_mib={} bodies_mib={} fixes_estimate_mib={} live_fix_bytes={}",
+            baseline / 1024 / 1024,
+            peak / 1024 / 1024,
+            incremental / 1024 / 1024,
+            (GPX_IMPORT_MAX_BYTES * 2) / 1024 / 1024,
+            fixes_bytes / 1024 / 1024,
+            live_fix_bytes,
+        );
+
+        assert!(
+            incremental <= MAX_DUAL_IMPORT_PARSE_BYTES,
+            "dual-import parse incremental VmRSS {incremental} exceeds cap {MAX_DUAL_IMPORT_PARSE_BYTES}"
+        );
+        assert!(
+            incremental + TYPICAL_PROCESS_RSS_BYTES <= CONTAINER_BUDGET_BYTES,
+            "incremental {incremental} + typical process {TYPICAL_PROCESS_RSS_BYTES} exceeds container budget {CONTAINER_BUDGET_BYTES} (512 MiB minus headroom)"
+        );
     }
 }
