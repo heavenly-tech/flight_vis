@@ -53,7 +53,7 @@ steps:
     commands:
       - |
         set -eu
-        . scripts/ci-cargo-env.sh
+        eval "$(sh scripts/ci-cargo-env.sh)"
         sh scripts/ci-init-cache.sh
       - npm ci
       - sh scripts/ci-restore-artifacts.sh

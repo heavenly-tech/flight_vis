@@ -8,7 +8,7 @@ if [ -z "$sha" ]; then
 	exit 1
 fi
 
-. "$(dirname "$0")/ci-cargo-env.sh"
+eval "$(sh "$(dirname "$0")/ci-cargo-env.sh")"
 case "$CARGO_TARGET_DIR" in
 /cache/target-x86_64-*) suffix=x86_64 ;;
 /cache/target-aarch64-*) suffix=aarch64 ;;

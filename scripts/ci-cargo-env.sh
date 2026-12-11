@@ -1,5 +1,6 @@
 #!/bin/sh
-# Source from CI Rust steps: CARGO_HOME, CARGO_TARGET_DIR (arch + event), CARGO_INCREMENTAL.
+# Print export statements for CARGO_HOME / CARGO_TARGET_DIR (arch + PR vs main split).
+# Usage: eval "$(sh scripts/ci-cargo-env.sh)"
 set -eu
 
 arch=$(uname -m)
@@ -10,6 +11,7 @@ aarch64 | arm64) arch_tag=aarch64 ;;
 esac
 
 slug="$(sh "$(dirname "$0")/ci-cache-event-slug.sh")"
-export CARGO_TARGET_DIR="/cache/target-${arch_tag}-${slug}"
-export CARGO_HOME="/cache/cargo-${slug}"
-export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
+
+printf 'export CARGO_TARGET_DIR=/cache/target-%s-%s\n' "$arch_tag" "$slug"
+printf 'export CARGO_HOME=/cache/cargo-%s\n' "$slug"
+printf 'export CARGO_INCREMENTAL=%s\n' "${CARGO_INCREMENTAL:-0}"

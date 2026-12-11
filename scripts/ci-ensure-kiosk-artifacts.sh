@@ -16,7 +16,7 @@ fi
 
 echo "ci-ensure-kiosk-artifacts: FALLBACK — artifacts missing on this agent; mode=${mode}" >&2
 
-. "$(dirname "$0")/ci-cargo-env.sh"
+eval "$(sh "$(dirname "$0")/ci-cargo-env.sh")"
 sh "$(dirname "$0")/ci-init-cache.sh"
 sh "$(dirname "$0")/ci-apt-install.sh" rust
 cargo build --release --manifest-path server-rs/Cargo.toml

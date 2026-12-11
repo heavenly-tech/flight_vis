@@ -1,7 +1,7 @@
 #!/bin/sh
 # Expose CARGO_TARGET_DIR/release/flight_vis at server-rs/target/release/flight_vis for scripts that expect it.
 set -eu
-. "$(dirname "$0")/ci-cargo-env.sh"
+eval "$(sh "$(dirname "$0")/ci-cargo-env.sh")"
 target="${CARGO_TARGET_DIR}"
 src="${target}/release/flight_vis"
 dest_dir="server-rs/target/release"

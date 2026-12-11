@@ -4,7 +4,7 @@ set -eu
 
 event="${CI_PIPELINE_EVENT:-unknown}"
 tools="${CI_TOOLS_ROOT:-/cache/tools-${event}}"
-. "$(dirname "$0")/ci-cargo-env.sh"
+eval "$(sh "$(dirname "$0")/ci-cargo-env.sh")"
 target="$CARGO_TARGET_DIR"
 cargo_home="$CARGO_HOME"
 
