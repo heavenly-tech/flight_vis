@@ -3,7 +3,8 @@
 set -u
 
 ws="${CI_WORKSPACE:-}"
-max_gb="${FLIGHT_VIS_CACHE_MAX_GB:-6}"
+# Shared volume hard cap is 4 GiB (host ci-clean); trim below that so main runs are not wiped idle.
+max_gb="${FLIGHT_VIS_CACHE_MAX_GB:-3.5}"
 manifest="${CI_CARGO_MANIFEST:-server-rs/Cargo.toml}"
 
 warn() {
@@ -61,7 +62,7 @@ cache_bytes() {
 	echo "$bytes"
 }
 
-max_bytes=$((max_gb * 1024 * 1024 * 1024))
+max_bytes=$(awk -v g="$max_gb" 'BEGIN { printf "%d", g * 1024 * 1024 * 1024 }')
 target_sweep_gb="$(awk "BEGIN {printf \"%.1f\", ${max_gb} * 5 / 8}")"
 
 prune_artifacts() {

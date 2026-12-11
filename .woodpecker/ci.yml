@@ -211,7 +211,7 @@ steps:
     environment:
       CI_WORKSPACE: ${CI_WORKSPACE}
       CARGO_INCREMENTAL: "0"
-      FLIGHT_VIS_CACHE_MAX_GB: "6"
+      FLIGHT_VIS_CACHE_MAX_GB: "3.5"
       CI_TOOLS_ROOT: /cache/tools-${CI_PIPELINE_EVENT}
       PATH: /cache/tools-${CI_PIPELINE_EVENT}/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     commands:
