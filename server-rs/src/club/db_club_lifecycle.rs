@@ -283,7 +283,7 @@ impl ClubDb {
     /// `checkin_handoff_tokens` (no FK), `checkouts`, `device_pair_tokens`, `devices`,
     /// `admin_map_prefs`, `access_requests`, `audit_log`,
     /// `magic_login_tokens` (club/pilot-scoped), `guest_sessions`, `aircraft`, `aircraft_types`,
-    /// `pilot_sessions` (invalidates `fv_club_session`), `webauthn_credentials`,
+    /// `pilot_sessions` (invalidates `fv_club_session`),
     /// `club_memberships` (`account_sessions.active_membership_id` falls back via `ON DELETE SET NULL`),
     /// `pilots`, `club_slug_history`, `club_slug_registry`, and `clubs`.
     ///
@@ -588,18 +588,9 @@ impl ClubDb {
             .await
             .map_err(|_| ClubDeleteError::Db)?;
 
-        // Pilot sessions (invalidates fv_club_session server-side), passkeys, memberships, and pilots.
+        // Pilot sessions (invalidates fv_club_session server-side), memberships, and pilots.
         sqlx::query(
             "DELETE FROM pilot_sessions
-             WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
-        )
-        .bind(club_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(|_| ClubDeleteError::Db)?;
-
-        sqlx::query(
-            "DELETE FROM webauthn_credentials
              WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
         )
         .bind(club_id)

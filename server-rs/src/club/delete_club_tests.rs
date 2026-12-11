@@ -53,7 +53,6 @@ async fn http_stack_with_superadmins(
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails,
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -341,19 +340,6 @@ async fn seed_rich_club_rows(
         )
         .await
         .unwrap();
-
-    sqlx::query(
-        "INSERT INTO webauthn_credentials (id, pilot_id, credential_id, public_key, counter, created_at)
-         VALUES ($1, $2, $3, $4, 0, $5)",
-    )
-    .bind(new_id())
-    .bind(admin_pilot_id)
-    .bind(format!("cred-{tag}-{club_id}").into_bytes())
-    .bind(b"pubkey".to_vec())
-    .bind(now)
-    .execute(&db.pool)
-    .await
-    .unwrap();
 
     let guest_pilot_id = new_id();
     sqlx::query(
@@ -665,14 +651,6 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
     assert_eq!(
         count(
             "SELECT COUNT(*)::bigint FROM admin_map_prefs WHERE pilot_id = $1",
-            admin_pid.clone()
-        )
-        .await,
-        0
-    );
-    assert_eq!(
-        count(
-            "SELECT COUNT(*)::bigint FROM webauthn_credentials WHERE pilot_id = $1",
             admin_pid.clone()
         )
         .await,

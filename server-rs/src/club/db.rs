@@ -289,7 +289,7 @@ impl ClubDb {
     async fn truncate_all(&self) -> Result<(), DbError> {
         sqlx::query(
             "TRUNCATE TABLE login_attempts, magic_send_log, password_reset_send_log, guest_sessions, magic_login_tokens, \
-             webauthn_credentials, email_suppressions, audit_log, access_requests, checkins, \
+             email_suppressions, audit_log, access_requests, checkins, \
              device_pair_tokens, flight_devices, fixes, flights, devices, checkouts, pilot_sessions, \
              account_sessions, club_memberships, admin_map_prefs, pilots, accounts, \
              distress_alert_track_points, distress_alert_events, distress_alerts, web_push_subscriptions, \

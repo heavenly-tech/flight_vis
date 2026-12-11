@@ -41,7 +41,6 @@ async fn test_router(db: ClubDb, mailer: Mailer) -> axum::Router {
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer,
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: LoginThrottle::with_max_keys(4096),
@@ -615,7 +614,13 @@ fn hidden_next(html: &str) -> String {
 }
 
 async fn wait_mail(mailer: &Mailer, email: &str) -> String {
-    for _ in 0..50 {
+    // Magic link send runs in a spawned task; under CI agent load 1s is sometimes too short.
+    let (attempts, delay_ms) = if std::env::var("CI").is_ok() {
+        (500, 20)
+    } else {
+        (50, 20)
+    };
+    for _ in 0..attempts {
         if let Some(body) = mailer
             .captured()
             .into_iter()
@@ -625,7 +630,8 @@ async fn wait_mail(mailer: &Mailer, email: &str) -> String {
         {
             return body;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
     }
     panic!("no mail for {email}");
 }

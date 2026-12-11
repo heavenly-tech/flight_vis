@@ -55,7 +55,6 @@ async fn setup() -> (axum::Router, ClubDb, crate::club::mail::Mailer) {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: mailer.clone(),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
