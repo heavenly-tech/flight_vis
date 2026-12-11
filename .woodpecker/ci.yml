@@ -197,7 +197,8 @@ steps:
       - dist-guards
       - docker-image
       - e2e
-      - ci-artifacts
+      - name: ci-artifacts
+        optional: true
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
