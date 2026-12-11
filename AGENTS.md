@@ -16,7 +16,7 @@ Do not push to `main` or `cursor/rust-rewrite-video-sync` from a review branch. 
 
 - `server-rs/` — API binary `flight_vis`
 - `src/` — viewer, library, track parsers
-- `public/samples/vuelo5.gpx` — seeded sample when that slug is missing
+- `public/samples/vuelo5.gpx` — synthetic GPX embedded at compile time; each Postgres account gets one **Vuelo demo** library row seeded on signup/backfill (not a global disk slug)
 - `dist/` — `npm run build` output, served as the SPA
 - `data/` — default flight store (gitignored)
 

@@ -8,11 +8,11 @@ Cada requisito tiene un identificador estable `R-<área>-<nnn>`.
 
 ### R-HOME-001 — Destino tras autenticación de cuenta
 
-Tras iniciar sesión con cuenta (contraseña, enlace mágico o flujo equivalente), el sistema debe llevar al piloto a `/home.html` como vista principal (mapa, modos Live y Biblioteca, estados vacíos).
+Tras iniciar sesión con cuenta (contraseña, enlace mágico o flujo equivalente), el destino post-auth se resuelve con `next` (`auth::account_login_landing_path`, `magic_web`/`form.next`). Si `next` normaliza a `/`, el sistema debe enviar al piloto a `/home.html` (mapa, modos Live y Biblioteca, estados vacíos). Si el cliente envía un `next` explícito y válido (por ejemplo `/vuelo-5` o `/club-screen.html`), ese destino prevalece y no se sustituye por `/home.html`.
 
 ### R-HOME-002 — Vuelo demo en biblioteca
 
-Cada cuenta autenticada debe tener **un** vuelo de biblioteca titulado **Vuelo demo**, equivalente a un GPX importado (renombrar, compartir y eliminar como cualquier otro vuelo). No debe existir un slug global en disco `vuelo-5` ni un fallback de GPX embebido en el globo sin slug.
+El **Vuelo demo** es un vuelo de biblioteca por cuenta, equivalente a un GPX importado (renombrar, compartir y eliminar como cualquier otro vuelo), con las reglas de semilla y marcador de **R-BIB-DEMO-001** (una sola inserción por cuenta; si el usuario lo elimina, no se vuelve a semillar). No debe existir un slug global en disco `vuelo-5` ni un fallback de GPX embebido en el globo sin slug.
 
 ### R-GLOBE-001 — Globo sin vuelo cargado
 
