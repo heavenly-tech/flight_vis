@@ -7,9 +7,9 @@ Active workflows under `.woodpecker/`:
 | `ci.yml` | `ci/woodpecker/{pr\|push}/ci` | PRs, `main`, `preview/*`, manual |
 | `kiosk-artifacts.yml` | `ci/woodpecker/push/kiosk-artifacts` | `main` push, manual (`depends_on: [ci]`) |
 
-Runners are pinned with `labels.host: omarchibald`. Shared cache volume `flight_vis-ci-cache` is trimmed in CI to about **3.5 GiB** (actual disk bytes via `du -s --block-size=1`, matching host `ci-clean`) so it stays under the host **4 GiB** cap. Invalid `FLIGHT_VIS_CACHE_MAX_GB` skips trim entirely (fail closed; cache unchanged).
+Runners are pinned with `labels.host: omarchibald`. Shared cache volume `flight_vis-ci-cache` is trimmed in CI to about **3.5 GiB** (actual disk bytes via `du -s --block-size=1`, matching host `ci-clean`) so it stays under the host **4 GiB** cap. Invalid `FLIGHT_VIS_CACHE_MAX_GB` (unset, malformed, zero, or above **3.5**) skips trim entirely (fail closed; cache unchanged).
 
-On **`push` to `main`**, `cache-trim` deletes PR-only dirs first (`cargo-pr`, `target-*-pr`, `tools-pull_request`) so `*-main` / `tools-push` survive. **PR caches start cold after a merge to `main`**, by design.
+A typical **PR** run reuses the warm `*-main` / `tools-push` dirs from the shared volume but still lands around **~5.3 GiB** on disk—above the **3.5 GiB** trim cap—so PR builds effectively stay **cold** relative to that cap; trim cannot shrink them below the cap without wiping protected main caches. On **`push` to `main`**, `cache-trim` deletes PR-only dirs first (`cargo-pr`, `target-*-pr`, `tools-pull_request`) so `*-main` / `tools-push` survive; **PR caches start cold after a merge to `main`**, by design. Pushes to other branches (e.g. `preview/*`) do not purge PR cache dirs.
 
 ## Disabled: ion kiosk screenshots
 
