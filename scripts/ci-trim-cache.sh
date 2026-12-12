@@ -3,12 +3,21 @@
 set -u
 
 ws="${CI_WORKSPACE:-}"
-max_gb="${FLIGHT_VIS_CACHE_MAX_GB:-6}"
 manifest="${CI_CARGO_MANIFEST:-server-rs/Cargo.toml}"
+
+. "$(dirname "$0")/ci-cache-gb-bytes.sh"
 
 warn() {
 	echo "ci-trim-cache: warning: $*" >&2
 }
+
+if ! max_gb=$(ci_parse_cache_max_gb "${FLIGHT_VIS_CACHE_MAX_GB:-}"); then
+	warn "invalid or unset FLIGHT_VIS_CACHE_MAX_GB; skipping trim (fail closed, cache unchanged)"
+	exit 0
+fi
+# Shared volume hard cap is 4 GiB (host ci-clean); trim below that so main runs are not wiped idle.
+max_bytes=$(ci_cache_max_bytes_from_gb "$max_gb")
+target_sweep_gb=$(ci_cache_sweep_max_gib_from_gb "$max_gb")
 
 run_optional() {
 	echo "+ $*"
@@ -54,15 +63,51 @@ artifact_commit_dirs() {
 }
 
 cache_bytes() {
-	if ! bytes=$(du -sb /cache 2>/dev/null | awk '{print $1}'); then
-		warn "du -sb /cache failed"
+	if ! bytes=$(ci_du_disk_bytes /cache); then
+		warn "du disk-bytes for /cache failed"
 		return 1
 	fi
 	echo "$bytes"
 }
 
-max_bytes=$((max_gb * 1024 * 1024 * 1024))
-target_sweep_gb="$(awk "BEGIN {printf \"%.1f\", ${max_gb} * 5 / 8}")"
+purge_pr_cache_dirs_on_push() {
+	[ "$event" = "push" ] || return 0
+	echo "ci-trim-cache: push event; scanning for PR cache dirs (cargo-pr, target-*-pr, tools-pull_request)"
+	purged=0
+	for entry in /cache/*; do
+		[ -e "$entry" ] || continue
+		base=$(basename "$entry")
+		case "$base" in
+		cargo-pr | tools-pull_request)
+			echo "ci-trim-cache: purged PR cache dir ${entry}"
+			rm -rf "$entry" || warn "failed to remove ${entry}"
+			purged=1
+			;;
+		target-*-pr)
+			echo "ci-trim-cache: purged PR cache dir ${entry}"
+			rm -rf "$entry" || warn "failed to remove ${entry}"
+			purged=1
+			;;
+		esac
+	done
+	if [ "$purged" -eq 0 ]; then
+		echo "ci-trim-cache: push event; no PR cache dirs to purge"
+	fi
+}
+
+log_cache_cap_status() {
+	bytes="$(cache_bytes)" || bytes="unknown"
+	echo "ci-trim-cache: /cache ${bytes} bytes (du --block-size=1), cap ${max_gb} GiB = ${max_bytes} bytes"
+}
+
+run_optional_cargo_sweep() {
+	desc="$1"
+	shift
+	echo "+ $*"
+	if ! "$@"; then
+		warn "${desc} failed (manifest ${manifest_path:-unknown}; cargo workspace ${cargo_workspace_dir:-unknown})"
+	fi
+}
 
 prune_artifacts() {
 	[ -d /cache/artifacts ] || return 0
@@ -83,11 +128,12 @@ prune_artifacts() {
 				rm -rf "$path" || warn "failed to remove old artifact dir ${path}"
 			done
 	fi
-	find /cache/artifacts -maxdepth 1 -type d -name '.lock-*' -mmin +60 -exec rmdir {} + || true
+	find /cache/artifacts -mindepth 1 -maxdepth 1 -type d -name '*.staging.*' -mmin +60 -exec rm -rf {} + ||
+		warn "staging artifact prune had errors"
 }
 
 log_sizes() {
-	echo "ci-cache-sizes after trim (du -sh):"
+	echo "ci-cache-sizes after trim (du -sh; cap uses du -s --block-size=1):"
 	for path in "$target" "$cargo_home/registry" "$cargo_home/git" /cache/npm /cache/artifacts \
 		/cache/tools-pull_request /cache/tools-push /cache/tools-manual; do
 		if [ -e "$path" ]; then
@@ -133,6 +179,12 @@ wipe_cache_except_protected() {
 		target-*-main)
 			[ "$event" = "pull_request" ] && continue
 			;;
+		tools-push | tools-manual)
+			[ "$event" = "pull_request" ] && continue
+			;;
+		node-v*)
+			[ "$event" = "pull_request" ] && continue
+			;;
 		esac
 		rm -rf "$entry" || warn "failed to remove ${entry}"
 	done
@@ -162,19 +214,36 @@ cd "$ws" || {
 	exit 0
 }
 
+purge_pr_cache_dirs_on_push
+
+log_cache_cap_status
+
+manifest_path="$ws/$manifest"
+if [ ! -f "$manifest_path" ]; then
+	warn "missing Cargo manifest ${manifest_path} (CI_WORKSPACE=${ws}); skipping cargo clean -p and cargo sweep"
+	manifest_path=
+	cargo_workspace_dir=
+else
+	cargo_workspace_dir=$(dirname "$manifest_path")
+fi
+
 prune_artifacts
 
-if command -v jq >/dev/null 2>&1; then
-	echo "ci-trim-cache: cargo clean -p for workspace packages (from cargo metadata)"
-	pkgs=$(cargo metadata --manifest-path "$manifest" --format-version 1 --no-deps |
+if [ -n "$manifest_path" ] && command -v jq >/dev/null 2>&1; then
+	echo "ci-trim-cache: cargo clean -p for workspace packages (cargo metadata --manifest-path ${manifest_path})"
+	pkgs=$(cargo metadata --manifest-path "$manifest_path" --format-version 1 --no-deps 2>/dev/null |
 		jq -r '(.workspace_members // [.packages[0].id])[] as $id | .packages[] | select(.id == $id) | .name' ||
 		true)
-	for pkg in $pkgs; do
-		[ -n "$pkg" ] || continue
-		run_optional cargo clean -p "$pkg" --manifest-path "$manifest"
-	done
-else
-	warn "jq missing; skipping workspace cargo clean -p"
+	if [ -z "$pkgs" ]; then
+		warn "cargo metadata --manifest-path ${manifest_path} returned no workspace package names; cargo clean -p skipped"
+	else
+		for pkg in $pkgs; do
+			[ -n "$pkg" ] || continue
+			run_optional cargo clean -p "$pkg" --manifest-path "$manifest_path"
+		done
+	fi
+elif [ -n "$manifest_path" ]; then
+	warn "jq missing; skipping workspace cargo clean -p (${manifest_path})"
 fi
 
 echo "ci-trim-cache: removing incremental directories under ${target}"
@@ -182,12 +251,14 @@ if ! find "$target" -path '*/incremental' -type d -prune -exec rm -rf {} +; then
 	warn "incremental cleanup had errors"
 fi
 
-if command -v cargo-sweep >/dev/null 2>&1 || cargo sweep --help >/dev/null 2>&1; then
-	echo "ci-trim-cache: cargo sweep (--installed, --maxsize)"
-	run_optional cargo sweep --installed "$ws"
-	run_optional cargo sweep --maxsize "${target_sweep_gb}GiB" "$ws"
+if [ -z "$cargo_workspace_dir" ]; then
+	:
+elif command -v cargo-sweep >/dev/null 2>&1 || cargo sweep --help >/dev/null 2>&1; then
+	echo "ci-trim-cache: cargo sweep (--installed, --maxsize) in ${cargo_workspace_dir}"
+	run_optional_cargo_sweep "cargo sweep --installed" cargo sweep --installed "$cargo_workspace_dir"
+	run_optional_cargo_sweep "cargo sweep --maxsize" cargo sweep --maxsize "${target_sweep_gb}GiB" "$cargo_workspace_dir"
 else
-	warn "cargo-sweep missing; skipping sweep"
+	warn "cargo-sweep missing; skipping sweep (${manifest_path})"
 fi
 
 enforce_size_cap

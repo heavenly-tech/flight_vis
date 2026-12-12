@@ -23,15 +23,15 @@ if [ "$trimmed" = "[]" ]; then
 	exit 0
 fi
 
-if command -v jq >/dev/null 2>&1; then
-	if printf '%s' "$raw" | jq -e 'type == "array"' >/dev/null 2>&1; then
-		printf '%s' "$raw" | jq -r '.[] | select(type == "string")'
+if [ "${CI_PARSE_PIPELINE_FILES_FORCE_AWK:-}" != 1 ] && command -v jq >/dev/null 2>&1; then
+	if printf '%s' "$raw" | jq -e 'type == "array" and (length == 0 or all(.[]; type == "string"))' >/dev/null 2>&1; then
+		printf '%s' "$raw" | jq -r '.[]'
 		exit 0
 	fi
 	exit 2
 fi
 
-if command -v node >/dev/null 2>&1; then
+if [ "${CI_PARSE_PIPELINE_FILES_FORCE_AWK:-}" != 1 ] && command -v node >/dev/null 2>&1; then
 	node - "$raw" <<'NODE'
 const raw = process.argv[2];
 let arr;
@@ -51,29 +51,26 @@ fi
 
 # POSIX awk: JSON array of strings only (supports \" inside strings).
 printf '%s' "$raw" | awk '
-BEGIN { ok = 0 }
-function die() { exit 2 }
-function unescape(s) {
-  gsub(/\\"/, "\"", s)
-  gsub(/\\\\/, "\\", s)
-  return s
-}
+BEGIN { ok = 0; bad = 0 }
+function die() { bad = 1; return }
 {
   line = $0
   sub(/^[ \t\r\n]+/, "", line)
   sub(/[ \t\r\n]+$/, "", line)
   if (line == "[]") exit 0
   if (substr(line, 1, 1) != "[" || substr(line, length(line), 1) != "]") die()
+  if (bad) exit
   line = substr(line, 2, length(line) - 2)
   i = 1
   n = length(line)
-  while (i <= n) {
+  while (i <= n && !bad) {
     while (i <= n && (c = substr(line, i, 1)) ~ /[ \t,]/) i++
     if (i > n) break
     if (substr(line, i, 1) != "\"") die()
+    if (bad) break
     i++
     s = ""
-    while (i <= n) {
+    while (i <= n && !bad) {
       c = substr(line, i, 1)
       if (c == "\\") {
         i++
@@ -88,14 +85,17 @@ function unescape(s) {
       }
       if (c == "\"") {
         i++
-        print unescape(s)
+        print s
         break
       }
       s = s c
       i++
     }
   }
-  ok = 1
+  if (!bad) ok = 1
 }
-END { if (ok != 1 && NR > 0) exit 0 }
+END {
+  if (bad) exit 2
+  if (!ok) exit 2
+}
 '

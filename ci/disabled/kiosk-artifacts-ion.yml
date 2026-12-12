@@ -1,3 +1,8 @@
+# DISABLED: flight_vis has no Woodpecker secret `vite_cesium_ion_token`, so Woodpecker
+# fails to load push pipelines while this file lives under .woodpecker/. Re-enable by
+# adding the secret on the CI server, moving this file back to .woodpecker/, and
+# removing the guard in scripts/check-kiosk-workflow.sh that blocks ion under .woodpecker/.
+#
 # Optional ion-terrain kiosk screenshots on the default branch only (needs repo secret).
 depends_on:
   - ci
@@ -56,7 +61,8 @@ steps:
     commands:
       - |
         set -eu
-        cargo_env=$(sh scripts/ci-cargo-env.sh) && eval "$cargo_env"
+        cargo_env=$(sh scripts/ci-cargo-env.sh)
+        eval "$cargo_env"
         sh scripts/ci-init-cache.sh
       - npm ci
       - sh scripts/ci-restore-artifacts.sh

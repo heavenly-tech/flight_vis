@@ -4,7 +4,7 @@ set -eu
 
 mode="${1:-}"
 usage() {
-	echo "usage: scripts/ci-apt-install.sh rust|playwright" >&2
+	echo "usage: scripts/ci-apt-install.sh rust|playwright|jq" >&2
 	exit 2
 }
 
@@ -14,6 +14,9 @@ rust)
 	;;
 playwright)
 	pkgs="ffmpeg postgresql-client"
+	;;
+jq)
+	pkgs="jq"
 	;;
 *) usage ;;
 esac
@@ -33,4 +36,9 @@ apt-get \
 	-o Dir::State::lists=/cache/apt/lists \
 	-o Acquire::Retries=5 \
 	-y --no-install-recommends install $pkgs
-command -v psql pg_isready ffmpeg >/dev/null
+case "$mode" in
+jq) command -v jq >/dev/null ;;
+*)
+	command -v psql pg_isready ffmpeg >/dev/null
+	;;
+esac

@@ -9,7 +9,7 @@ eval "$cargo_env"
 target="$CARGO_TARGET_DIR"
 cargo_home="$CARGO_HOME"
 
-echo "ci-cache-sizes (du -sh; du -sb is apparent on-disk bytes):"
+echo "ci-cache-sizes (du -sh; cap checks use du -s --block-size=1 on /cache):"
 
 log_one() {
 	label="$1"
