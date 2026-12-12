@@ -47,7 +47,7 @@ grep -q 'cargo sweep --installed "\$cargo_workspace_dir"' "$trim_sh" ||
 	fail "cargo sweep --installed must use cargo_workspace_dir (server-rs)"
 grep -q 'cargo sweep --maxsize.*"\$cargo_workspace_dir"' "$trim_sh" ||
 	fail "cargo sweep --maxsize must use cargo_workspace_dir (server-rs)"
-grep -q 'cargo metadata --manifest-path "\$manifest_path"' "$trim_sh" ||
-	fail "cargo metadata must use absolute manifest_path under CI_WORKSPACE"
+grep -q 'cargo clean -p flight_vis --manifest-path "\$manifest_path"' "$trim_sh" ||
+	fail "cargo clean -p flight_vis must use absolute manifest_path under CI_WORKSPACE"
 
 echo "ci-cache-max-bytes: awk GiB conversion, fail-closed parse, du disk bytes, and trim paths ok"
