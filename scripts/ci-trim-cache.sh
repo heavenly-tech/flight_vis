@@ -72,7 +72,8 @@ cache_bytes() {
 
 purge_pr_cache_dirs_on_push() {
 	[ "$event" = "push" ] || return 0
-	echo "ci-trim-cache: push event; scanning for PR cache dirs (cargo-pr, target-*-pr, tools-pull_request)"
+	[ "${CI_COMMIT_BRANCH:-}" = "main" ] || return 0
+	echo "ci-trim-cache: push to main; scanning for PR cache dirs (cargo-pr, target-*-pr, tools-pull_request)"
 	purged=0
 	for entry in /cache/*; do
 		[ -e "$entry" ] || continue
@@ -91,7 +92,7 @@ purge_pr_cache_dirs_on_push() {
 		esac
 	done
 	if [ "$purged" -eq 0 ]; then
-		echo "ci-trim-cache: push event; no PR cache dirs to purge"
+		echo "ci-trim-cache: push to main; no PR cache dirs to purge"
 	fi
 }
 
@@ -229,21 +230,9 @@ fi
 
 prune_artifacts
 
-if [ -n "$manifest_path" ] && command -v jq >/dev/null 2>&1; then
-	echo "ci-trim-cache: cargo clean -p for workspace packages (cargo metadata --manifest-path ${manifest_path})"
-	pkgs=$(cargo metadata --manifest-path "$manifest_path" --format-version 1 --no-deps 2>/dev/null |
-		jq -r '(.workspace_members // [.packages[0].id])[] as $id | .packages[] | select(.id == $id) | .name' ||
-		true)
-	if [ -z "$pkgs" ]; then
-		warn "cargo metadata --manifest-path ${manifest_path} returned no workspace package names; cargo clean -p skipped"
-	else
-		for pkg in $pkgs; do
-			[ -n "$pkg" ] || continue
-			run_optional cargo clean -p "$pkg" --manifest-path "$manifest_path"
-		done
-	fi
-elif [ -n "$manifest_path" ]; then
-	warn "jq missing; skipping workspace cargo clean -p (${manifest_path})"
+if [ -n "$manifest_path" ]; then
+	echo "ci-trim-cache: cargo clean -p flight_vis (--manifest-path ${manifest_path})"
+	run_optional cargo clean -p flight_vis --manifest-path "$manifest_path"
 fi
 
 echo "ci-trim-cache: removing incremental directories under ${target}"

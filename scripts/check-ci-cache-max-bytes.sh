@@ -10,34 +10,23 @@ fail() {
 	exit 1
 }
 
-bytes_with_awk() {
-	gb=$1
-	shift
-	"$@" -v g="$gb" 'BEGIN { printf "%.0f", g * 1024 * 1024 * 1024 }'
-}
+command -v awk >/dev/null 2>&1 || fail "missing awk on PATH"
 
 test_bytes() {
 	label=$1
 	gb=$2
 	want=$3
-	shift 3
-	got=$(bytes_with_awk "$gb" "$@")
-	[ "$got" = "$want" ] || fail "$label ($*): ${gb} GiB => got $got want $want"
+	got=$(ci_cache_max_bytes_from_gb "$gb")
+	[ "$got" = "$want" ] || fail "$label: ${gb} GiB => got $got want $want"
 }
 
-command -v awk >/dev/null 2>&1 || fail "missing awk on PATH"
-test_bytes "3.5 GiB (mawk)" 3.5 3758096384 awk
-test_bytes "6 GiB (mawk)" 6 6442450944 awk
-
-if command -v busybox >/dev/null 2>&1 && busybox awk 'BEGIN { exit 0 }' 2>/dev/null; then
-	test_bytes "3.5 GiB (busybox)" 3.5 3758096384 busybox awk
-	test_bytes "6 GiB (busybox)" 6 6442450944 busybox awk
-fi
+test_bytes "3.5 GiB" 3.5 3758096384
+test_bytes "6 GiB" 6 6442450944
 
 parsed=$(ci_parse_cache_max_gb "3.5") || fail "parse 3.5 failed"
 [ "$parsed" = "3.5" ] || fail "parse 3.5 => $parsed"
 
-for bad in '' '3,5' garbage '-1' '..1' '1.2.3'; do
+for bad in '' '3,5' garbage '-1' '..1' '1.2.3' 0 00 0.0 5; do
 	if parsed=$(ci_parse_cache_max_gb "$bad" 2>/dev/null); then
 		fail "parse must reject invalid ${bad} (got ${parsed})"
 	fi
@@ -58,7 +47,7 @@ grep -q 'cargo sweep --installed "\$cargo_workspace_dir"' "$trim_sh" ||
 	fail "cargo sweep --installed must use cargo_workspace_dir (server-rs)"
 grep -q 'cargo sweep --maxsize.*"\$cargo_workspace_dir"' "$trim_sh" ||
 	fail "cargo sweep --maxsize must use cargo_workspace_dir (server-rs)"
-grep -q 'cargo metadata --manifest-path "\$manifest_path"' "$trim_sh" ||
-	fail "cargo metadata must use absolute manifest_path under CI_WORKSPACE"
+grep -q 'cargo clean -p flight_vis --manifest-path "\$manifest_path"' "$trim_sh" ||
+	fail "cargo clean -p flight_vis must use absolute manifest_path under CI_WORKSPACE"
 
 echo "ci-cache-max-bytes: awk GiB conversion, fail-closed parse, du disk bytes, and trim paths ok"
