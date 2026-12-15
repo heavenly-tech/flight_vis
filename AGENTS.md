@@ -27,7 +27,7 @@ npm install
 npm run dev:api    # cargo run, port 8080
 npm run dev        # Vite on 5173, proxies /api /login /logout
 npm test           # cargo test
-npm run build      # tsc --noEmit && vite build
+npm run build      # tsc --noEmit && vitest run && vite build
 npm start          # cargo run --release
 cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
 docker build .

@@ -12,4 +12,6 @@ data
 server-rs/target/
 server-rs/.cargo-home/
 test-results/
+artifacts/
 scripts/data/*.geojson
+scripts/__pycache__/

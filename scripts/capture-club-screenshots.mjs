@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 const base = process.env.SCREENSHOT_BASE ?? "http://127.0.0.1:8080";
-const outDir = "/opt/cursor/artifacts/club-screenshots";
+const outDir = process.env.SCREENSHOT_DIR ?? "artifacts/club-screenshots";
 
 async function login(page, email) {
   const res = await page.request.post(`${base}/api/club/login`, {

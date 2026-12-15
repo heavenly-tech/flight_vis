@@ -1,6 +1,6 @@
 /**
  * Manual / agent artifact capture with REAL Cesium (no VITE_E2E_SKIP_GLOBE).
- * Run: FV_KIOSK_ARTIFACT_DIR=/opt/cursor/artifacts npm run capture:kiosk-cesium
+ * Run: FV_KIOSK_ARTIFACT_DIR=artifacts/kiosk npm run capture:kiosk-cesium
  */
 import { expect, test } from "@playwright/test";
 import {
@@ -36,7 +36,7 @@ async function waitForRealKioskGlobe(page: import("@playwright/test").Page) {
 }
 
 test("capture real Cesium kiosk PR screenshots", async ({ page }) => {
-  test.skip(!KIOSK_ARTIFACT_DIR, "FV_KIOSK_ARTIFACT_DIR or /opt/cursor/artifacts required");
+  test.skip(!KIOSK_ARTIFACT_DIR, "FV_KIOSK_ARTIFACT_DIR required");
 
   let layout = { x: 0.76, y: 0.76, size: 0.22, rev: 1, checkinQrVisible: true };
   await stubArcgisTiles(page);
