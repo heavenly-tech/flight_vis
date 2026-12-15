@@ -59,6 +59,7 @@ async fn test_router(db: ClubDb, mailer: Mailer) -> Router {
         public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_inflight: std::sync::Arc::new(crate::club::GpxImportInflight::default()),
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer,

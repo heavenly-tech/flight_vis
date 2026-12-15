@@ -186,6 +186,7 @@ async fn pending_club_rejects_pilot_register_slug() {
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        gpx_import_inflight: std::sync::Arc::new(crate::club::GpxImportInflight::default()),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -259,6 +260,7 @@ async fn suspended_club_register_returns_suspended() {
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        gpx_import_inflight: std::sync::Arc::new(crate::club::GpxImportInflight::default()),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -337,6 +339,7 @@ async fn club_register_verify_email_link_api_path_signs_in() {
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        gpx_import_inflight: std::sync::Arc::new(crate::club::GpxImportInflight::default()),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),

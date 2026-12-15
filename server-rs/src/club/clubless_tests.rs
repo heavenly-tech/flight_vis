@@ -83,6 +83,7 @@ async fn setup_harness() -> TestHarness {
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        gpx_import_inflight: std::sync::Arc::new(crate::club::GpxImportInflight::default()),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
@@ -2508,6 +2509,7 @@ async fn m29_login_adjacent_throttles_evict_at_cap_while_public_live_trails_reje
             crate::OverflowPolicy::RejectNew,
         ),
         gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
+        gpx_import_inflight: std::sync::Arc::new(crate::club::GpxImportInflight::default()),
         account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
             crate::OverflowPolicy::RejectNew,
         ),
