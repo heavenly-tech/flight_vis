@@ -22,7 +22,9 @@ const apiEnv = {
 export default defineConfig({
   testDir: "e2e",
   timeout: 120_000,
-  workers: 1,
+  // Parallel workers across independent screenshot tests/projects (shared API is read-mostly).
+  fullyParallel: true,
+  workers: 4,
   projects: [
     {
       name: "kiosk-cesium-artifacts",

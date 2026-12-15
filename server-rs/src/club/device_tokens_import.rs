@@ -101,9 +101,7 @@ impl ClubDb {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serial_test::serial;
 
-    #[serial]
     #[tokio::test]
     async fn device_token_import_idempotent() {
         let db = ClubDb::open_test().await.unwrap();

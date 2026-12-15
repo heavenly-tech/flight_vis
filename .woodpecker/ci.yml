@@ -1,8 +1,7 @@
-# CI on Woodpecker agent omarchibald (linux/amd64); label host=omarchibald pins all flight_vis workflows.
+# CI on any Woodpecker agent (omarchibald amd64 or Mac mini arm64). Cache paths are arch-split.
+# Pre-bake apt deps: docker/ci/rust-bookworm.Dockerfile → flight_vis-ci-rust:1.100.1-bookworm
+# and docker/ci/playwright-e2e.Dockerfile → flight_vis-ci-playwright:1.65.1-noble (host-local tags).
 # Shared named volume flight_vis-ci-cache per runner; CARGO_TARGET_DIR is arch-specific.
-labels:
-  host: omarchibald
-
 when:
   - event: pull_request
   - event: push
@@ -60,7 +59,7 @@ steps:
       - sh scripts/check-kiosk-workflow.sh
 
   - name: rust
-    image: rust:1.100.1-bookworm
+    image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
     volumes:
       - flight_vis-ci-cache:/cache
@@ -70,11 +69,14 @@ steps:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      CI_TOOLS_ROOT: /cache/tools-${CI_PIPELINE_EVENT}
+      PATH: /cache/tools-${CI_PIPELINE_EVENT}/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     commands:
       - |
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
+        export PATH="${CI_TOOLS_ROOT}/bin:${PATH}"
         sh scripts/ci-init-cache.sh
         sh scripts/ci-apt-install.sh rust
         sh scripts/ci-pg-wait.sh
@@ -93,25 +95,44 @@ steps:
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
+        export PATH="${CI_TOOLS_ROOT}/bin:${PATH}"
+        sh scripts/ci-ensure-tools.sh nextest
         DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
           cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
       - |
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
-        cargo test --manifest-path server-rs/Cargo.toml
+        export PATH="${CI_TOOLS_ROOT}/bin:${PATH}"
+        sh scripts/ci-ensure-tools.sh nextest
+        # Owner smoke test runs in the dedicated step above with the NOSUPERUSER URL.
+        cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml --profile ci \
+          -E 'not test(flightvis_owner_migrations)'
       - |
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
         cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
+      - sh scripts/log-ci-cache-sizes.sh
+
+  - name: release-build
+    image: flight_vis-ci-rust:1.100.1-bookworm
+    pull: false
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      CI: "true"
+      CARGO_INCREMENTAL: "0"
+      CI_CARGO_TARGET_SUFFIX: release-build
+    commands:
       - |
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
+        sh scripts/ci-init-cache.sh
+        sh scripts/ci-apt-install.sh rust
         cargo build --release --manifest-path server-rs/Cargo.toml
       - sh scripts/ci-link-release-bin.sh
-      - sh scripts/log-ci-cache-sizes.sh
 
   - name: frontend
     image: node:22.23.5-bookworm
@@ -162,9 +183,9 @@ steps:
       - sh scripts/ci-docker-image.sh
 
   - name: e2e
-    image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    image: flight_vis-ci-playwright:1.65.1-noble
     pull: false
-    depends_on: [rust, frontend]
+    depends_on: [release-build, frontend]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -172,6 +193,7 @@ steps:
       CI: "true"
       npm_config_cache: /cache/npm
       FLIGHT_VIS_E2E_SERVER_BIN: server-rs/target/release/flight_vis
+      CI_CARGO_TARGET_SUFFIX: release-build
     commands:
       - sh scripts/ci-apt-install.sh playwright
       - sh scripts/ci-pg-wait.sh
@@ -185,24 +207,27 @@ steps:
   - name: ci-artifacts
     image: alpine:3.20
     pull: false
-    depends_on: [rust, frontend]
+    depends_on: [release-build, frontend]
     when:
       - event: push
         branch: main
       - event: manual
     volumes:
       - flight_vis-ci-cache:/cache
+    environment:
+      CI_CARGO_TARGET_SUFFIX: release-build
     commands:
       - sh scripts/ci-publish-artifacts.sh
 
   - name: cache-trim
-    image: rust:1.100.1-bookworm
+    image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
     when:
       - status: [success, failure]
     depends_on:
       - policy-lints
       - rust
+      - release-build
       - frontend
       - dist-guards
       - docker-image

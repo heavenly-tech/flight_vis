@@ -3,7 +3,6 @@
 use crate::club::db::now_ms;
 use crate::club::db_memberships_admin::{ADMIN_INVITE_PURPOSE, PILOT_INVITE_PURPOSE};
 use crate::club::{auth, auth::hash_password, ClubDb};
-use serial_test::serial;
 
 async fn http_stack(db: ClubDb) -> (axum::Router, crate::AppState, ClubDb) {
     use crate::{
@@ -160,7 +159,6 @@ fn invite_token_from_mailer(state: &crate::AppState, invitee: &str) -> String {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_admin_invite_becomes_admin_only_after_magic_consume() {
     use axum::{
         body::Body,
@@ -251,7 +249,6 @@ async fn http_admin_invite_becomes_admin_only_after_magic_consume() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_admin_promote_demote_remove() {
     use axum::{
         body::Body,
@@ -342,7 +339,6 @@ async fn http_admin_promote_demote_remove() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_last_admin_demote_and_remove_blocked() {
     use axum::{
         body::Body,
@@ -375,7 +371,6 @@ async fn http_last_admin_demote_and_remove_blocked() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_concurrent_demote_two_admins_one_last_admin() {
     use axum::{
         body::Body,
@@ -450,7 +445,6 @@ async fn http_concurrent_demote_two_admins_one_last_admin() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_non_admin_membership_ops_forbidden() {
     use axum::{
         body::Body,
@@ -512,7 +506,6 @@ async fn http_non_admin_membership_ops_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_club_creator_account_login_after_verify() {
     use axum::{
         body::{to_bytes, Body},
@@ -565,7 +558,6 @@ async fn http_club_creator_account_login_after_verify() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_pilot_invite_captures_mail_consumes_as_pilot_and_audits() {
     use axum::{
         body::{to_bytes, Body},
@@ -758,7 +750,6 @@ async fn http_pilot_invite_captures_mail_consumes_as_pilot_and_audits() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_pilot_invite_token_cannot_be_consumed_as_admin() {
     use axum::{
         body::Body,
@@ -825,7 +816,6 @@ async fn http_pilot_invite_token_cannot_be_consumed_as_admin() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_pilot_invite_unknown_role_is_noop_and_csrf_rejected() {
     use axum::{
         body::{to_bytes, Body},
@@ -905,7 +895,6 @@ async fn http_pilot_invite_unknown_role_is_noop_and_csrf_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_pilot_invite_existing_admin_stays_admin_and_cross_club_isolated() {
     use axum::{
         body::{to_bytes, Body},

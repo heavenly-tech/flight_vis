@@ -3,10 +3,8 @@
 use crate::club::auth::hash_password;
 use crate::club::db::LoginError;
 use crate::club::{auth, auth::new_id, db::now_ms, ClubDb};
-use serial_test::serial;
 
 #[tokio::test]
-#[serial]
 async fn signup_on_existing_magic_only_does_not_set_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -33,7 +31,6 @@ async fn signup_on_existing_magic_only_does_not_set_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn unverified_account_cannot_password_login_or_switch_club() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -90,7 +87,6 @@ async fn unverified_account_cannot_password_login_or_switch_club() {
 }
 
 #[tokio::test]
-#[serial]
 async fn admin_invite_clears_hijacker_password_on_unverified_account() {
     use crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE;
     let db = ClubDb::open_test().await.unwrap();
