@@ -25,6 +25,14 @@ services:
       - 5432
 
 steps:
+  - name: ci-images
+    image: docker:27.4.1-cli
+    pull: false
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    commands:
+      - sh scripts/ci-ensure-host-images.sh
+
   - name: node-deps
     image: node:22.23.5-bookworm
     pull: false
@@ -61,6 +69,7 @@ steps:
   - name: rust
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
+    depends_on: [ci-images]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -118,6 +127,7 @@ steps:
   - name: release-build
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
+    depends_on: [ci-images]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -185,7 +195,7 @@ steps:
   - name: e2e
     image: flight_vis-ci-playwright:1.65.1-noble
     pull: false
-    depends_on: [release-build, frontend]
+    depends_on: [ci-images, release-build, frontend]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -225,6 +235,7 @@ steps:
     when:
       - status: [success, failure]
     depends_on:
+      - ci-images
       - policy-lints
       - rust
       - release-build

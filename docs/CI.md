@@ -17,7 +17,7 @@ Once a main cache exists (~2.3 GiB), a PR's own *-pr caches push /cache to ~5 Gi
 
 On **`push` to `main`**, `cache-trim` deletes PR-only dirs first (`cargo-pr`, `target-*-pr`, `tools-pull_request`) so `*-main` / `tools-push` survive; **PR caches start cold after a merge to `main`**, by design. Pushes to other branches (e.g. `preview/*`) do not purge PR cache dirs.
 
-## Pre-baked CI images (host step)
+## Pre-baked CI images
 
 Workflows use host-local tags with `pull: false` (no registry secrets):
 
@@ -26,14 +26,7 @@ Workflows use host-local tags with `pull: false` (no registry secrets):
 | `flight_vis-ci-rust:1.100.1-bookworm` | `docker/ci/rust-bookworm.Dockerfile` |
 | `flight_vis-ci-playwright:1.65.1-noble` | `docker/ci/playwright-e2e.Dockerfile` |
 
-Build on **each** agent that will run `ci` or kiosk:
-
-```bash
-sh scripts/ci-build-host-images.sh
-# or:
-docker build -t flight_vis-ci-rust:1.100.1-bookworm -f docker/ci/rust-bookworm.Dockerfile .
-docker build -t flight_vis-ci-playwright:1.65.1-noble -f docker/ci/playwright-e2e.Dockerfile .
-```
+The `ci-images` step (`scripts/ci-ensure-host-images.sh`) builds a tag on the agent only when missing (docker.sock, no registry login). Warm agents no-op; cold agents pay the bake once. Optional force rebuild: `sh scripts/ci-build-host-images.sh`.
 
 `scripts/ci-apt-install.sh` no-ops when packages are already present (baked image).
 

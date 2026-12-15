@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build host-local CI images on a Woodpecker agent (no registry login/secrets).
-# Run once per agent after pulling this repo, and again when Dockerfile pins change.
+# Force-rebuild host-local CI images (no registry login/secrets).
+# CI itself uses scripts/ci-ensure-host-images.sh (build on miss only).
 set -eu
 cd "$(dirname "$0")/.."
 

@@ -29,9 +29,18 @@ services:
       - 5432
 
 steps:
+  - name: ci-images
+    image: docker:27.4.1-cli
+    pull: false
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    commands:
+      - sh scripts/ci-ensure-host-images.sh
+
   - name: ensure-kiosk-artifacts
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
+    depends_on: [ci-images]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -44,7 +53,7 @@ steps:
   - name: kiosk-screenshots
     image: flight_vis-ci-playwright:1.65.1-noble
     pull: false
-    depends_on: [ensure-kiosk-artifacts]
+    depends_on: [ci-images, ensure-kiosk-artifacts]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
