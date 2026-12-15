@@ -21,8 +21,9 @@ To re-enable:
 
 1. Add Woodpecker secret `vite_cesium_ion_token`.
 2. `git mv ci/disabled/kiosk-artifacts-ion.yml .woodpecker/kiosk-artifacts-ion.yml`
-3. Remove the guard in `scripts/check-kiosk-workflow.sh` (lines that reject `.woodpecker/kiosk-artifacts-ion.yml`).
+3. Ensure `when` is **manual only** (no `push` / `pull_request`) so `lint:woodpecker-secrets` stays green.
+4. Remove the guard in `scripts/check-kiosk-workflow.sh` (lines that reject `.woodpecker/kiosk-artifacts-ion.yml`).
 
-Status context when active: `ci/woodpecker/push/kiosk-artifacts-ion`.
+Status context when active (manual): `ci/woodpecker/manual/kiosk-artifacts-ion`.
 
 `CI_ENSURE_KIOSK_ARTIFACTS=release-only` in the disabled ion workflow is unused while that file stays under `ci/disabled/` (only the standard `kiosk-artifacts.yml` path runs on `main`).

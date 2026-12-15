@@ -1,15 +1,14 @@
 # DISABLED: flight_vis has no Woodpecker secret `vite_cesium_ion_token`, so Woodpecker
-# fails to load push pipelines while this file lives under .woodpecker/. Re-enable by
+# fails to load pipelines while this file lives under .woodpecker/. Re-enable by
 # adding the secret on the CI server, moving this file back to .woodpecker/, and
 # removing the guard in scripts/check-kiosk-workflow.sh that blocks ion under .woodpecker/.
+# Keep `when: event: manual` only — lint:woodpecker-secrets rejects from_secret on push/PR.
 #
-# Optional ion-terrain kiosk screenshots on the default branch only (needs repo secret).
+# Optional ion-terrain kiosk screenshots (needs repo secret); manual trigger only.
 depends_on:
   - ci
 
 when:
-  - event: push
-    branch: main
   - event: manual
 
 labels:
