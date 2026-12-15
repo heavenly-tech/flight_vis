@@ -49,6 +49,7 @@ steps:
     commands:
       - export PATH="$PWD/.woodpecker-bin:$PATH"
       - npm run lint:toolchain
+      - npm run lint:console
       - npm run lint:e2e
       - npm run lint:ci
       - npm run lint:ci-docker-inputs
