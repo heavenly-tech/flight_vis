@@ -29,6 +29,16 @@ pub enum SessionPhase {
     Ended,
 }
 
+/// Where a `/api/live` row came from. Legacy rows are in-memory `LiveEngine` sessions.
+/// Flight rows are the caller's active Postgres flights; `id` is the flight UUID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LiveSessionSource {
+    #[default]
+    Legacy,
+    Flight,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LiveSessionSummary {
     pub id: String,
@@ -38,6 +48,9 @@ pub struct LiveSessionSummary {
     pub ended_at: Option<FixTime>,
     pub last_fix_at: Option<FixTime>,
     pub fix_count: usize,
+    /// `"legacy"` for a `LiveEngine` session, `"flight"` for a Postgres flight.
+    #[serde(default)]
+    pub source: LiveSessionSource,
 }
 
 fn deserialize_present<'de, D>(de: D) -> Result<bool, D::Error>

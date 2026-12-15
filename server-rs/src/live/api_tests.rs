@@ -250,6 +250,7 @@ mod tests {
         let body = list_resp.into_body().collect().await.unwrap().to_bytes();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let id = json["sessions"][0]["id"].as_str().unwrap();
+        assert_eq!(json["sessions"][0]["source"], "legacy");
 
         let stop_req = Request::builder()
             .method("POST")

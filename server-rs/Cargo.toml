@@ -40,6 +40,7 @@ hyper-util = { version = "0.1", features = ["client", "client-legacy", "http1", 
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "rustls-native-certs", "native-tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 http = "1"
+tiff = { version = "0.11.3", default-features = false, features = ["deflate", "lzw"] }
 
 [profile.dev]
 debug = "line-tables-only"

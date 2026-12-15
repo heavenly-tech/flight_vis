@@ -1,6 +1,6 @@
 //! Append-only NDJSON fix log plus session index on disk under `{data}/live/`.
 
-use crate::live::types::{LiveFix, LiveSessionSummary, SessionPhase};
+use crate::live::types::{LiveFix, LiveSessionSource, LiveSessionSummary, SessionPhase};
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -35,6 +35,7 @@ impl SessionRecord {
             ended_at: self.ended_at,
             last_fix_at: self.last_fix_at,
             fix_count: self.fix_count,
+            source: LiveSessionSource::Legacy,
         }
     }
 }

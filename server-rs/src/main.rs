@@ -1351,6 +1351,7 @@ fn install_rustls_ring_provider() {
 async fn run_server() {
     install_rustls_ring_provider();
     let config = config_from_env();
+    club::log_missing_dem_once(&config.data_dir);
     if let Err(e) = club::magic_web::init_magic_web_startup() {
         eprintln!("error: {e}");
         std::process::exit(1);

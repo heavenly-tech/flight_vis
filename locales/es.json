@@ -436,6 +436,7 @@
   },
   "globe": {
     "metaDescription": "Visualización 3D de vuelos IGC y GPX.",
+    "copernicusDemCredit": "Contiene datos modificados del Copernicus DEM",
     "brandHomeAria": "Inicio de flight_vis",
     "liveAndLangAria": "En vivo e idioma",
     "toggleLanguageAria": "Cambiar idioma",

@@ -30,6 +30,10 @@ COPY --from=chef /usr/local/cargo/bin/cargo-chef /usr/local/cargo/bin/cargo-chef
 COPY --from=chef /recipe.json /recipe.json
 RUN cargo chef cook --release --recipe-path /recipe.json
 COPY server-rs/ ./
+# geo.rs include_bytes! the committed EGM96 grid from the repo root. This
+# stage only copies server-rs, so the grid has to be placed where that path
+# resolves (/app/public/geoid/...).
+COPY public/geoid/egm96-025deg.bin /app/public/geoid/egm96-025deg.bin
 RUN cargo build --release
 
 # Runtime dependencies staged from Alpine. The final stage is `scratch`, so
