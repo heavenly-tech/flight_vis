@@ -14,7 +14,6 @@ use axum::{
     http::{header, HeaderMap, Request, StatusCode},
 };
 use serde_json::{json, Value};
-use serial_test::serial;
 use tower::Service;
 
 const EXPECTED_ERROR: &str = "email_not_verified";
@@ -145,7 +144,6 @@ fn default_start_visibility_clamps_public_to_club_for_unverified() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn unverified_pilot_cannot_start_public_flight_but_club_private_and_default_succeed() {
     let db = ClubDb::open_test().await.expect("db");
     let club_id = setup_live_default_club(&db).await;
@@ -238,7 +236,6 @@ async fn unverified_pilot_cannot_start_public_flight_but_club_private_and_defaul
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() {
     let db = ClubDb::open_test().await.expect("db");
     let club_id = setup_live_default_club(&db).await;
@@ -354,7 +351,6 @@ async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() 
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn verified_pilot_and_account_verified_pilot_allowed_public_on_start_and_patch() {
     let db = ClubDb::open_test().await.expect("db");
     let club_id = setup_live_default_club(&db).await;
@@ -572,7 +568,6 @@ async fn verified_pilot_and_account_verified_pilot_allowed_public_on_start_and_p
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_keeps_working() {
     let db = ClubDb::open_test().await.expect("db");
     let club_id = setup_live_default_club(&db).await;
@@ -789,7 +784,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn club_me_and_account_me_expose_email_verified_boolean() {
     let db = ClubDb::open_test().await.expect("db");
     let club_id = setup_live_default_club(&db).await;

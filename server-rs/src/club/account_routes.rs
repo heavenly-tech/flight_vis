@@ -469,7 +469,7 @@ async fn account_login(
     let fields = account_login_fields(&headers, &body);
     let login_dest = crate::auth::login_destination_after_account_auth(&fields.next);
     let next_q: String = url::form_urlencoded::byte_serialize(login_dest.as_bytes()).collect();
-    let success_loc = format!("/account-clubs.html?next={next_q}");
+    let success_loc = crate::auth::account_login_landing_path(&fields.next);
     let fail_loc = format!("/login?e=1&mode=password&next={next_q}");
     let Some(db) = club_db(&state) else {
         if json {
@@ -487,6 +487,13 @@ async fn account_login(
         .await
     {
         Ok((session_id, account)) => {
+            db.maybe_auto_select_membership_for_landing(
+                &session_id,
+                &account.id,
+                &success_loc,
+                now,
+            )
+            .await;
             let cookie = auth::set_account_session_cookie(&session_id, is_secure(&headers));
             if json {
                 let device = if fields
@@ -1056,7 +1063,7 @@ async fn account_magic_consume(
                     if accept.purpose == crate::club::db_memberships_admin::ADMIN_INVITE_PURPOSE {
                         "/club-admin-pilots.html"
                     } else {
-                        "/account-clubs.html"
+                        crate::auth::ACCOUNT_HOME_PATH
                     };
                 (
                     StatusCode::FOUND,
@@ -1093,7 +1100,7 @@ async fn account_magic_consume(
                     StatusCode::FOUND,
                     [(
                         axum::http::header::LOCATION,
-                        "/account-clubs.html".to_string(),
+                        crate::auth::ACCOUNT_HOME_PATH.to_string(),
                     )],
                 )
                     .into_response();

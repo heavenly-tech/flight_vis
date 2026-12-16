@@ -7,7 +7,6 @@ use crate::{
 };
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
-use serial_test::serial;
 use std::{collections::HashSet, sync::Arc};
 use tower::Service;
 
@@ -119,7 +118,6 @@ async fn csrf_fixture() -> CsrfFixture {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_account_join_post_forbidden() {
     let mut fx = csrf_fixture().await;
     let res = fx
@@ -141,7 +139,6 @@ async fn cross_site_account_join_post_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_admin_membership_invite_post_forbidden() {
     let mut fx = csrf_fixture().await;
     let res = fx
@@ -163,7 +160,6 @@ async fn cross_site_admin_membership_invite_post_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_superadmin_account_suspend_post_forbidden() {
     let mut fx = csrf_fixture().await;
     let res = fx
@@ -187,7 +183,6 @@ async fn cross_site_superadmin_account_suspend_post_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_club_login_json_post_forbidden() {
     use axum::body::Body;
     let data_dir = tempfile::tempdir().unwrap();
@@ -262,7 +257,6 @@ async fn cross_site_club_login_json_post_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_account_login_json_post_forbidden() {
     let data_dir = tempfile::tempdir().unwrap();
     let db = ClubDb::open_test().await.unwrap();
@@ -321,7 +315,6 @@ async fn cross_site_account_login_json_post_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_admin_membership_promote_post_forbidden() {
     let mut fx = csrf_fixture().await;
     let staff_mid = new_id();
@@ -367,7 +360,6 @@ async fn cross_site_admin_membership_promote_post_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_admin_membership_remove_post_forbidden() {
     let mut fx = csrf_fixture().await;
     let mid = new_id();
@@ -413,7 +405,6 @@ async fn cross_site_admin_membership_remove_post_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_account_membership_approve_post_forbidden() {
     let mut fx = csrf_fixture().await;
     let res = fx
@@ -434,7 +425,6 @@ async fn cross_site_account_membership_approve_post_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_superadmin_account_unsuspend_post_forbidden() {
     let mut fx = csrf_fixture().await;
     let res = fx

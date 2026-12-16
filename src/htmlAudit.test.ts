@@ -140,7 +140,14 @@ describe("root HTML accessibility and shared styling audit", () => {
 
   it("status and error elements declare live-region roles", () => {
     const statusSelectorsByFile: Record<string, string[]> = {
-      "index.html": ["#status", "#live-status", "#rename-warn", "#admin-qr-status"],
+      "index.html": [
+        "#status",
+        "#live-status",
+        "#globe-loading",
+        "#demo-banner",
+        "#rename-warn",
+        "#admin-qr-status",
+      ],
       "login.html": ["#form-msg"],
       "login-legacy.html": ["#err", "#locked"],
       "signup.html": ["#msg"],
@@ -148,6 +155,7 @@ describe("root HTML accessibility and shared styling audit", () => {
       "club-signup.html": ["#msg"],
       "account.html": ["#msg"],
       "account-clubs.html": ["#join-msg", "#clubs-msg"],
+      "home.html": ["#home-join-msg", "#home-panel-status"],
       "app.html": ["#status"],
       "club-admin-map.html": ["#tails-msg", "#live-empty"],
       "club-admin-settings.html": [
