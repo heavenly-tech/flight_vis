@@ -7,7 +7,6 @@ use crate::club::{
     slug::validate_slug,
     ClubDb,
 };
-use serial_test::serial;
 
 #[test]
 fn slug_reserved_and_icao_rules() {
@@ -20,7 +19,6 @@ fn slug_reserved_and_icao_rules() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pending_club_ttl_frees_slug() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -52,7 +50,6 @@ async fn pending_club_ttl_frees_slug() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_verify_token_expiry_and_reuse() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -85,7 +82,6 @@ async fn club_verify_token_expiry_and_reuse() {
 }
 
 #[tokio::test]
-#[serial]
 async fn honeypot_signup_ignored_at_api_layer() {
     use crate::club::api_tests::setup as api_setup;
     use axum::{
@@ -124,7 +120,6 @@ async fn honeypot_signup_ignored_at_api_layer() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cas_club_unchanged_after_bootstrap_style_row() {
     let db = ClubDb::open_test().await.unwrap();
     let id = crate::club::auth::new_id();
@@ -147,7 +142,6 @@ async fn cas_club_unchanged_after_bootstrap_style_row() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pending_club_rejects_pilot_register_slug() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -217,7 +211,6 @@ async fn pending_club_rejects_pilot_register_slug() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_club_register_returns_suspended() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -293,7 +286,6 @@ async fn suspended_club_register_returns_suspended() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_register_verify_email_link_api_path_signs_in() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,

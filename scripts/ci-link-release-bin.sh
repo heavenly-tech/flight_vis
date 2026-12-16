@@ -1,6 +1,7 @@
 #!/bin/sh
 # Expose CARGO_TARGET_DIR/release/flight_vis at server-rs/target/release/flight_vis for scripts that expect it.
 set -eu
+# Honor CI_CARGO_TARGET_SUFFIX (release-build step) so the link matches the parallel release target.
 cargo_env=$(sh "$(dirname "$0")/ci-cargo-env.sh") || exit $?
 eval "$cargo_env"
 target="${CARGO_TARGET_DIR}"

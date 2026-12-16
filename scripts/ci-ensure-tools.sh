@@ -3,7 +3,7 @@
 set -eu
 
 usage() {
-	echo "usage: scripts/ci-ensure-tools.sh sweep" >&2
+	echo "usage: scripts/ci-ensure-tools.sh nextest|sweep" >&2
 	exit 2
 }
 
@@ -32,7 +32,16 @@ esac
 export PATH="${tools}/bin:${PATH}"
 
 version_line() {
+	# Prints the version subcommand output; empty when the tool is missing.
 	"$@" --version 2>/dev/null || true
+}
+
+has_nextest_0985() {
+	ver=$(version_line cargo nextest)
+	case $ver in
+	*0.9.85*) return 0 ;;
+	esac
+	return 1
 }
 
 has_sweep_080() {
@@ -41,6 +50,15 @@ has_sweep_080() {
 	*0.8.0*) return 0 ;;
 	esac
 	return 1
+}
+
+install_nextest() {
+	if has_nextest_0985; then
+		echo "ci-ensure-tools: cargo-nextest 0.9.85 already present ($(version_line cargo nextest))"
+		return 0
+	fi
+	echo "ci-ensure-tools: installing cargo-nextest 0.9.85 into ${tools}"
+	cargo install cargo-nextest --version 0.9.85 --locked --root "$tools" --force
 }
 
 install_sweep() {
@@ -53,6 +71,7 @@ install_sweep() {
 }
 
 case "$mode" in
+nextest) install_nextest ;;
 sweep) install_sweep ;;
 *) usage ;;
 esac

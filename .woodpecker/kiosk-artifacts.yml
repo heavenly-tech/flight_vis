@@ -1,5 +1,8 @@
 # Real-Cesium kiosk screenshots; artifacts land under artifacts/kiosk in the repo workspace.
 # Reuses release binary + dist/ published by the ci workflow on flight_vis-ci-cache.
+# Own concurrency group so a queued PR ci does not block main screenshots.
+# Pinned to omarchibald: local Playwright image + amd64 artifact volume. If ci ran on
+# another agent, ensure-kiosk-artifacts rebuilds on this host (arch-tagged cache miss).
 depends_on:
   - ci
 
@@ -13,7 +16,7 @@ labels:
 
 concurrency:
   limit: 1
-  group: flight_vis-ci
+  group: flight_vis-kiosk
 
 services:
   - name: postgres
@@ -26,21 +29,31 @@ services:
       - 5432
 
 steps:
-  - name: ensure-kiosk-artifacts
-    image: rust:1.100.1-bookworm
+  - name: ci-images
+    image: docker:27.4.1-cli
     pull: false
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    commands:
+      - sh scripts/ci-ensure-host-images.sh
+
+  - name: ensure-kiosk-artifacts
+    image: flight_vis-ci-rust:1.100.1-bookworm
+    pull: false
+    depends_on: [ci-images]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
       CARGO_INCREMENTAL: "0"
       npm_config_cache: /cache/npm
+      CI_CARGO_TARGET_SUFFIX: release-build
     commands:
       - sh scripts/ci-ensure-kiosk-artifacts.sh
 
   - name: kiosk-screenshots
     image: flight_vis-ci-playwright:1.65.1-noble
     pull: false
-    depends_on: [ensure-kiosk-artifacts]
+    depends_on: [ci-images, ensure-kiosk-artifacts]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -50,6 +63,7 @@ steps:
       FV_KIOSK_ARTIFACT_DIR: artifacts/kiosk
       FV_CI_SKIP_NPM_BUILD: "1"
       npm_config_cache: /cache/npm
+      CI_CARGO_TARGET_SUFFIX: release-build
     commands:
       - |
         set -eu

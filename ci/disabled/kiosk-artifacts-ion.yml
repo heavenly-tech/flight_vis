@@ -16,7 +16,7 @@ labels:
 
 concurrency:
   limit: 1
-  group: flight_vis-ci
+  group: flight_vis-kiosk
 
 services:
   - name: postgres

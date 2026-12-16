@@ -1121,6 +1121,13 @@ fn auth_denied(state: &AppState) -> axum::response::Response {
 }
 
 fn build_router(state: AppState) -> Router {
+    // nextest runs each test in its own process; mail/i18n helpers need catalogs without
+    // relying on another test having called init_global first (serial cargo test did).
+    #[cfg(test)]
+    {
+        let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../locales");
+        let _ = crate::i18n::init_global(&locales);
+    }
     let mut app = Router::new()
         .route("/api/health", get(health))
         .route("/api/auth/me", get(auth_me))

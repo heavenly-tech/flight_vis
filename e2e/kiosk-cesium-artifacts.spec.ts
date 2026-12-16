@@ -1,6 +1,7 @@
 /**
  * Manual / agent artifact capture with REAL Cesium (no VITE_E2E_SKIP_GLOBE).
  * Run: FV_KIOSK_ARTIFACT_DIR=artifacts/kiosk npm run capture:kiosk-cesium
+ * Split into independent tests so Playwright workers can capture in parallel.
  */
 import { expect, test } from "@playwright/test";
 import {
@@ -35,37 +36,60 @@ async function waitForRealKioskGlobe(page: import("@playwright/test").Page) {
   return kioskMap;
 }
 
-test("capture real Cesium kiosk PR screenshots", async ({ page }) => {
-  test.skip(!KIOSK_ARTIFACT_DIR, "FV_KIOSK_ARTIFACT_DIR required");
+type Layout = { x: number; y: number; size: number; rev: number; checkinQrVisible: boolean };
 
-  let layout = { x: 0.76, y: 0.76, size: 0.22, rev: 1, checkinQrVisible: true };
-  await stubArcgisTiles(page);
-  await loginDemoAdmin(page);
-  await stubKioskDisplayApis(page);
+async function stubKioskLayout(page: import("@playwright/test").Page, layout: Layout) {
+  let current = { ...layout };
   await page.route("**/api/display/kiosk-layout", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(layout),
+      body: JSON.stringify(current),
     });
   });
   await page.route("**/api/admin/kiosk-layout", async (route) => {
     if (route.request().method() === "PATCH") {
-      const body = route.request().postDataJSON() as typeof layout;
-      layout = { ...layout, ...body, rev: layout.rev + 1 };
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(layout) });
+      const body = route.request().postDataJSON() as typeof current;
+      current = { ...current, ...body, rev: current.rev + 1 };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(current),
+      });
       return;
     }
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(layout) });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(current),
+    });
   });
+}
 
-  // 1. Default base view
+async function prepareKioskPage(page: import("@playwright/test").Page) {
+  test.skip(!KIOSK_ARTIFACT_DIR, "FV_KIOSK_ARTIFACT_DIR required");
+  await stubArcgisTiles(page);
+  await loginDemoAdmin(page);
+  await stubKioskDisplayApis(page);
+  await stubKioskLayout(page, {
+    x: 0.76,
+    y: 0.76,
+    size: 0.22,
+    rev: 1,
+    checkinQrVisible: true,
+  });
+}
+
+test("capture real Cesium kiosk default base screenshot", async ({ page }) => {
+  await prepareKioskPage(page);
   await stubKioskMapAndBase(page, []);
   await page.goto("/club-screen.html?kiosk=1&e2eGlobeHooks=1", { waitUntil: "networkidle" });
   await waitForRealKioskGlobe(page);
   await saveKioskArtifactShot(page, "kiosk-cesium-default-base.png");
+});
 
-  // 2. Aircraft selected + chips
+test("capture real Cesium kiosk aircraft-selected screenshot", async ({ page }) => {
+  await prepareKioskPage(page);
   await stubKioskMapAndBase(page, [
     { tail: "CC-AAA", pilotName: "Piloto demo", fix: { lat: -33.45, lon: -70.65, alt: 1200 } },
     { tail: "CC-BBB", pilotName: "Otro", fix: { lat: -33.48, lon: -70.62 } },
@@ -77,8 +101,10 @@ test("capture real Cesium kiosk PR screenshots", async ({ page }) => {
   await expect(kioskMap).toHaveAttribute("data-focused-tail", "CC-BBB");
   await page.waitForTimeout(800);
   await saveKioskArtifactShot(page, "kiosk-cesium-aircraft-selected.png");
+});
 
-  // 3. Edit-layout handles over 3D
+test("capture real Cesium kiosk edit-layout screenshot", async ({ page }) => {
+  await prepareKioskPage(page);
   await stubKioskMapAndBase(page, [
     { tail: "CC-DEM", pilotName: "Piloto demo", fix: { lat: -33.45, lon: -70.65 } },
   ]);
@@ -86,8 +112,10 @@ test("capture real Cesium kiosk PR screenshots", async ({ page }) => {
   await waitForRealKioskGlobe(page);
   await expect(page.locator("#qr-wrap .kiosk-qr-resize-handle")).toBeVisible();
   await saveKioskArtifactShot(page, "kiosk-cesium-edit-visualization-over-3d.png");
+});
 
-  // 4. 2D WebGL failure fallback
+test("capture real Cesium kiosk 2D WebGL-failure fallback screenshot", async ({ page }) => {
+  await prepareKioskPage(page);
   await page.addInitScript(() => {
     (window as unknown as { __fvForceKiosk2d?: boolean }).__fvForceKiosk2d = true;
     const proto = HTMLCanvasElement.prototype;

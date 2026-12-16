@@ -753,13 +753,11 @@ mod tests {
     use super::*;
     use crate::club::auth::hash_password;
     use crate::club::db::now_ms;
-    use serial_test::serial;
 
     fn token_len_ok() -> bool {
         true
     }
 
-    #[serial]
     #[tokio::test]
     async fn magic_consume_single_use_and_session() {
         let _ = token_len_ok();
@@ -800,7 +798,6 @@ mod tests {
         ));
     }
 
-    #[serial]
     #[tokio::test]
     async fn login_throttle_blocks_after_max() {
         let db = ClubDb::open_test().await.unwrap();
@@ -816,7 +813,6 @@ mod tests {
             .await;
     }
 
-    #[serial]
     #[tokio::test]
     async fn guest_claim_migrates_pilot() {
         let db = ClubDb::open_test().await.unwrap();
@@ -840,7 +836,6 @@ mod tests {
         assert_eq!(claimed.status, "pending");
     }
 
-    #[serial]
     #[tokio::test]
     async fn pending_pilot_correct_password_can_login() {
         let db = ClubDb::open_test().await.unwrap();
@@ -867,7 +862,6 @@ mod tests {
         assert_eq!(row.status, "pending");
     }
 
-    #[serial]
     #[tokio::test]
     async fn legacy_approved_null_email_verified_can_login() {
         let db = ClubDb::open_test().await.unwrap();
@@ -894,7 +888,6 @@ mod tests {
         assert_eq!(row.email, "legacy-cas@test");
     }
 
-    #[serial]
     #[tokio::test]
     async fn password_login_dummy_hash_when_missing_user() {
         let db = ClubDb::open_test().await.unwrap();

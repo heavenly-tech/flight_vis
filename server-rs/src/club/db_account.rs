@@ -2670,9 +2670,7 @@ fn row_to_account(row: &sqlx::postgres::PgRow) -> AccountRow {
 mod tests {
     use super::*;
     use crate::club::auth::hash_password;
-    use serial_test::serial;
 
-    #[serial]
     #[tokio::test]
     async fn migration_015_file_then_rerun_016_017() {
         let db = ClubDb::open_test().await.unwrap();
@@ -2717,7 +2715,6 @@ mod tests {
         assert!(locale_nullable);
     }
 
-    #[serial]
     #[tokio::test]
     async fn migrations_015_through_017_fresh_and_idempotent() {
         let db = ClubDb::open_test().await.unwrap();
@@ -2749,7 +2746,6 @@ mod tests {
             .expect("re-run migrations");
     }
 
-    #[serial]
     #[tokio::test]
     async fn migration_accounts_idempotent_twice() {
         let db = ClubDb::open_test().await.unwrap();
@@ -2767,7 +2763,6 @@ mod tests {
         assert_eq!(before, after);
     }
 
-    #[serial]
     #[tokio::test]
     async fn same_email_two_clubs_one_account() {
         let db = ClubDb::open_test().await.unwrap();
@@ -2839,7 +2834,6 @@ mod tests {
         assert_eq!(mems.len(), 2);
     }
 
-    #[serial]
     #[tokio::test]
     async fn magic_send_throttle_per_email() {
         let db = ClubDb::open_test().await.unwrap();
@@ -2852,7 +2846,6 @@ mod tests {
         assert!(!db.magic_send_allowed(email, ip, now).await);
     }
 
-    #[serial]
     #[tokio::test]
     async fn ensure_account_idempotent_random_id() {
         let db = ClubDb::open_test().await.unwrap();
@@ -2871,7 +2864,6 @@ mod tests {
         assert_eq!(id1.len(), 32);
     }
 
-    #[serial]
     #[tokio::test]
     async fn seed_account_cli_idempotent() {
         let db = ClubDb::open_test().await.unwrap();

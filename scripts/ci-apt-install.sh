@@ -1,5 +1,6 @@
 #!/bin/sh
 # Install Debian packages once per runner using apt caches on /cache/apt.
+# Prefer pre-baked images (flight_vis-ci-rust / flight_vis-ci-playwright); skip apt when present.
 set -eu
 
 mode="${1:-}"
@@ -20,6 +21,28 @@ jq)
 	;;
 *) usage ;;
 esac
+
+have_all=1
+case "$mode" in
+jq)
+	command -v jq >/dev/null || have_all=0
+	;;
+rust)
+	command -v psql >/dev/null && command -v pg_isready >/dev/null && command -v ffmpeg >/dev/null && command -v jq >/dev/null && command -v pkg-config >/dev/null || have_all=0
+	# libssl headers: pkg-config openssl is enough signal the -dev package is present.
+	if [ "$have_all" = 1 ]; then
+		pkg-config --exists openssl 2>/dev/null || have_all=0
+	fi
+	;;
+playwright)
+	command -v psql >/dev/null && command -v pg_isready >/dev/null && command -v ffmpeg >/dev/null || have_all=0
+	;;
+esac
+
+if [ "$have_all" = 1 ]; then
+	echo "ci-apt-install: ${mode} packages already present (pre-baked image or prior install); skip"
+	exit 0
+fi
 
 mkdir -p /cache/apt/archives /cache/apt/lists/partial
 
