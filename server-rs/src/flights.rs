@@ -170,9 +170,6 @@ async fn patch_flight(
             .into_response();
         }
     }
-    if let Err(denied) = require_auth(&state, &headers).await {
-        return *denied;
-    }
     let slug = normalize_slug(&raw);
     if !is_valid_slug(&slug) {
         return (
@@ -186,10 +183,72 @@ async fn patch_flight(
         slug: None,
         overwrite: None,
     });
-    match state.store.rename_flight(&slug, parsed).await {
-        Ok(item) => Json(item).into_response(),
-        Err(error) => store_error(error),
+    if state.store.read_meta(&slug).await.is_some() {
+        if let Err(denied) = require_auth(&state, &headers).await {
+            return *denied;
+        }
+        match state.store.rename_flight(&slug, parsed).await {
+            Ok(item) => return Json(item).into_response(),
+            Err(error) => return store_error(error),
+        }
     }
+    if let (Some(db), Some(account_id)) = (
+        state.club.as_ref(),
+        crate::club::library_globe::account_id_from_headers(&state, &headers).await,
+    ) {
+        if parsed.slug.is_some() && parsed.slug.as_deref() != Some(slug.as_str()) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "account imports cannot change id" })),
+            )
+                .into_response();
+        }
+        let Some(name) = parsed.name.as_deref().filter(|s| !s.trim().is_empty()) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "name required" })),
+            )
+                .into_response();
+        };
+        match crate::club::library_globe::patch_account_import_title(
+            db,
+            &account_id,
+            &slug,
+            name.trim(),
+        )
+        .await
+        {
+            Ok(true) => {
+                let mut items = Vec::new();
+                crate::club::library_globe::append_account_imports_to_library_list(
+                    db,
+                    &account_id,
+                    &mut items,
+                )
+                .await;
+                if let Some(item) = items.into_iter().find(|i| i.slug == slug) {
+                    return Json(item).into_response();
+                }
+                return (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" })))
+                    .into_response();
+            }
+            Ok(false) => {
+                return (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" })))
+                    .into_response();
+            }
+            Err(_) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "db error" })),
+                )
+                    .into_response();
+            }
+        }
+    }
+    if let Err(denied) = require_auth(&state, &headers).await {
+        return *denied;
+    }
+    (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))).into_response()
 }
 
 async fn delete_flight(
@@ -197,8 +256,8 @@ async fn delete_flight(
     headers: HeaderMap,
     Path(raw): Path<String>,
 ) -> axum::response::Response {
-    if let Err(denied) = require_auth(&state, &headers).await {
-        return *denied;
+    if !crate::signed_in(&state, &headers).await {
+        return crate::auth_denied(&state);
     }
     let slug = normalize_slug(&raw);
     if !is_valid_slug(&slug) {
@@ -208,10 +267,32 @@ async fn delete_flight(
         )
             .into_response();
     }
-    match state.store.delete_flight(&slug).await {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(error) => store_error(error),
+    if state.store.read_meta(&slug).await.is_some() {
+        if let Err(denied) = require_auth(&state, &headers).await {
+            return *denied;
+        }
+        match state.store.delete_flight(&slug).await {
+            Ok(()) => return Json(json!({ "ok": true })).into_response(),
+            Err(error) => return store_error(error),
+        }
     }
+    if let (Some(db), Some(account_id)) = (
+        state.club.as_ref(),
+        crate::club::library_globe::account_id_from_headers(&state, &headers).await,
+    ) {
+        match crate::club::library_globe::delete_account_import(db, &account_id, &slug).await {
+            Ok(true) => return Json(json!({ "ok": true })).into_response(),
+            Ok(false) => {}
+            Err(_) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": "db error" })),
+                )
+                    .into_response();
+            }
+        }
+    }
+    (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))).into_response()
 }
 
 pub fn router() -> axum::Router<AppState> {

@@ -44,8 +44,8 @@ test("Mis clubes auto-activates sole active club, hides Continuar without next, 
 
   // Continuar is hidden without ?next= (Visor global link stays).
   await expect(page.locator("#continue-globe")).toBeHidden();
-  await expect(page.locator('.actions a[href="/"]')).toBeVisible();
-  await expect(page.locator('.actions a[href="/account.html"]')).toHaveText("Contraseña de cuenta");
+  await expect(page.locator('.auth-card-actions a[href="/"]')).toBeVisible();
+  await expect(page.locator('.auth-card-actions a[href="/account.html"]')).toHaveText("Contraseña de cuenta");
   await expect(page.locator("#logout-btn")).toHaveText("Cerrar sesión");
 
   // Sole active membership was auto-activated and visibly marked with Club actual badge.
@@ -64,7 +64,7 @@ test("Mis clubes auto-activates sole active club, hides Continuar without next, 
   // Clicking Contraseña de cuenta opens /account.html.
   await Promise.all([
     page.waitForURL(/\/account\.html/),
-    page.locator('.actions a[href="/account.html"]').click(),
+    page.locator('.auth-card-actions a[href="/account.html"]').click(),
   ]);
   await expect(page.locator("#email-line")).toHaveText("admin@demo.test");
 

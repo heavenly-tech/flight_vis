@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es-CL">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#07090d" />
+    <title data-i18n="home.title">flight_vis</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/node_modules/cesium/Build/Cesium/Widgets/widgets.css" />
+  </head>
+  <body class="fv-shell home-page">
+    <a class="fv-skip-link" href="#home-main" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <h1 class="visually-hidden" data-i18n="home.title">Inicio</h1>
+    <div id="app-shell-header" class="app-shell-header-slot"></div>
+
+    <main id="home-main" class="home-main">
+      <div class="home-map-stage" id="home-map-stage">
+        <div
+          id="home-map-tile"
+          class="home-map-layer"
+          data-testid="home-map-tile"
+          role="region"
+          data-i18n-aria="home.mapAria"
+        ></div>
+        <div id="home-map-globe" class="home-map-layer" hidden>
+          <div id="cesiumContainer" class="home-cesium"></div>
+        </div>
+
+        <div id="home-live-badge" class="home-live-badge glass-panel" hidden>
+          <span class="home-live-dot" aria-hidden="true"></span>
+          <span id="home-live-count"></span>
+          <span id="home-live-club" class="muted"></span>
+        </div>
+
+        <aside id="home-admin-attention" class="home-admin-attention glass-panel" hidden>
+          <p class="home-attention-kicker" data-i18n="home.adminAttentionKicker">Requiere tu atención</p>
+          <p id="home-admin-attention-text"></p>
+          <div class="home-attention-actions">
+            <a id="home-admin-review" class="btn-primary" href="/club-admin-requests.html" data-i18n="home.reviewRequests">Revisar</a>
+            <button type="button" id="home-admin-dismiss" class="btn-secondary" data-i18n="home.later">Después</button>
+          </div>
+        </aside>
+
+        <section id="home-empty-noclub" class="home-empty-card glass-panel" hidden>
+          <h2 data-i18n="home.joinTitle">Únete a tu club</h2>
+          <p class="muted" data-i18n="home.joinLead">Escribe el nombre corto que te dio tu club y envía tu solicitud.</p>
+          <form id="home-join-form" method="post" action="/api/account/join">
+            <div class="field">
+              <label class="visually-hidden" for="home-join-slug" data-i18n="account.join.slug">Nombre corto del club</label>
+              <input
+                id="home-join-slug"
+                name="slug"
+                required
+                data-i18n-placeholder="home.joinSlugPlaceholder"
+                placeholder="club-demo"
+              />
+            </div>
+            <button type="submit" class="btn-primary btn-block" data-i18n="account.join.submit">Enviar solicitud</button>
+            <p id="home-join-msg" class="status-msg" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section id="home-empty-pending" class="home-empty-card glass-panel" hidden>
+          <h2 id="home-pending-title"></h2>
+          <ol id="home-pending-steps" class="home-steps"></ol>
+          <p class="muted" data-i18n="home.pendingHint">Te avisaremos por correo cuando te aprueben. Mientras tanto, puedes subir tus vuelos.</p>
+          <div id="home-pending-upload" class="home-pending-upload" hidden>
+            <a class="btn-primary btn-block" href="/home.html?upload=1" data-i18n="home.uploadFlight">Subir un vuelo</a>
+          </div>
+        </section>
+
+        <div id="home-hud" class="home-hud glass-panel" hidden>
+          <div class="home-hud-grid">
+            <div><span data-i18n="globe.hudAlt">ALT</span><strong id="home-hud-alt">—</strong></div>
+            <div><span data-i18n="globe.hudSpeed">VEL</span><strong id="home-hud-spd">—</strong></div>
+            <div><span data-i18n="globe.hudVario">VARIO</span><strong id="home-hud-vario">—</strong></div>
+            <div><span data-i18n="globe.hudTime">TIEMPO</span><strong id="home-hud-time">—</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <aside id="home-flight-panel" class="home-flight-panel glass-panel">
+        <div class="home-panel-head">
+          <div class="home-mode-switch" role="tablist" data-i18n-aria="home.modeSwitchAria">
+            <button type="button" class="home-mode-btn active" data-mode="live" role="tab" aria-selected="true" data-i18n="home.modeLive">En vivo</button>
+            <button type="button" class="home-mode-btn" data-mode="library" role="tab" aria-selected="false" data-i18n="home.modeLibrary">Biblioteca</button>
+          </div>
+          <a id="home-see-all" class="home-see-all" href="/club-pilot.html" data-i18n="home.seeAllFlights">Ver todos</a>
+        </div>
+        <p id="home-panel-title" class="home-panel-kicker" data-i18n="home.recentFlights">Mis vuelos recientes</p>
+        <ul id="home-flight-list" class="home-flight-list"></ul>
+        <div id="home-upload-zone" class="home-upload-zone" hidden>
+          <p><strong data-i18n="home.uploadLast">Sube tu último vuelo</strong></p>
+          <p class="muted" data-i18n="home.uploadDrop">Suelta aquí un .igc o .gpx</p>
+          <label class="btn-primary home-upload-btn">
+            <span data-i18n="home.chooseFile">Elegir</span>
+            <input id="home-upload-input" type="file" accept=".igc,.gpx,.IGC,.GPX" multiple hidden />
+          </label>
+        </div>
+        <p id="home-panel-status" class="status-msg" role="status" aria-live="polite" hidden></p>
+      </aside>
+    </main>
+
+    <div id="app-shell-tabbar" class="app-shell-tabbar-slot"></div>
+    <script type="module" src="/src/home/homePage.ts"></script>
+  </body>
+</html>

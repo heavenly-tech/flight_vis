@@ -30,6 +30,7 @@ export type FlightListItem = {
   createdAt: string | null;
   size: number;
   local?: boolean;
+  accountOwned?: boolean;
 };
 
 function throwAuthOr(res: Response, body: { error?: string }, fallbackKey: string): never {

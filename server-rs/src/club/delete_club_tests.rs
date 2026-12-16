@@ -7,7 +7,6 @@ use crate::club::db_club_slug::{ClubSlugRenameError, CLUB_SLUG_DELETE_COOLDOWN_M
 use crate::club::ClubDb;
 use axum::body::{to_bytes, Body};
 use axum::http::{header, HeaderMap, Request, StatusCode};
-use serial_test::serial;
 use std::collections::{BTreeSet, HashSet};
 use tower::Service;
 
@@ -420,7 +419,6 @@ fn set_cookies(headers: &HeaderMap) -> Vec<String> {
 }
 
 #[tokio::test]
-#[serial]
 async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -484,7 +482,7 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
 
     assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(body["ok"], true);
-    assert_eq!(body["redirect"], "/account-clubs.html");
+    assert_eq!(body["redirect"], "/home.html");
     assert!(body.get("clubId").is_none());
 
     let cookies = set_cookies(&headers);
@@ -776,7 +774,6 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
 }
 
 #[tokio::test]
-#[serial]
 async fn non_admin_pilot_and_staff_get_403_and_club_survives() {
     let db = ClubDb::open_test().await.unwrap();
     let (club_id, slug) = create_live_club(&db, "roles", "roles-owner@test").await;
@@ -807,7 +804,6 @@ async fn non_admin_pilot_and_staff_get_403_and_club_survives() {
 }
 
 #[tokio::test]
-#[serial]
 async fn admin_of_club_b_cannot_delete_club_a() {
     let db = ClubDb::open_test().await.unwrap();
     let (club_a, slug_a) = create_live_club(&db, "iso-a", "iso-a@test").await;
@@ -841,7 +837,6 @@ async fn admin_of_club_b_cannot_delete_club_a() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_origin_and_cross_site_csrf_rejected() {
     let db = ClubDb::open_test().await.unwrap();
     let (club_id, slug) = create_live_club(&db, "csrf", "csrf-del@test").await;
@@ -903,7 +898,6 @@ async fn cross_origin_and_cross_site_csrf_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn wrong_slug_bad_json_wrong_content_type_and_unauthenticated_rejected() {
     let db = ClubDb::open_test().await.unwrap();
     let (club_id, slug) = create_live_club(&db, "val", "val-del@test").await;
@@ -991,7 +985,6 @@ async fn wrong_slug_bad_json_wrong_content_type_and_unauthenticated_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1049,7 +1042,7 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
 
     assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(body["ok"], true);
-    assert_eq!(body["redirect"], "/account-clubs.html");
+    assert_eq!(body["redirect"], "/home.html");
     assert_eq!(body["clubId"], club_b);
     assert_eq!(body["slug"], slug_b);
 
@@ -1169,7 +1162,6 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
 }
 
 #[tokio::test]
-#[serial]
 async fn delete_club_tombstone_atomic_write_and_rollback() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1276,7 +1268,6 @@ async fn delete_club_tombstone_atomic_write_and_rollback() {
 }
 
 #[tokio::test]
-#[serial]
 async fn deleted_slugs_and_confusables_blocked_during_cooldown() {
     let db = ClubDb::open_test().await.unwrap();
     let t0 = now_ms();
@@ -1397,7 +1388,6 @@ async fn deleted_slugs_and_confusables_blocked_during_cooldown() {
 }
 
 #[tokio::test]
-#[serial]
 async fn deleted_slug_reusable_after_cooldown_and_re_tombstoned_on_second_delete() {
     let db = ClubDb::open_test().await.unwrap();
     let t0 = now_ms();
@@ -1509,7 +1499,6 @@ async fn deleted_slug_reusable_after_cooldown_and_re_tombstoned_on_second_delete
 }
 
 #[tokio::test]
-#[serial]
 async fn superadmin_club_tombstones_authz_and_payload() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
