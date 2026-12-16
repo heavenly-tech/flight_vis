@@ -274,6 +274,7 @@ export default defineConfig({
         login: path.resolve(root, "login.html"),
         loginLegacy: path.resolve(root, "login-legacy.html"),
         accountClubs: path.resolve(root, "account-clubs.html"),
+        home: path.resolve(root, "home.html"),
         account: path.resolve(root, "account.html"),
         app: path.resolve(root, "app.html"),
         clubPilot: path.resolve(root, "club-pilot.html"),

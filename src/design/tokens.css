@@ -37,9 +37,20 @@
   --fv-color-warning-border: rgba(251, 191, 36, 0.45);
   --fv-color-warning-bg: rgba(251, 191, 36, 0.12);
   --fv-color-danger: #fca5a5;
+  --fv-color-danger-soft: #fecaca;
   --fv-color-danger-strong: #f87171;
   --fv-color-danger-bg: rgba(248, 113, 113, 0.12);
+  --fv-color-danger-border: rgba(248, 113, 113, 0.35);
   --fv-color-info-bg: rgba(103, 232, 249, 0.08);
+  --fv-color-badge-bg: #c62828;
+  --fv-color-slate-700: #334155;
+  --fv-color-slate-400: #94a3b8;
+  --fv-color-slate-300: #cbd5e1;
+  --fv-color-slate-200: #e2e8f0;
+  --fv-color-slate-fg: #f8fafc;
+  --fv-overlay-perf-bg: rgba(7, 9, 13, 0.85);
+  --fv-kiosk-nonclub-bg: rgba(71, 85, 105, 0.9);
+  --fv-kiosk-nonclub-bg-hover: rgba(100, 116, 139, 0.94);
 
   /* Legacy globe aliases */
   --bg: var(--fv-color-bg);

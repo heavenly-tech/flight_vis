@@ -49,6 +49,7 @@ pub async fn append_account_imports_to_library_list(
             updated_at: Some(iso.clone()),
             created_at: Some(unix_ms_to_rfc3339(started)),
             size: fix_count.max(1) as u64 * 96,
+            account_owned: Some(true),
         });
     }
 }
@@ -101,6 +102,47 @@ pub async fn flight_record_for_account_import(
         },
         track,
     })
+}
+
+pub async fn delete_account_import(
+    db: &ClubDb,
+    account_id: &str,
+    flight_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query(
+        "DELETE FROM flights f
+         USING flight_gpx_imports gi
+         WHERE f.id = $2 AND f.owner_account_id = $1
+           AND gi.flight_id = f.id AND gi.account_id = $1",
+    )
+    .bind(account_id)
+    .bind(flight_id)
+    .execute(&db.pool)
+    .await?
+    .rows_affected();
+    Ok(deleted > 0)
+}
+
+pub async fn patch_account_import_title(
+    db: &ClubDb,
+    account_id: &str,
+    flight_id: &str,
+    title: &str,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE flights f
+         SET library_title = $3
+         FROM flight_gpx_imports gi
+         WHERE f.id = $2 AND f.owner_account_id = $1
+           AND gi.flight_id = f.id AND gi.account_id = $1",
+    )
+    .bind(account_id)
+    .bind(flight_id)
+    .bind(super::gpx_track::cap_library_title(title))
+    .execute(&db.pool)
+    .await?
+    .rows_affected();
+    Ok(updated > 0)
 }
 
 pub(crate) async fn account_id_from_headers(

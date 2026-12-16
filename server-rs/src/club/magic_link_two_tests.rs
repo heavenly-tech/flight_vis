@@ -10,7 +10,6 @@ use crate::{
 };
 use axum::body::to_bytes;
 use axum::http::{header, Request, StatusCode};
-use serial_test::serial;
 use std::collections::HashSet;
 use std::sync::Arc;
 use tower::Service;
@@ -69,7 +68,6 @@ async fn mint_account(db: &ClubDb, email: &str, request_nonce: Option<&str>) -> 
 }
 
 #[tokio::test]
-#[serial]
 async fn web_magic_get_does_not_consume() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -107,7 +105,6 @@ async fn web_magic_get_does_not_consume() {
 }
 
 #[tokio::test]
-#[serial]
 async fn web_magic_post_without_csrf_does_not_consume() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -139,7 +136,6 @@ async fn web_magic_post_without_csrf_does_not_consume() {
 }
 
 #[tokio::test]
-#[serial]
 async fn web_requested_email_has_dual_urls_app_nonce_email_app_only() {
     let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../locales");
     let _ = crate::i18n::init_global(&locales);
@@ -185,7 +181,6 @@ async fn web_requested_email_has_dual_urls_app_nonce_email_app_only() {
 }
 
 #[tokio::test]
-#[serial]
 async fn web_post_redeems_then_app_complete_invalid() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -236,7 +231,6 @@ async fn web_post_redeems_then_app_complete_invalid() {
 }
 
 #[tokio::test]
-#[serial]
 async fn nonce_bound_web_confirm_does_not_consume_and_app_nonce_still_matches() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -270,7 +264,6 @@ async fn nonce_bound_web_confirm_does_not_consume_and_app_nonce_still_matches() 
 }
 
 #[tokio::test]
-#[serial]
 async fn app_complete_first_then_web_post_invalid() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -301,7 +294,6 @@ async fn app_complete_first_then_web_post_invalid() {
 }
 
 #[tokio::test]
-#[serial]
 async fn l102_magic_redeem_cap_429_without_consume() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -356,7 +348,6 @@ async fn l102_magic_redeem_cap_429_without_consume() {
 }
 
 #[tokio::test]
-#[serial]
 async fn confirm_page_shows_email_and_security_headers() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -454,7 +445,6 @@ fn extract_token_from_captured_mail(mailer: &Mailer, email: &str) -> String {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_app_nonce_complete_session_and_mismatch_keeps_token() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -532,7 +522,6 @@ async fn account_signup_app_nonce_complete_session_and_mismatch_keeps_token() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_without_nonce_still_works_via_browser_magic() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -772,7 +761,6 @@ async fn confirm_post(
 }
 
 #[tokio::test]
-#[serial]
 async fn device_b_confirms_link_requested_with_nonce_on_device_a() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -817,7 +805,7 @@ async fn device_b_confirms_link_requested_with_nonce_on_device_a() {
         .get(header::LOCATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    assert_eq!(loc, "/account-clubs.html?next=%2Fvuelo-5");
+    assert_eq!(loc, "/vuelo-5");
     assert!(!loc.contains("://"));
     let session = cookie_pair(post.headers(), auth::ACCOUNT_COOKIE).expect("session");
     let me = router
@@ -848,7 +836,6 @@ async fn device_b_confirms_link_requested_with_nonce_on_device_a() {
 }
 
 #[tokio::test]
-#[serial]
 async fn same_browser_that_requested_the_link_can_still_confirm() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -881,7 +868,6 @@ async fn same_browser_that_requested_the_link_can_still_confirm() {
 }
 
 #[tokio::test]
-#[serial]
 async fn expired_magic_link_post_does_not_consume_or_sign_in() {
     if std::env::var("CI").is_ok() {
         eprintln!("skipping expired_magic_link_post mail race test in CI (shared agent timing)");
@@ -930,7 +916,6 @@ async fn expired_magic_link_post_does_not_consume_or_sign_in() {
 }
 
 #[tokio::test]
-#[serial]
 async fn unsafe_next_on_magic_link_is_not_an_open_redirect() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -959,12 +944,11 @@ async fn unsafe_next_on_magic_link_is_not_an_open_redirect() {
         .get(header::LOCATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    assert_eq!(loc, "/account-clubs.html?next=%2F");
+    assert_eq!(loc, "/home.html");
     assert!(!loc.contains("evil.example"));
 }
 
 #[tokio::test]
-#[serial]
 async fn magic_link_send_is_rate_limited_per_email_and_ip() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -1032,7 +1016,6 @@ async fn wait_send_count(db: &ClubDb, email: &str, want: i64) -> i64 {
 }
 
 #[tokio::test]
-#[serial]
 async fn app_complete_without_nonce_signs_in_other_device() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -1122,7 +1105,6 @@ fn assert_peek_headers(res: &axum::http::Response<axum::body::Body>) {
 }
 
 #[tokio::test]
-#[serial]
 async fn json_magic_peek_does_not_consume_and_complete_still_works() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -1168,7 +1150,6 @@ async fn json_magic_peek_does_not_consume_and_complete_still_works() {
 }
 
 #[tokio::test]
-#[serial]
 async fn magic_get_json_and_html_follow_accept() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -1224,7 +1205,6 @@ async fn magic_get_json_and_html_follow_accept() {
 }
 
 #[tokio::test]
-#[serial]
 async fn json_magic_peek_rejects_unknown_used_and_expired() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -1273,7 +1253,6 @@ async fn json_magic_peek_rejects_unknown_used_and_expired() {
 }
 
 #[tokio::test]
-#[serial]
 async fn json_magic_peek_is_rate_limited_per_ip() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());
@@ -1303,7 +1282,6 @@ async fn json_magic_peek_is_rate_limited_per_ip() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_site_magic_confirm_post_does_not_consume() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = Mailer::from_env(MailOutbox::default());

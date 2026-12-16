@@ -152,7 +152,7 @@ pub async fn connect_pool() -> Result<PgPool, DbConnectError> {
 #[cfg(test)]
 static TEST_MIGRATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// One shared Postgres database in CI; hold this for the whole `ClubDb::open_test` lifetime.
+/// Serializes the NOSUPERUSER owner-migration smoke test (shared `flight_vis_owner_test` DB).
 #[cfg(test)]
 static TEST_PG_INTEGRATION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -162,17 +162,229 @@ pub(crate) async fn acquire_test_pg_integration_lock() -> tokio::sync::MutexGuar
     TEST_PG_INTEGRATION_LOCK.lock().await
 }
 
+/// Migrated template DB name + maintenance URL, shared across parallel `open_test` calls.
+#[cfg(test)]
+struct TestPgTemplate {
+    template_name: String,
+    maint_url: String,
+    base_url: url::Url,
+}
+
+#[cfg(test)]
+static TEST_PG_TEMPLATE: tokio::sync::OnceCell<TestPgTemplate> = tokio::sync::OnceCell::const_new();
+
+#[cfg(test)]
+fn postgres_url_with_db(base: &url::Url, db_name: &str) -> Result<String, DbConnectError> {
+    let mut u = base.clone();
+    u.set_path(&format!("/{db_name}"));
+    Ok(u.to_string())
+}
+
+#[cfg(test)]
+fn parse_database_url(raw: &str) -> Result<url::Url, DbConnectError> {
+    url::Url::parse(raw).map_err(|e| {
+        DbConnectError::Sqlx(sqlx::Error::Configuration(
+            format!("invalid DATABASE_URL: {e}").into(),
+        ))
+    })
+}
+
+#[cfg(test)]
+async fn connect_pool_url(url: &str, max_connections: u32) -> Result<PgPool, DbConnectError> {
+    let pool = PgPoolOptions::new()
+        .max_connections(max_connections)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(url)
+        .await?;
+    Ok(pool)
+}
+
+/// Advisory lock key for cross-process template init (nextest = one process per test).
+#[cfg(test)]
+const TEST_PG_TEMPLATE_LOCK_KEY: i64 = 872_014_455;
+
+#[cfg(test)]
+async fn template_is_ready(maint: &PgPool, template_name: &str) -> Result<bool, DbConnectError> {
+    let ready: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM pg_database
+             WHERE datname = $1 AND datistemplate AND NOT datallowconn
+         )",
+    )
+    .bind(template_name)
+    .fetch_one(maint)
+    .await?;
+    Ok(ready)
+}
+
+#[cfg(test)]
+async fn ensure_test_pg_template() -> Result<&'static TestPgTemplate, DbConnectError> {
+    TEST_PG_TEMPLATE
+        .get_or_try_init(|| async {
+            // Snapshot URL under env lock so DATABASE_URL mutation tests cannot race init.
+            let base_raw = {
+                let _g = env_lock();
+                resolve_database_url()?
+            };
+            let base_url = parse_database_url(&base_raw)?;
+            let maint_url = postgres_url_with_db(&base_url, "postgres")?;
+            let template_name = "flight_vis_test_template";
+            let maint = connect_pool_url(&maint_url, 2).await?;
+
+            // Coordinate across nextest worker processes.
+            sqlx::query("SELECT pg_advisory_lock($1)")
+                .bind(TEST_PG_TEMPLATE_LOCK_KEY)
+                .execute(&maint)
+                .await?;
+
+            let init_result: Result<(), DbConnectError> = async {
+                if template_is_ready(&maint, template_name).await? {
+                    return Ok(());
+                }
+
+                let _ = sqlx::query(&format!(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{template_name}' AND pid <> pg_backend_pid()"
+                ))
+                .execute(&maint)
+                .await;
+                // Clear IS_TEMPLATE so DROP is allowed if a partial template exists.
+                let _ = sqlx::query(&format!(
+                    "ALTER DATABASE \"{template_name}\" WITH IS_TEMPLATE false ALLOW_CONNECTIONS true"
+                ))
+                .execute(&maint)
+                .await;
+                sqlx::query(&format!(
+                    "DROP DATABASE IF EXISTS \"{template_name}\" WITH (FORCE)"
+                ))
+                .execute(&maint)
+                .await?;
+                sqlx::query(&format!("CREATE DATABASE \"{template_name}\""))
+                    .execute(&maint)
+                    .await?;
+
+                let template_url = postgres_url_with_db(&base_url, template_name)?;
+                // ALLOW_CONNECTIONS must be true while migrating.
+                let template_pool = connect_pool_url(&template_url, 2).await?;
+                {
+                    let _migrate_guard = TEST_MIGRATE_LOCK.lock().await;
+                    sqlx::migrate!("./migrations")
+                        .run(&template_pool)
+                        .await
+                        .map_err(|e| DbConnectError::Sqlx(sqlx::Error::Migrate(Box::new(e))))?;
+                }
+                template_pool.close().await;
+
+                let _ = sqlx::query(&format!(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{template_name}' AND pid <> pg_backend_pid()"
+                ))
+                .execute(&maint)
+                .await;
+                sqlx::query(&format!(
+                    "ALTER DATABASE \"{template_name}\" WITH IS_TEMPLATE true ALLOW_CONNECTIONS false"
+                ))
+                .execute(&maint)
+                .await?;
+                Ok(())
+            }
+            .await;
+
+            let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
+                .bind(TEST_PG_TEMPLATE_LOCK_KEY)
+                .execute(&maint)
+                .await;
+            init_result?;
+            maint.close().await;
+
+            Ok(TestPgTemplate {
+                template_name: template_name.to_string(),
+                maint_url,
+                base_url,
+            })
+        })
+        .await
+}
+
+/// Lease for a per-test database cloned from the migrated template.
+#[cfg(test)]
+pub(crate) struct TestPgLease {
+    db_name: String,
+    maint_url: String,
+    pool: Option<PgPool>,
+}
+
+#[cfg(test)]
+impl TestPgLease {
+    pub(crate) fn pool(&self) -> &PgPool {
+        self.pool.as_ref().expect("test pool")
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestPgLease {
+    fn drop(&mut self) {
+        let db_name = self.db_name.clone();
+        let maint_url = self.maint_url.clone();
+        // Do not pool.close() here: ClubDb still holds a clone of the same PgPool, and
+        // close() would wait forever for that clone. DROP … WITH (FORCE) terminates backends.
+        let _ = self.pool.take();
+        let _ = std::thread::spawn(move || {
+            let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return;
+            };
+            rt.block_on(async move {
+                if let Ok(maint) = connect_pool_url(&maint_url, 1).await {
+                    let _ = sqlx::query(&format!(
+                        "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
+                    ))
+                    .execute(&maint)
+                    .await;
+                    maint.close().await;
+                }
+            });
+        })
+        .join();
+    }
+}
+
+/// Create an isolated Postgres database (TEMPLATE clone) for one integration test.
+#[cfg(test)]
+pub(crate) async fn open_isolated_test_pool() -> Result<TestPgLease, DbConnectError> {
+    let template = ensure_test_pg_template().await?;
+    let db_name = format!("fv_t_{}", uuid::Uuid::new_v4().simple());
+    let maint = connect_pool_url(&template.maint_url, 2).await?;
+    sqlx::query(&format!(
+        "CREATE DATABASE \"{db_name}\" TEMPLATE \"{}\"",
+        template.template_name
+    ))
+    .execute(&maint)
+    .await?;
+    maint.close().await;
+
+    let db_url = postgres_url_with_db(&template.base_url, &db_name)?;
+    let pool = connect_pool_url(&db_url, 3).await?;
+    Ok(TestPgLease {
+        db_name,
+        maint_url: template.maint_url.clone(),
+        pool: Some(pool),
+    })
+}
+
 #[allow(dead_code)]
 pub async fn run_migrations(pool: &PgPool) -> Result<(), DbConnectError> {
     #[cfg(test)]
     let _migrate_guard = TEST_MIGRATE_LOCK.lock().await;
+    // Staging may apply PR #78's 000042 (drop webauthn) before this branch's 000043 lands in git.
     sqlx::migrate!("./migrations")
+        .set_ignore_missing(true)
         .run(pool)
         .await
         .map_err(|e| DbConnectError::Sqlx(sqlx::Error::Migrate(Box::new(e))))
 }
 
-/// Postgres for integration tests (CI sets DATABASE_URL).
+/// Postgres for integration tests (CI sets DATABASE_URL). Prefer `open_isolated_test_pool`.
 #[cfg(test)]
 #[allow(dead_code)]
 pub async fn open_test_pool() -> Result<PgPool, DbConnectError> {
