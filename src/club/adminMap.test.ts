@@ -95,12 +95,12 @@ describe("club danger zone (delete club)", () => {
 
     const fetchMock = vi.fn(async () => ({
       ok: true,
-      json: async () => ({ ok: true, redirect: "/account-clubs.html" }),
+      json: async () => ({ ok: true, redirect: "/home.html" }),
     }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     btn.click();
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/account-clubs.html"));
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/home.html"));
 
     expect(fetchMock).toHaveBeenCalledWith("/api/admin/club", {
       method: "DELETE",

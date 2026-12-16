@@ -232,6 +232,14 @@ export function mountAdminNav(): void {
     window.addEventListener("fv-locale-change", () => mountAdminNavInner());
     window.addEventListener("fv-i18n-ready", () => mountAdminNavInner());
   }
+  void import("../design/appShell")
+    .then(async ({ loadAppShellState, mountAppShell }) => {
+      const shell = await loadAppShellState().catch(() => null);
+      if (shell) mountAppShell(shell);
+    })
+    .catch(() => {
+      /* shell optional when fetch is unavailable (unit tests) */
+    });
   mountAdminNavInner();
   void loadActiveClubMe();
   void refreshNavRequestsBadge();

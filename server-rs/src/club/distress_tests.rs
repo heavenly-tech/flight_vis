@@ -20,7 +20,6 @@ use axum::{
     http::{header, Request, StatusCode},
 };
 use serde_json::json;
-use serial_test::serial;
 use std::sync::Arc;
 use tower::Service;
 
@@ -90,7 +89,6 @@ async fn call(
 }
 
 #[tokio::test]
-#[serial]
 async fn emergency_disclaimer_default_and_override_no_112() {
     let nums = default_emergency_numbers();
     let text = distress_backup_disclaimer_es(&nums);
@@ -109,7 +107,6 @@ async fn emergency_disclaimer_default_and_override_no_112() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_sees_club_distress_public_map_does_not() {
     let (mut router, db, _mailer) = setup().await;
     let club_a = db.default_club_id().await.unwrap();
@@ -201,7 +198,6 @@ async fn kiosk_sees_club_distress_public_map_does_not() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_cannot_acknowledge_distress() {
     let (mut router, db, _) = setup().await;
     let club = db.default_club_id().await.unwrap();
@@ -314,7 +310,6 @@ async fn account_session_cookie(router: &mut axum::Router, email: &str) -> Strin
 }
 
 #[tokio::test]
-#[serial]
 async fn raise_rejects_without_club_ops_recipients() {
     let (mut router, db, _) = setup().await;
     let club_id = db.default_club_id().await.unwrap();
@@ -374,7 +369,6 @@ async fn raise_rejects_without_club_ops_recipients() {
 }
 
 #[tokio::test]
-#[serial]
 async fn raise_rejects_without_club_id_cancel_still_works() {
     let (mut router, db, _) = setup().await;
     let club_id = db.default_club_id().await.unwrap();
@@ -483,7 +477,6 @@ async fn raise_rejects_without_club_id_cancel_still_works() {
 }
 
 #[tokio::test]
-#[serial]
 async fn raise_no_club_rejections_apply_hourly_raise_cap() {
     let (mut router, db, _) = setup().await;
     let club_id = db.default_club_id().await.unwrap();
@@ -544,7 +537,6 @@ async fn raise_no_club_rejections_apply_hourly_raise_cap() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cancel_ignores_foreign_club_id_for_emergency_numbers() {
     let (mut router, db, _) = setup().await;
     let club_a = db.default_club_id().await.unwrap();

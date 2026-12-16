@@ -15,7 +15,9 @@
     "otherClub": "Fuera del club",
     "pilotEntered": "Registrada por el piloto",
     "backPilot": "← Piloto",
-    "backHome": "← Volver a flight_vis"
+    "backHome": "← Volver a flight_vis",
+    "skipToContent": "Saltar al contenido",
+    "overwrite": "Sobrescribir"
   },
   "format": {
     "dateShort": "dd/MM/yyyy",
@@ -66,6 +68,46 @@
     "clubAdmin": "Administrar club",
     "myClubs": "Mis clubes",
     "activeClub": "Club: {name}"
+  },
+  "home": {
+    "title": "Inicio",
+    "mapAria": "Mapa en vivo del club",
+    "modeLive": "En vivo",
+    "modeLibrary": "Biblioteca",
+    "modeSwitchAria": "Modo del mapa",
+    "recentFlights": "Mis vuelos recientes",
+    "seeAllFlights": "Ver todos",
+    "inAir": "{count} en el aire",
+    "joinTitle": "Únete a tu club",
+    "joinLead": "Escribe el nombre corto que te dio tu club y envía tu solicitud.",
+    "joinSlugPlaceholder": "club-demo",
+    "uploadLast": "Sube tu último vuelo",
+    "uploadDrop": "Suelta aquí un .igc o .gpx",
+    "chooseFile": "Elegir",
+    "uploadFlight": "Subir un vuelo",
+    "pendingTitle": "Esperando aprobación de {club}",
+    "pendingHint": "Te avisaremos por correo cuando te aprueben. Mientras tanto, puedes subir tus vuelos.",
+    "pendingStepSent": "Solicitud enviada",
+    "pendingStepReview": "Un administrador del club la revisa",
+    "pendingStepReady": "Listo para volar con tu club",
+    "adminAttentionKicker": "Requiere tu atención",
+    "adminAttentionBody": "{count} solicitudes esperan tu aprobación",
+    "reviewRequests": "Revisar",
+    "later": "Después",
+    "shell": {
+      "liveMap": "Mapa en vivo",
+      "myFlights": "Mis vuelos",
+      "administer": "Administrar",
+      "screen": "Pantalla",
+      "upload": "Subir vuelo",
+      "noClub": "Sin club",
+      "mainNavAria": "Navegación principal",
+      "mobileNavAria": "Navegación inferior",
+      "tabMap": "Mapa",
+      "tabFlights": "Vuelos",
+      "tabAccount": "Cuenta",
+      "pendingBadge": "{count} solicitudes pendientes"
+    }
   },
   "auth": {
     "wrongPassword": "Contraseña incorrecta."
@@ -272,7 +314,13 @@
     "publicMapTitle": "Mapa en vivo (público)",
     "expiredTitle": "QR no válido",
     "expiredBody": "El código expiró o no es válido. Pide un nuevo QR en el club y escanéalo de nuevo.",
-    "appInstallGuide": "Ver guía completa de instalación de la app"
+    "appInstallGuide": "Ver guía completa de instalación de la app",
+    "signupTitle": "Crea tu cuenta",
+    "signupLead": "Deja tus datos y te enviamos un enlace para entrar.",
+    "claimName": "Nombre",
+    "claimEmail": "Correo",
+    "claimLicense": "Licencia (opcional)",
+    "claimSubmit": "Enviar enlace"
   },
   "app": {
     "badge": "flight_vis · Android",
@@ -435,6 +483,7 @@
     "recenter": "Recentrar"
   },
   "globe": {
+    "pageTitle": "Visor de vuelo",
     "metaDescription": "Visualización 3D de vuelos IGC y GPX.",
     "brandHomeAria": "Inicio de flight_vis",
     "liveAndLangAria": "En vivo e idioma",
@@ -503,6 +552,10 @@
     "removeTag": "Quitar etiqueta",
     "preparingGlobe": "Preparando globo 3D…",
     "parsingTrack": "Analizando registro…",
+    "loadingGlobe": "Cargando visor de vuelo…",
+    "demoSample": "Vuelo de ejemplo (datos de demostración)",
+    "flightNotFoundTitle": "Vuelo no encontrado",
+    "flightNotFoundDetail": "Este enlace no corresponde a un vuelo guardado en el servidor. Abre otro vuelo desde la biblioteca o sube un registro.",
     "liveSession": "Sesión en vivo",
     "invalidSlug": "El nombre corto solo puede tener minúsculas, números y guiones (ej. cas-tobalaba).",
     "couldNotOpen": "No se pudo abrir ese vuelo",
@@ -555,6 +608,7 @@
   },
   "viewer": {
     "connecting": "Conectando a la transmisión en vivo…",
+    "fixCount": "{count} posiciones recibidas",
     "reconnecting": "Reconectando…",
     "sessionEnded": "Sesión en vivo finalizada",
     "notFound": "Sesión en vivo no encontrada",

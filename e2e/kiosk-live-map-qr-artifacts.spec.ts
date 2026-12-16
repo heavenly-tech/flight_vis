@@ -17,7 +17,7 @@ test.use({
 });
 
 test("writes kiosk PR screenshots to artifact dir", async ({ page }) => {
-  test.skip(!KIOSK_ARTIFACT_DIR, "FV_KIOSK_ARTIFACT_DIR or /opt/cursor/artifacts required");
+  test.skip(!KIOSK_ARTIFACT_DIR, "FV_KIOSK_ARTIFACT_DIR required");
 
   let layout = { x: 0.76, y: 0.76, size: 0.22, rev: 1, checkinQrVisible: true };
   await loginDemoAdmin(page);

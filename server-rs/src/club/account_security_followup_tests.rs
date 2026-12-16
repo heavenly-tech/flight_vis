@@ -8,7 +8,6 @@ use sqlx::Row;
 use std::collections::HashSet;
 
 #[tokio::test]
-#[serial]
 async fn first_magic_verify_wipes_precreated_password_and_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -47,7 +46,6 @@ async fn first_magic_verify_wipes_precreated_password_and_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn superadmin_account_global_role_requires_verified_approved_pilot() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -89,7 +87,6 @@ async fn superadmin_account_global_role_requires_verified_approved_pilot() {
 }
 
 #[tokio::test]
-#[serial]
 async fn approve_membership_rejects_non_pending() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -121,7 +118,6 @@ async fn approve_membership_rejects_non_pending() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_account_blocks_legacy_pilot_password_login() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -169,7 +165,6 @@ async fn suspended_account_blocks_legacy_pilot_password_login() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pilot_session_for_account_reuses_one_row_per_account_session() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -240,7 +235,6 @@ async fn pilot_session_for_account_reuses_one_row_per_account_session() {
 }
 
 #[tokio::test]
-#[serial]
 async fn admin_invite_ignores_pending_lookalike_pilot() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -291,7 +285,6 @@ async fn admin_invite_ignores_pending_lookalike_pilot() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_magic_get_does_not_consume_token() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -376,7 +369,6 @@ async fn account_magic_get_does_not_consume_token() {
 }
 
 #[tokio::test]
-#[serial]
 async fn membership_remove_revokes_pilot_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -424,7 +416,6 @@ async fn membership_remove_revokes_pilot_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn staff_may_approve_checkins_admin_only_for_types() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -451,7 +442,6 @@ async fn staff_may_approve_checkins_admin_only_for_types() {
 }
 
 #[tokio::test]
-#[serial]
 async fn last_admin_guard_counts_after_018_normalize() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -513,7 +503,6 @@ async fn last_admin_guard_counts_after_018_normalize() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_membership_stops_account_compat_session() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -571,7 +560,6 @@ async fn suspended_membership_stops_account_compat_session() {
 }
 
 #[tokio::test]
-#[serial]
 async fn backfill_startup_uses_max_pilot_email_verified_at() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -628,7 +616,6 @@ async fn backfill_startup_uses_max_pilot_email_verified_at() {
 }
 
 #[tokio::test]
-#[serial]
 async fn backfill_on_conflict_keeps_existing_membership_role() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -692,7 +679,6 @@ async fn l81_account_magic_login_matching_nonce_sets_nonce_matched() {
 }
 
 #[tokio::test]
-#[serial]
 async fn l81_account_magic_login_wrong_nonce_invalid_without_consume() {
     use crate::club::db::MagicConsumeError;
     let db = ClubDb::open_test().await.unwrap();
@@ -721,7 +707,6 @@ async fn l81_account_magic_login_wrong_nonce_invalid_without_consume() {
 }
 
 #[tokio::test]
-#[serial]
 async fn l81_account_magic_login_unnonced_token_redeems_without_body_nonce() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -740,7 +725,6 @@ async fn l81_account_magic_login_unnonced_token_redeems_without_body_nonce() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_nonce_same_browser_applies_pending_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -763,7 +747,6 @@ async fn account_signup_nonce_same_browser_applies_pending_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_without_matching_nonce_skips_pending_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -787,7 +770,6 @@ async fn account_signup_without_matching_nonce_skips_pending_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn victim_signup_token_wins_over_attacker_pending_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -821,7 +803,6 @@ async fn victim_signup_token_wins_over_attacker_pending_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn attacker_signup_victim_login_magic_clears_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -856,7 +837,6 @@ async fn attacker_signup_victim_login_magic_clears_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn honest_signup_set_password_after_verify_works() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -886,7 +866,6 @@ async fn honest_signup_set_password_after_verify_works() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_login_magic_http_roundtrip_sets_session_cookie() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -978,7 +957,6 @@ async fn account_login_magic_http_roundtrip_sets_session_cookie() {
 }
 
 #[tokio::test]
-#[serial]
 async fn post_account_magic_without_cookies_requires_csrf() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -1062,7 +1040,6 @@ async fn apply_migration_016_accounts_insert(pool: &sqlx::PgPool) {
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_016_pending_lookalike_password_not_on_account() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1151,7 +1128,6 @@ async fn migration_016_pending_lookalike_password_not_on_account() {
 }
 
 #[tokio::test]
-#[serial]
 async fn legacy_register_allowed_when_account_unverified() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1171,7 +1147,6 @@ async fn legacy_register_allowed_when_account_unverified() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pilot_magic_login_rejects_suspended_account() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1268,7 +1243,6 @@ async fn compat_pilot_session_stored_hashed_not_raw() {
 }
 
 #[tokio::test]
-#[serial]
 async fn parallel_pilot_for_active_membership_no_session_churn() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1337,7 +1311,6 @@ async fn parallel_pilot_for_active_membership_no_session_churn() {
 }
 
 #[tokio::test]
-#[serial]
 async fn admin_invite_clears_legacy_pilot_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1373,7 +1346,6 @@ async fn admin_invite_clears_legacy_pilot_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn legacy_register_does_not_copy_password_to_verified_account() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1411,7 +1383,6 @@ async fn legacy_register_does_not_copy_password_to_verified_account() {
 }
 
 #[tokio::test]
-#[serial]
 async fn approve_membership_rejects_unverified_account_leaves_membership_pending() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1468,7 +1439,6 @@ async fn approve_membership_rejects_unverified_account_leaves_membership_pending
 }
 
 #[tokio::test]
-#[serial]
 async fn legacy_register_verified_account_pilot_has_no_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1504,7 +1474,6 @@ async fn legacy_register_verified_account_pilot_has_no_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_magic_fresh_session_sets_new_without_current() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1539,7 +1508,6 @@ async fn set_account_password_magic_fresh_session_sets_new_without_current() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_stale_magic_session_requires_current() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -1581,7 +1549,6 @@ async fn set_account_password_stale_magic_session_requires_current() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_fresh_password_login_session_requires_current() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -1610,7 +1577,6 @@ async fn set_account_password_fresh_password_login_session_requires_current() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_wrong_current_rejected() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -1635,7 +1601,6 @@ async fn set_account_password_wrong_current_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_revokes_other_account_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1677,7 +1642,6 @@ async fn set_account_password_revokes_other_account_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_rejects_over_max_length() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -1699,7 +1663,6 @@ async fn set_account_password_rejects_over_max_length() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_nonce_cookie_http_set_and_cleared() {
     use crate::auth::Auth;
     use crate::club::auth;
@@ -1811,7 +1774,6 @@ async fn account_signup_nonce_cookie_http_set_and_cleared() {
 }
 
 #[tokio::test]
-#[serial]
 async fn legacy_register_backfill_verify_http_approve_blocks_attacker_club_login() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -1986,7 +1948,6 @@ async fn legacy_register_backfill_verify_http_approve_blocks_attacker_club_login
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_revokes_linked_pilot_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -2035,7 +1996,6 @@ async fn set_account_password_revokes_linked_pilot_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_http_sends_notice_email() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -2126,7 +2086,6 @@ async fn set_account_password_http_sends_notice_email() {
 }
 
 #[tokio::test]
-#[serial]
 async fn backfill_does_not_clear_unverified_pilot_password_on_restart() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -2157,7 +2116,6 @@ async fn backfill_does_not_clear_unverified_pilot_password_on_restart() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_wrong_current_on_magic_fresh_rejected() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -2194,7 +2152,6 @@ async fn set_account_password_wrong_current_on_magic_fresh_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_flips_session_auth_method_to_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -2234,7 +2191,6 @@ async fn set_account_password_flips_session_auth_method_to_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_recent_auth_window_inside_passes_outside_rejected() {
     use crate::club::db_account::{AccountSignupError, ACCOUNT_PASSWORD_RECENT_AUTH_MS};
     let db = ClubDb::open_test().await.unwrap();
@@ -2272,7 +2228,6 @@ async fn account_recent_auth_window_inside_passes_outside_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn login_throttle_per_email_blocks_password_login() {
     use crate::club::db_auth_pg::LOGIN_THROTTLE_MAX;
     let db = ClubDb::open_test().await.unwrap();
@@ -2295,7 +2250,6 @@ async fn login_throttle_per_email_blocks_password_login() {
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_025_account_session_auth_method_check() {
     let db = ClubDb::open_test().await.unwrap();
     let err = sqlx::query(
@@ -2316,7 +2270,6 @@ async fn migration_025_account_session_auth_method_check() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_account_me_skip_current_password_magic_vs_password() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};

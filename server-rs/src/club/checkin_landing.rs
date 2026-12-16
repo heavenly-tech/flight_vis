@@ -610,7 +610,6 @@ mod tests {
         body::{to_bytes, Body},
         http::{Request, StatusCode},
     };
-    use serial_test::serial;
     use std::sync::Arc;
     use tower::ServiceExt;
 
@@ -787,7 +786,6 @@ mod tests {
         club_id
     }
 
-    #[serial]
     #[tokio::test]
     async fn qr_landing_pages_send_csp_and_referrer_policy() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -815,7 +813,6 @@ mod tests {
         }
     }
 
-    #[serial]
     #[tokio::test]
     async fn qr_landing_json_apis_send_cache_control_and_referrer() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -846,7 +843,6 @@ mod tests {
         }
     }
 
-    #[serial]
     #[tokio::test]
     async fn landing_renders_for_valid_token_without_consuming() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -879,7 +875,6 @@ mod tests {
         assert_eq!(before, after);
     }
 
-    #[serial]
     #[tokio::test]
     async fn slug_landing_page_and_map_link() {
         let (_dir, router, _db) = fixture(false, false).await;
@@ -898,7 +893,6 @@ mod tests {
         assert!(html.contains("id=\"view-live-map\""));
     }
 
-    #[serial]
     #[tokio::test]
     async fn landing_api_release_unavailable() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -910,7 +904,6 @@ mod tests {
         assert_eq!(body["clubName"], "Demo & Club <script>");
     }
 
-    #[serial]
     #[tokio::test]
     async fn landing_api_release_available_when_apk_present() {
         let (_dir, router, db) = fixture(true, true).await;
@@ -921,7 +914,6 @@ mod tests {
         assert_eq!(body["apkUrl"], "/app/flightvis.apk");
     }
 
-    #[serial]
     #[tokio::test]
     async fn invalid_token_gets_404_page() {
         let (_dir, router, _db) = fixture(false, false).await;
@@ -958,7 +950,6 @@ mod tests {
         );
     }
 
-    #[serial]
     #[tokio::test]
     async fn registro_and_suspended_pages_send_strict_qr_headers() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1008,7 +999,6 @@ mod tests {
         assert_qr_page_headers(&susp);
     }
 
-    #[serial]
     #[tokio::test]
     async fn landing_api_returns_claim_token() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1028,7 +1018,6 @@ mod tests {
         assert!(intent_url.contains(claim_token));
     }
 
-    #[serial]
     #[tokio::test]
     async fn handoff_token_landing_returns_same_config() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1051,7 +1040,6 @@ mod tests {
         assert_eq!(body2["claimToken"], claim_token);
     }
 
-    #[serial]
     #[tokio::test]
     async fn guest_first_scan_flow_issues_device_and_accepts_ingest() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1126,7 +1114,6 @@ mod tests {
             .is_some());
     }
 
-    #[serial]
     #[tokio::test]
     async fn handoff_checkin_survives_qr_step_rotation() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1152,7 +1139,6 @@ mod tests {
         assert!(record.expires_at > now + 31_000);
     }
 
-    #[serial]
     #[tokio::test]
     async fn handoff_checkin_is_single_use_and_expires() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1196,7 +1182,6 @@ mod tests {
         assert_eq!(body["reason"], "expired_claim");
     }
 
-    #[serial]
     #[tokio::test]
     async fn landing_consume_marks_qr_used_for_checkin_and_kiosk() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1245,7 +1230,6 @@ mod tests {
         assert_eq!(again["claimToken"], claim);
     }
 
-    #[serial]
     #[tokio::test]
     async fn historical_slug_landing_api_redirects_without_consuming_qr() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1287,7 +1271,6 @@ mod tests {
             .is_some_and(|t| t.starts_with("h1.")));
     }
 
-    #[serial]
     #[tokio::test]
     async fn guest_osmand_rejects_raw_device_id_and_requires_token() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1386,7 +1369,6 @@ mod tests {
             .unwrap()
     }
 
-    #[serial]
     #[tokio::test]
     async fn handoff_checkin_rejects_other_club_non_guest_without_consuming_token() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1499,7 +1481,6 @@ mod tests {
         );
     }
 
-    #[serial]
     #[tokio::test]
     async fn handoff_checkin_allows_same_club_non_guest_pilot() {
         let (_dir, router, db) = fixture(false, false).await;
@@ -1554,7 +1535,6 @@ mod tests {
         );
     }
 
-    #[serial]
     #[tokio::test]
     async fn handoff_checkin_rescopes_guest_from_other_club() {
         let (_dir, router, db) = fixture(false, false).await;

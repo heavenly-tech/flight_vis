@@ -190,7 +190,6 @@ async fn start_flight(
 }
 
 #[tokio::test]
-#[serial]
 async fn fixes_denied_after_mid_flight_private() {
     let mut fx = setup().await;
     let cookie_a = login_cookie(&mut fx.router, "a@test").await;
@@ -242,7 +241,6 @@ async fn fixes_denied_after_mid_flight_private() {
 }
 
 #[tokio::test]
-#[serial]
 async fn anonymous_public_map_and_name_flag() {
     let mut fx = setup().await;
     let cookie_a = login_cookie(&mut fx.router, "a@test").await;
@@ -324,7 +322,6 @@ async fn anonymous_public_map_and_name_flag() {
 }
 
 #[tokio::test]
-#[serial]
 async fn server_qr_svg_endpoints() {
     let mut fx = setup().await;
     let cookie_a = login_cookie(&mut fx.router, "a@test").await;
@@ -409,7 +406,6 @@ async fn server_qr_svg_endpoints() {
 }
 
 #[tokio::test]
-#[serial]
 #[allow(clippy::await_holding_lock)]
 async fn club_screen_qr_encodes_https_app_link_not_intent() {
     let _guard = crate::club::android_assetlinks::android_test_env_lock();
@@ -450,7 +446,6 @@ async fn club_screen_qr_encodes_https_app_link_not_intent() {
 }
 
 #[tokio::test]
-#[serial]
 async fn api_me_devices_auto_register_idempotent_and_revoke_on_logout() {
     let mut fx = setup().await;
     let cookie = login_cookie(&mut fx.router, "a@test").await;
@@ -562,7 +557,6 @@ async fn api_me_devices_auto_register_idempotent_and_revoke_on_logout() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pending_pilot_cannot_load_club_map() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -589,7 +583,6 @@ async fn pending_pilot_cannot_load_club_map() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_layout_admin_clamps_and_display_sse_rev() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -645,7 +638,6 @@ async fn kiosk_layout_admin_clamps_and_display_sse_rev() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_layout_patch_rejects_non_admin_and_invalid_body() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -710,7 +702,6 @@ async fn kiosk_layout_patch_rejects_non_admin_and_invalid_body() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_layout_draw_distance_default_clamp_and_l145() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -831,7 +822,6 @@ async fn kiosk_layout_draw_distance_default_clamp_and_l145() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_layout_reset_l145_and_admin_success() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -914,7 +904,6 @@ async fn seed_second_club(db: &ClubDb, slug: &str) -> String {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_club_admin_cannot_approve_other_club_pilot() {
     let mut fx = setup().await;
     let club_a = fx.club.default_club_id().await.unwrap();
@@ -956,7 +945,6 @@ async fn cross_club_admin_cannot_approve_other_club_pilot() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_club_admin_pending_list_is_scoped() {
     let mut fx = setup().await;
     let club_a = fx.club.default_club_id().await.unwrap();
@@ -1001,7 +989,6 @@ async fn cross_club_admin_pending_list_is_scoped() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_club_public_map_isolated_by_slug_query() {
     let mut fx = setup().await;
     let slug_a: String =
@@ -1109,7 +1096,6 @@ async fn cross_club_public_map_isolated_by_slug_query() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_club_me_tails_only_home_club_aircraft() {
     let fx = setup().await;
     let club_a = fx.club.default_club_id().await.unwrap();
@@ -1290,7 +1276,6 @@ async fn postal_bounce_webhook_requires_and_verifies_rsa256() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_same_response_for_duplicate_email() {
     let mut fx = setup().await;
     let body = r#"{"email":"dup-signup@test","password":"password12"}"#;
@@ -1316,7 +1301,6 @@ async fn account_signup_same_response_for_duplicate_email() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_approve_membership_cross_club_forbidden() {
     let mut fx = setup().await;
     let club_a = fx.club.default_club_id().await.unwrap();
@@ -1360,7 +1344,6 @@ async fn account_approve_membership_cross_club_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn flight_sse_closes_after_membership_suspended() {
     use http_body_util::BodyExt;
     use std::time::Duration;
@@ -1414,7 +1397,6 @@ async fn flight_sse_closes_after_membership_suspended() {
 }
 
 #[tokio::test]
-#[serial]
 async fn flight_sse_closes_after_membership_removed() {
     use http_body_util::BodyExt;
     use std::time::Duration;
@@ -1480,7 +1462,6 @@ async fn flight_sse_closes_after_membership_removed() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_login_html_redirects_to_unified_login() {
     let mut fx = setup().await;
     let res = fx
@@ -1511,7 +1492,6 @@ fn ensure_test_i18n() {
 }
 
 #[tokio::test]
-#[serial]
 async fn patch_me_locale_requires_session() {
     ensure_test_i18n();
     let mut fx = setup().await;
@@ -1531,7 +1511,6 @@ async fn patch_me_locale_requires_session() {
 }
 
 #[tokio::test]
-#[serial]
 async fn patch_me_locale_rejects_invalid() {
     ensure_test_i18n();
     let mut fx = setup().await;
@@ -1553,7 +1532,6 @@ async fn patch_me_locale_rejects_invalid() {
 }
 
 #[tokio::test]
-#[serial]
 async fn patch_me_locale_persists_for_pilot() {
     ensure_test_i18n();
     let mut fx = setup().await;
@@ -1590,7 +1568,6 @@ async fn patch_me_locale_persists_for_pilot() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_login_form_post_redirects_without_password_in_location() {
     let mut fx = setup().await;
     let body = "email=a%40test&password=password12&next=%2Fclub-pilot.html";
@@ -1619,7 +1596,6 @@ async fn club_login_form_post_redirects_without_password_in_location() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_login_form_post_rejects_open_redirect_next() {
     let mut fx = setup().await;
     let body = "email=a%40test&password=password12&next=%2F%5Cevil.com";
@@ -1646,7 +1622,6 @@ async fn club_login_form_post_rejects_open_redirect_next() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_login_form_post_cross_site_is_forbidden() {
     let mut fx = setup().await;
     let body = "email=a%40test&password=password12&next=%2Fclub-pilot.html";
@@ -1667,7 +1642,6 @@ async fn club_login_form_post_cross_site_is_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_login_form_post_bad_password_preserves_safe_next() {
     let mut fx = setup().await;
     let body = "email=a%40test&password=wrong&next=%2Fclub-admin-types.html";
@@ -1699,7 +1673,6 @@ async fn club_login_form_post_bad_password_preserves_safe_next() {
 }
 
 #[tokio::test]
-#[serial]
 async fn patch_me_locale_cross_site_is_forbidden() {
     let mut fx = setup().await;
     let cookie = login_cookie(&mut fx.router, "a@test").await;
@@ -1737,7 +1710,6 @@ async fn make_admin(fx: &mut Fixture, pilot_id: &str, club_id: &str, cookie_emai
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_checkin_qr_visible_admin_can_set_and_display_reads() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -1814,7 +1786,6 @@ async fn kiosk_checkin_qr_visible_admin_can_set_and_display_reads() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_checkin_qr_visible_staff_and_pilot_forbidden() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -1844,7 +1815,6 @@ async fn kiosk_checkin_qr_visible_staff_and_pilot_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_checkin_qr_visible_anonymous_unauthorized() {
     let mut fx = setup().await;
     let res = fx
@@ -1864,7 +1834,6 @@ async fn kiosk_checkin_qr_visible_anonymous_unauthorized() {
 }
 
 #[tokio::test]
-#[serial]
 async fn kiosk_checkin_qr_visible_cross_site_post_csrf() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -1891,7 +1860,6 @@ const TEST_ANDROID_FP: &str =
     "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F";
 
 #[tokio::test]
-#[serial]
 async fn admin_checkin_qr_routes_auth_matrix() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -1971,7 +1939,6 @@ async fn admin_checkin_qr_routes_auth_matrix() {
 }
 
 #[test]
-#[serial]
 #[allow(clippy::await_holding_lock)]
 fn android_fingerprint_env_validation() {
     let _guard = crate::club::android_assetlinks::android_test_env_lock();
@@ -2075,7 +2042,6 @@ async fn account_cookie(club: &ClubDb, email: &str) -> String {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_session_is_signed_in_but_cannot_manage_disk_library() {
     let mut fx = setup().await;
     let cookie = login_cookie(&mut fx.router, "a@test").await;
@@ -2098,7 +2064,6 @@ async fn club_session_is_signed_in_but_cannot_manage_disk_library() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_session_is_signed_in_but_cannot_manage_disk_library() {
     let mut fx = setup().await;
     let cookie = account_cookie(&fx.club, "acct@test").await;
@@ -2113,7 +2078,14 @@ async fn account_session_is_signed_in_but_cannot_manage_disk_library() {
     let (status, body) = call_json(&mut fx.router, "GET", "/api/flights", Some(cookie), "").await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.is_array(), "expected a JSON array, got {body}");
-    assert!(body.as_array().unwrap().is_empty());
+    let flights = body.as_array().unwrap();
+    assert_eq!(
+        flights.len(),
+        1,
+        "account gets seeded demo library import only"
+    );
+    assert_eq!(flights[0]["name"], "Vuelo demo");
+    assert_eq!(flights[0]["accountOwned"], true);
 
     let (status, body) = put_disk_flight(&mut fx.router, Some(cookie), "acct-denied").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -2121,7 +2093,6 @@ async fn account_session_is_signed_in_but_cannot_manage_disk_library() {
 }
 
 #[tokio::test]
-#[serial]
 async fn superadmin_sessions_can_manage_disk_library() {
     let mut fx = setup_with_superadmins(&["a@test"]).await;
 
@@ -2184,7 +2155,6 @@ async fn superadmin_sessions_can_manage_disk_library() {
 }
 
 #[tokio::test]
-#[serial]
 async fn anonymous_invalid_and_device_credentials_are_not_signed_in() {
     let mut fx = setup().await;
 
@@ -2262,7 +2232,6 @@ async fn anonymous_invalid_and_device_credentials_are_not_signed_in() {
 }
 
 #[tokio::test]
-#[serial]
 async fn admin_delete_checkout_enforces_scope_csrf_and_audit() {
     let mut fx = setup().await;
     let club_a = fx.club.default_club_id().await.expect("club_a");
@@ -2432,7 +2401,6 @@ fn extract_cookie_pair(headers: &axum::http::HeaderMap, cookie_name: &str) -> Op
 }
 
 #[tokio::test]
-#[serial]
 async fn signup_routes_serve_signup_html_with_strict_csp_no_redirect() {
     let mut fx = setup().await;
     std::fs::create_dir_all(&fx.dist_dir).expect("dist dir");
@@ -2467,7 +2435,6 @@ async fn signup_routes_serve_signup_html_with_strict_csp_no_redirect() {
 }
 
 #[tokio::test]
-#[serial]
 async fn public_clubs_endpoint_lists_only_active_non_suspended_with_name_and_slug_only() {
     let mut fx = setup().await;
     let now = now_ms();
@@ -2524,7 +2491,6 @@ async fn public_clubs_endpoint_lists_only_active_non_suspended_with_name_and_slu
 }
 
 #[tokio::test]
-#[serial]
 async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and_is_idempotent() {
     ensure_test_i18n();
     let mut fx = setup().await;
@@ -2754,7 +2720,13 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(lib.as_array().map(Vec::len), Some(0));
+    let lib_flights = lib.as_array().expect("library array");
+    assert_eq!(
+        lib_flights.len(),
+        1,
+        "pending account still has seeded demo import"
+    );
+    assert_eq!(lib_flights[0]["name"], "Vuelo demo");
     let (st, _) = put_disk_flight(&mut fx.router, Some(&acct_cookie), "pending-denied").await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
@@ -2834,7 +2806,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
 }
 
 #[tokio::test]
-#[serial]
 async fn signup_with_club_password_flow_creates_pending_request_and_enables_password_login() {
     ensure_test_i18n();
     let mut fx = setup().await;
@@ -2985,7 +2956,6 @@ async fn signup_with_club_password_flow_creates_pending_request_and_enables_pass
 }
 
 #[tokio::test]
-#[serial]
 async fn signup_rejects_invalid_nonexistent_unverified_and_suspended_clubs() {
     ensure_test_i18n();
     let mut fx = setup().await;
@@ -3097,7 +3067,6 @@ async fn signup_rejects_invalid_nonexistent_unverified_and_suspended_clubs() {
 }
 
 #[tokio::test]
-#[serial]
 async fn signup_without_club_works_for_both_magic_and_password() {
     ensure_test_i18n();
     let mut fx = setup().await;
@@ -3232,7 +3201,6 @@ async fn signup_without_club_works_for_both_magic_and_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_me_includes_club_name_for_own_club() {
     let mut fx = setup().await;
     let club_a_id = fx.club.default_club_id().await.unwrap();
@@ -3299,7 +3267,6 @@ async fn club_me_includes_club_name_for_own_club() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enforces_csrf() {
     let mut fx = setup().await;
     let now = now_ms();
@@ -3688,7 +3655,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
 }
 
 #[tokio::test]
-#[serial]
 async fn display_base_returns_club_name_scoped_to_display_cookie() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -3735,7 +3701,6 @@ async fn display_base_returns_club_name_scoped_to_display_cookie() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_globe_screen_routes_redirect_to_club_screen() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -3789,7 +3754,6 @@ async fn club_globe_screen_routes_redirect_to_club_screen() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_screen_dynamic_routes_serve_globe_csp() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -3854,7 +3818,6 @@ async fn club_screen_dynamic_routes_serve_globe_csp() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_admin_map_redirects_unauthenticated_and_serves_map_csp_for_admin() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();

@@ -3,7 +3,6 @@
 mod tests {
     use crate::club::{db::ClubDb, now_ms, visibility::FlightVisibility};
     use crate::live::LiveFix;
-    use serial_test::serial;
     use std::time::Instant;
 
     async fn fixture() -> (ClubDb, Vec<(String, String)>) {
@@ -41,7 +40,6 @@ mod tests {
         (db, flights)
     }
 
-    #[serial]
     #[tokio::test]
     async fn fifty_tails_one_hz_append_p95_under_25ms() {
         if std::env::var("CI").is_ok() {

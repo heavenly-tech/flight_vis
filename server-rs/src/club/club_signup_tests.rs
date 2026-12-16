@@ -7,7 +7,6 @@ use crate::club::{
     slug::validate_slug,
     ClubDb,
 };
-use serial_test::serial;
 
 #[test]
 fn slug_reserved_and_icao_rules() {
@@ -20,7 +19,6 @@ fn slug_reserved_and_icao_rules() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pending_club_ttl_frees_slug() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -52,7 +50,6 @@ async fn pending_club_ttl_frees_slug() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_verify_token_expiry_and_reuse() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -85,7 +82,6 @@ async fn club_verify_token_expiry_and_reuse() {
 }
 
 #[tokio::test]
-#[serial]
 async fn honeypot_signup_ignored_at_api_layer() {
     use crate::club::api_tests::setup as api_setup;
     use axum::{
@@ -124,7 +120,6 @@ async fn honeypot_signup_ignored_at_api_layer() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cas_club_unchanged_after_bootstrap_style_row() {
     let db = ClubDb::open_test().await.unwrap();
     let id = crate::club::auth::new_id();
@@ -147,7 +142,6 @@ async fn cas_club_unchanged_after_bootstrap_style_row() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pending_club_rejects_pilot_register_slug() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -216,7 +210,6 @@ async fn pending_club_rejects_pilot_register_slug() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_club_register_returns_suspended() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -291,7 +284,6 @@ async fn suspended_club_register_returns_suspended() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_register_verify_email_link_api_path_signs_in() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -364,6 +356,13 @@ async fn club_register_verify_email_link_api_path_signs_in() {
         .await
         .unwrap();
     assert_eq!(reg.status(), StatusCode::CREATED);
+    let reg_bytes = axum::body::to_bytes(reg.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let reg_json: serde_json::Value = serde_json::from_slice(&reg_bytes).unwrap();
+    let expected_pilot_id = reg_json["pilotId"]
+        .as_str()
+        .expect("register response pilotId");
     let mail = mailer
         .captured()
         .into_iter()
@@ -418,17 +417,28 @@ async fn club_register_verify_email_link_api_path_signs_in() {
         .get_all(header::SET_COOKIE)
         .iter()
         .any(|c| c.to_str().unwrap_or("").contains(crate::club::auth::COOKIE)));
-    let pid: String = sqlx::query_scalar("SELECT id FROM pilots WHERE lower(email) = lower($1)")
-        .bind(email)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
     let verified: Option<i64> =
-        sqlx::query_scalar("SELECT email_verified_at FROM pilots WHERE id = $1")
-            .bind(&pid)
+        sqlx::query_scalar("SELECT email_verified_at FROM pilots WHERE id = $1 AND club_id = $2")
+            .bind(expected_pilot_id)
+            .bind(&club_id)
             .fetch_one(&db.pool)
             .await
             .unwrap();
-    assert!(verified.is_some());
+    assert!(
+        verified.is_some(),
+        "magic verify must set email_verified_at on registered pilot {expected_pilot_id}"
+    );
+    let token_hash = crate::club::auth::digest_token(&token);
+    let token_used: Option<i64> = sqlx::query_scalar(
+        "SELECT used_at FROM magic_login_tokens WHERE token_hash = $1 AND purpose = 'verify_email'",
+    )
+    .bind(&token_hash)
+    .fetch_optional(&db.pool)
+    .await
+    .unwrap();
+    assert!(
+        token_used.is_some(),
+        "verify_email token must be marked used after POST"
+    );
     let _ = club_id;
 }

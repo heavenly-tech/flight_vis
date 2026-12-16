@@ -37,6 +37,7 @@ export function saveTelemetryVisible(visible: boolean, storage?: StorageWriter |
 
 export type ShortcutEventLike = {
   key: string;
+  code?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -79,6 +80,22 @@ export function shouldHandleShortcut(event: ShortcutEventLike): boolean {
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (event.key !== "h" && event.key !== "H") return false;
   if (isEditableTarget(event.target)) return false;
+  return true;
+}
+
+/** Space / T playback shortcuts must not fire from focused form controls or buttons. */
+export function shouldHandlePlaybackShortcut(event: ShortcutEventLike): boolean {
+  if (event.defaultPrevented || event.repeat) return false;
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (isEditableTarget(event.target)) return false;
+  const target = event.target;
+  if (target && typeof target === "object" && "tagName" in target) {
+    const tag = (target as Element).tagName.toUpperCase();
+    if (tag === "BUTTON" || tag === "SELECT") return false;
+  }
+  if (event.key !== " " && event.code !== "Space" && event.key !== "t" && event.key !== "T") {
+    return false;
+  }
   return true;
 }
 

@@ -5,7 +5,6 @@ use crate::club::{auth::new_id, ClubDb};
 use serial_test::serial;
 
 #[tokio::test]
-#[serial]
 async fn live_club_null_email_verified_backfill_is_public() {
     let db = ClubDb::open_test().await.unwrap();
     let id = new_id();
@@ -35,7 +34,6 @@ async fn live_club_null_email_verified_backfill_is_public() {
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_014_backfill_prod_cas_shape() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -102,7 +100,6 @@ async fn migration_014_backfill_prod_cas_shape() {
 }
 
 #[tokio::test]
-#[serial]
 async fn magic_post_club_verify_browser_flow() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -202,7 +199,6 @@ async fn magic_post_club_verify_browser_flow() {
 }
 
 #[tokio::test]
-#[serial]
 async fn superadmin_allowlist_requires_verified_approved() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -315,7 +311,6 @@ async fn superadmin_allowlist_requires_verified_approved() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspend_revokes_device_and_pilot_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -348,7 +343,6 @@ async fn suspend_revokes_device_and_pilot_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_and_pending_clubs_forbidden_on_operational_routes() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -484,7 +478,6 @@ async fn suspended_and_pending_clubs_forbidden_on_operational_routes() {
 }
 
 #[tokio::test]
-#[serial]
 async fn prod_style_null_verified_pilot_club_login_http() {
     use crate::club::auth::hash_password;
     use crate::{
@@ -564,7 +557,6 @@ async fn prod_style_null_verified_pilot_club_login_http() {
 }
 
 #[tokio::test]
-#[serial]
 async fn verified_allowlisted_superadmin_lists_clubs() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -647,7 +639,6 @@ async fn verified_allowlisted_superadmin_lists_clubs() {
 }
 
 #[tokio::test]
-#[serial]
 async fn superadmin_cannot_suspend_default_club() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -728,7 +719,6 @@ async fn superadmin_cannot_suspend_default_club() {
 }
 
 #[tokio::test]
-#[serial]
 async fn checkin_gates_on_target_club_not_home_when_home_operational() {
     use crate::club::auth::hash_password;
     use crate::{
@@ -827,7 +817,6 @@ async fn apply_migration_015(pool: &sqlx::PgPool) {
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_015_prod_cas_one_admin_membership() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -878,7 +867,6 @@ async fn migration_015_prod_cas_one_admin_membership() {
 }
 
 #[tokio::test]
-#[serial]
 async fn prod_admin_admin_api_200_after_membership_backfill() {
     use crate::club::auth::hash_password;
     use crate::{
@@ -980,7 +968,6 @@ async fn prod_admin_admin_api_200_after_membership_backfill() {
 }
 
 #[tokio::test]
-#[serial]
 async fn approve_pilot_with_checkout_upserts_membership_row() {
     use crate::club::auth::hash_password;
     let db = ClubDb::open_test().await.unwrap();
@@ -1031,7 +1018,6 @@ async fn approve_pilot_with_checkout_upserts_membership_row() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pilot_is_approved_member_after_membership_backfill() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1176,7 +1162,6 @@ async fn pending_admin_pilot_admin_api_403() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_magic_post_cross_site_forbidden_without_consuming_token() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -1258,7 +1243,6 @@ async fn club_magic_post_cross_site_forbidden_without_consuming_token() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_magic_post_same_origin_succeeds_and_get_never_consumes() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
