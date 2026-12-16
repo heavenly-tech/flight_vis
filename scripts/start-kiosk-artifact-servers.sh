@@ -10,8 +10,13 @@ export FLIGHT_CLUB_SEED_DEMO="${FLIGHT_CLUB_SEED_DEMO:-1}"
 
 PREVIEW_PORT="${KIOSK_ARTIFACT_PREVIEW_PORT:-5174}"
 
-npm run build
-node scripts/verify-prod-no-kiosk-globe-stub.mjs
+if [[ "${FV_CI_SKIP_NPM_BUILD:-}" != "1" ]]; then
+  npm run build
+  node scripts/verify-prod-no-kiosk-globe-stub.mjs
+elif [[ ! -d dist ]]; then
+  echo "FV_CI_SKIP_NPM_BUILD=1 but dist/ is missing" >&2
+  exit 1
+fi
 
 if [[ -x server-rs/target/release/flight_vis ]]; then
   server-rs/target/release/flight_vis &

@@ -21,11 +21,15 @@ test.describe("production CSP globe", () => {
     await stubArcgisTiles(page);
   });
 
-  test("root loads default flight under prod CSP", async ({ page }) => {
+  test("root shows empty globe state under prod CSP", async ({ page }) => {
     const { consoleErrors, pageErrors } = installCspObservers(page);
     await page.goto(hooksUrl("/"));
-    await expect(page.locator("#flight-name")).not.toHaveText("Loading…", { timeout: 90_000 });
-    await assertGlobeRenders(page, consoleErrors, pageErrors);
+    await expect(page.locator("#globe-empty")).toBeVisible({ timeout: 90_000 });
+    await expect(page.locator("#flight-name")).not.toHaveText(/Loading|Cargando/, {
+      timeout: 90_000,
+    });
+    expect(consoleErrors.filter((e) => /Content Security Policy/i.test(e))).toEqual([]);
+    expect(pageErrors).toEqual([]);
   });
 
   test("slug map /vuelo-5 under prod CSP", async ({ page }) => {

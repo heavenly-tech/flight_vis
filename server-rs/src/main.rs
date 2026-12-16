@@ -557,7 +557,7 @@ async fn login_page(
         .unwrap_or(false)
     {
         let next = query.get("next").map(String::as_str).unwrap_or("/");
-        return redirect_found(&auth::login_destination_after_account_auth(next)).into_response();
+        return redirect_found(&auth::account_login_landing_path(next)).into_response();
     }
     let raw = read_login_page(&state.dist_dir, state.auth.configured()).await;
     let html = apply_login_mode_html(&raw, &query);
@@ -1121,6 +1121,13 @@ fn auth_denied(state: &AppState) -> axum::response::Response {
 }
 
 fn build_router(state: AppState) -> Router {
+    // nextest runs each test in its own process; mail/i18n helpers need catalogs without
+    // relying on another test having called init_global first (serial cargo test did).
+    #[cfg(test)]
+    {
+        let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../locales");
+        let _ = crate::i18n::init_global(&locales);
+    }
     let mut app = Router::new()
         .route("/api/health", get(health))
         .route("/api/auth/me", get(auth_me))
@@ -1418,18 +1425,7 @@ async fn run_server() {
             }
         });
     }
-    state
-        .store
-        .seed(
-            vec![
-                root.join("../samples/vuelo5.gpx"),
-                root.join("../public/samples/vuelo5.gpx"),
-                root.join("../dist/samples/vuelo5.gpx"),
-            ],
-            None,
-        )
-        .await
-        .expect("seed sample flight");
+    let _root = root;
     let worker_store = state.store.clone();
     video::spawn_transcode_worker(worker_store, queue_rx);
     video::requeue_transcoding(&state.store, &state.video_queue).await;

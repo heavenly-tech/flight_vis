@@ -38,8 +38,6 @@ import {
   t,
 } from "./i18n/index";
 import { friendlyErrorMessage } from "./i18n/errorMessages";
-
-const SAMPLE_URL = `${import.meta.env.BASE_URL}samples/vuelo5.gpx`;
 const HANDLE = 10;
 
 const fileInput = document.querySelector<HTMLInputElement>("#file-input")!;
@@ -226,6 +224,8 @@ function showMissingFlight(): void {
   setGlobeLoading(false);
   setDemoSample(false);
   setStatus(null);
+  nameEl.removeAttribute("data-i18n");
+  nameEl.textContent = t("globe.flightNotFoundTitle");
 }
 
 function xForTime(timeMs: number, width: number, pad: number): number {
@@ -1068,7 +1068,10 @@ async function boot(): Promise<void> {
       const clubMe = (await clubRes.json()) as { pilot: { role: string } | null };
       clubPilot = clubMe.pilot;
     }
-    session = { loggedIn: accountRes.ok || clubPilot !== null, clubAdmin: clubPilot?.role === "admin" };
+    session = {
+      loggedIn: accountRes.ok || clubPilot !== null,
+      clubAdmin: clubPilot?.role === "admin",
+    };
   } catch {
     // Network errors are fine - user is not logged in
     session = { loggedIn: false, clubAdmin: false };
@@ -1196,10 +1199,8 @@ async function boot(): Promise<void> {
       refreshGlobeChrome();
       return;
     }
-    if (await loadFromSlug("vuelo-5")) return;
-    const res = await fetch(SAMPLE_URL);
-    if (!res.ok) throw new Error("Could not load sample flight");
-    await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5", demoSample: true });
+    showMissingFlight();
+    refreshGlobeChrome();
   } catch (error) {
     console.error("[globe] initial flight load failed:", error);
     setGlobeLoading(false);
