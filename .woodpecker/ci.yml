@@ -166,9 +166,11 @@ steps:
       - node scripts/verify-prod-no-kiosk-globe-stub.mjs
       - node scripts/check-dist-inline.mjs
       - |
-        if rg -q 'qrserver\.com' dist/; then
+        # Prefer grep over rg: node images may lack ripgrep, and a missing
+        # scanner must not skip this guard (fail-open).
+        if grep -R -F -q 'qrserver.com' dist/; then
           echo "dist/ must not reference external QR image hosts"
-          rg 'qrserver\.com' dist/
+          grep -R -F -n 'qrserver.com' dist/ || true
           exit 1
         fi
       - |
@@ -194,7 +196,9 @@ steps:
   - name: e2e
     image: flight_vis-ci-playwright:1.65.1-noble
     pull: false
-    depends_on: [ci-images, release-build, frontend]
+    # Wait for dist-guards: e2e's npm ci would race shared workspace node_modules
+    # if it starts as soon as release-build+frontend finish (before rust ends).
+    depends_on: [ci-images, release-build, frontend, dist-guards]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
