@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { stubArcgisTiles } from "./globe-csp-helpers";
 
-const artifactDir = process.env.FV_HOME_ARTIFACT_DIR ?? "/opt/cursor/artifacts";
+const artifactDir = process.env.FV_HOME_ARTIFACT_DIR ?? "artifacts";
 
 const pilotMe = {
   account: { id: "acc-artifact-pilot", email: "pilot@demo.test" },
