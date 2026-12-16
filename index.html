@@ -3,15 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="3D flight visualization for IGC and GPX tracks." data-i18n-meta="globe.metaDescription" />
+    <meta name="description" content="Visualización 3D de vuelos IGC y GPX." data-i18n-meta="globe.metaDescription" />
     <meta name="theme-color" content="#152B52" />
     <title data-i18n="common.appName">flight_vis</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-  </head>
-  <body>
+    </head>
+  <body class="fv-shell">
+    <a class="fv-skip-link" href="#ui" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <h1 class="visually-hidden" data-i18n="globe.pageTitle">Visor de vuelo</h1>
     <div id="cesiumContainer"></div>
     <div id="credits"></div>
     <button type="button" id="btn-chrome-restore" class="chrome-restore" hidden data-i18n-aria="globe.chromeRestore">
@@ -19,9 +21,10 @@
     </button>
 
     <div id="ui">
-      <header class="topbar">
+      <p id="globe-loading" class="globe-loading" role="status" aria-live="polite" data-i18n="globe.loadingGlobe">Cargando visor de vuelo…</p>
+      <header class="topbar fv-site-header">
         <div class="brand-block">
-          <a class="brand-lockup" href="/" aria-label="Inicio de flight_vis" data-i18n-aria="globe.brandHomeAria">
+          <a class="brand-lockup fv-site-brand" href="/" aria-label="Inicio de flight_vis" data-i18n-aria="globe.brandHomeAria">
             <img
               class="brand-logo"
               src="/assets/brand/flightvis-logo.svg"
@@ -32,57 +35,58 @@
             />
             <span class="brand">flight_vis</span>
           </a>
-          <p id="flight-name" class="flight-name" data-i18n="common.loading">Loading…</p>
+          <p id="flight-name" class="flight-name" data-i18n="common.loading">Cargando…</p>
+          <p id="demo-banner" class="demo-banner" role="status" aria-live="polite" hidden data-i18n="globe.demoSample">Vuelo de ejemplo (datos de demostración)</p>
         </div>
         <div class="top-actions">
-          <a id="btn-login" class="chip" href="/login" data-i18n="globe.logIn">Log in</a>
+          <a id="btn-login" class="chip" href="/login" data-i18n="globe.logIn">Iniciar sesión</a>
           <a id="btn-account" class="chip" href="/account-clubs.html" hidden data-i18n="nav.myAccount">Mi cuenta</a>
-          <button type="button" id="btn-admin-qr" class="chip" hidden aria-pressed="false" aria-controls="admin-qr-overlay" data-i18n="globe.adminQr">QR check-in</button>
-          <button type="button" id="btn-logout" class="chip" hidden data-i18n="globe.logOut">Log out</button>
+          <button type="button" id="btn-admin-qr" class="chip" hidden aria-pressed="false" aria-controls="admin-qr-overlay" data-i18n="globe.adminQr">QR de registro</button>
+          <button type="button" id="btn-logout" class="chip" hidden data-i18n="globe.logOut">Cerrar sesión</button>
           <button type="button" id="btn-library" class="chip disclosure" aria-expanded="false" aria-controls="library-panel">
-            <span data-i18n="globe.library">Library</span> <span class="caret" aria-hidden="true">^</span>
+            <span data-i18n="globe.library">Biblioteca</span> <span class="caret" aria-hidden="true">^</span>
           </button>
           <div class="menu" id="file-menu">
             <button type="button" id="btn-file" class="chip disclosure" aria-expanded="false" aria-controls="file-panel">
-              <span data-i18n="globe.file">File</span> <span class="caret" aria-hidden="true">^</span>
+              <span data-i18n="globe.file">Archivo</span> <span class="caret" aria-hidden="true">^</span>
             </button>
             <div id="file-panel" class="menu-panel" hidden>
               <label class="file-btn">
-                <span data-i18n="globe.openTrack">Open track</span>
+                <span data-i18n="globe.openTrack">Abrir vuelo</span>
                 <input id="file-input" type="file" accept=".gpx,.igc,.GPX,.IGC" />
               </label>
-              <p class="auth-hint" data-i18n="globe.openTrackHint">Open one file to preview. Use Library to save several tracks.</p>
+              <p class="auth-hint" data-i18n="globe.openTrackHint">Abre un archivo para previsualizar. Usa Biblioteca para guardar varios vuelos.</p>
               <label class="slug">
-                <span data-i18n="globe.slug">Slug</span>
+                <span data-i18n="globe.slug">Enlace</span>
                 <input id="slug-input" class="slug-input" type="text" maxlength="64" value="vuelo-5" spellcheck="false" />
               </label>
-              <button type="button" id="btn-share" class="chip" data-i18n="globe.saveCopyLink">Save & copy link</button>
-              <p id="auth-hint" class="auth-hint" data-i18n="globe.logInToUpload">Log in to upload and save a shareable slug.</p>
+              <button type="button" id="btn-share" class="chip" data-i18n="globe.saveCopyLink">Guardar y copiar enlace</button>
+              <p id="auth-hint" class="auth-hint" data-i18n="globe.logInToUpload">Inicia sesión para subir y guardar un enlace compartible.</p>
             </div>
           </div>
           <div class="readout-stack">
             <div class="modes color-modes desktop-color" role="group" data-i18n-aria="globe.trackColor">
-              <span class="group-label" data-i18n="globe.trackColor">Color</span>
+              <span class="group-label" data-i18n="globe.trackColor">Color del trazo</span>
               <button type="button" data-mode="altitude" class="chip active" data-i18n="globe.colorAlt">Alt</button>
-              <button type="button" data-mode="speed" class="chip" data-i18n="globe.colorSpeed">Speed</button>
+              <button type="button" data-mode="speed" class="chip" data-i18n="globe.colorSpeed">Vel</button>
               <button type="button" data-mode="vario" class="chip" data-i18n="globe.colorVario">Vario</button>
             </div>
           </div>
         </div>
         <aside id="library-panel" class="library-panel" hidden>
           <div class="library-head">
-            <h2 data-i18n="globe.library">Library</h2>
-            <button type="button" id="btn-library-close" class="chip" data-i18n="globe.close">Close</button>
+            <h2 data-i18n="globe.library">Biblioteca</h2>
+            <button type="button" id="btn-library-close" class="chip" data-i18n="globe.close">Cerrar</button>
           </div>
-          <p id="library-hint" class="library-hint" data-i18n="globe.libraryHint">Saved tracks on this server.</p>
+          <p id="library-hint" class="library-hint" data-i18n="globe.libraryHint">Vuelos guardados en este servidor.</p>
           <div id="library-tools" class="library-tools" hidden>
             <label class="file-btn">
-              <span data-i18n="globe.uploadTracks">Upload tracks</span>
+              <span data-i18n="globe.uploadTracks">Subir vuelos</span>
               <input id="library-input" type="file" accept=".gpx,.igc,.GPX,.IGC" multiple />
             </label>
-            <p class="library-drop" data-i18n="globe.libraryDrop">Drop .igc / .gpx here to save</p>
+            <p class="library-drop" data-i18n="globe.libraryDrop">Suelta .igc / .gpx aquí para guardar</p>
           </div>
-          <a id="library-login" class="chip" href="/login" hidden data-i18n="globe.logInToManage">Log in to manage</a>
+          <a id="library-login" class="chip" href="/login" hidden data-i18n="globe.logInToManage">Inicia sesión para gestionar</a>
           <ul id="library-list" class="library-list"></ul>
         </aside>
       </header>
@@ -102,34 +106,43 @@
         </button>
       </aside>
 
+      <div id="globe-empty" class="globe-empty fv-empty" role="alert" hidden>
+        <p class="fv-empty__title" data-i18n="globe.flightNotFoundTitle">Vuelo no encontrado</p>
+        <p class="globe-empty__detail" data-i18n="globe.flightNotFoundDetail">Este enlace no corresponde a un vuelo guardado en el servidor.</p>
+        <div class="globe-empty__actions">
+          <button type="button" id="btn-empty-library" class="chip" data-i18n="globe.library">Biblioteca</button>
+          <button type="button" id="btn-empty-file" class="chip" data-i18n="globe.openTrack">Abrir vuelo</button>
+        </div>
+      </div>
+
       <p id="status" class="status" role="status" aria-live="polite" hidden></p>
       <p id="live-status" class="status live-status" role="status" aria-live="polite" hidden></p>
 
       <footer class="transport">
         <div class="transport-row transport-primary transport-compact">
-          <button type="button" id="btn-play" class="play" data-i18n="globe.play">Play</button>
-          <button type="button" id="btn-follow" class="chip" aria-pressed="true" data-i18n="globe.follow">Follow</button>
-          <button type="button" id="btn-record" class="chip transport-extra" hidden data-i18n="globe.record">Record</button>
+          <button type="button" id="btn-play" class="play" data-i18n="globe.play">Reproducir</button>
+          <button type="button" id="btn-follow" class="chip" aria-pressed="true" data-i18n="globe.follow">Seguir</button>
+          <button type="button" id="btn-record" class="chip transport-extra" hidden data-i18n="globe.record">Grabar</button>
           <button type="button" id="btn-live" class="chip live-slot" hidden data-i18n-title="globe.liveJump">Live</button>
           <div class="modes transport-extra" role="group" data-i18n-aria="globe.followHeading">
-            <button type="button" data-follow-mode="fixed" class="chip" data-i18n="globe.followFixed">Fixed</button>
-            <button type="button" data-follow-mode="relative" class="chip active" data-i18n="globe.followRelative">Relative</button>
+            <button type="button" data-follow-mode="fixed" class="chip" data-i18n="globe.followFixed">Fijo</button>
+            <button type="button" data-follow-mode="relative" class="chip active" data-i18n="globe.followRelative">Relativo</button>
           </div>
           <div class="modes transport-extra" role="group" data-i18n-aria="globe.pathDisplay">
-            <button type="button" data-path-mode="trace" class="chip active" data-i18n="globe.pathTrace">Trace</button>
-            <button type="button" data-path-mode="draw" class="chip" data-i18n="globe.pathDraw">Draw</button>
+            <button type="button" data-path-mode="trace" class="chip active" data-i18n="globe.pathTrace">Trazo</button>
+            <button type="button" data-path-mode="draw" class="chip" data-i18n="globe.pathDraw">Dibujar</button>
           </div>
-          <button type="button" id="btn-overview" class="chip" data-i18n="globe.overview">Overview</button>
+          <button type="button" id="btn-overview" class="chip" data-i18n="globe.overview">Vista general</button>
           <button type="button" id="btn-tags" class="chip disclosure transport-extra" aria-expanded="false" aria-controls="tags-panel">
-            <span data-i18n="globe.tags">Tags</span> <span class="caret" aria-hidden="true">^</span>
+            <span data-i18n="globe.tags">Etiquetas</span> <span class="caret" aria-hidden="true">^</span>
           </button>
           <button type="button" id="btn-more" class="chip disclosure" aria-expanded="false" aria-controls="more-panel">
-            <span data-i18n="globe.more">More</span> <span class="caret" aria-hidden="true">^</span>
+            <span data-i18n="globe.more">Más</span> <span class="caret" aria-hidden="true">^</span>
           </button>
           <p id="summary" class="summary"></p>
         </div>
         <div id="tags-panel" class="tags-panel transport-extra" hidden>
-          <button type="button" id="btn-tag" class="chip" data-i18n="globe.tag">Tag</button>
+          <button type="button" id="btn-tag" class="chip" data-i18n="globe.tag">Etiqueta</button>
           <div id="tag-list" class="tag-list" hidden></div>
         </div>
         <div id="more-panel" class="more-panel" hidden>
@@ -148,14 +161,14 @@
             <button type="button" id="btn-lang" class="chip" data-i18n-title="common.language" aria-label="Cambiar idioma" data-i18n-aria="globe.toggleLanguageAria">ES</button>
           </div>
           <div class="modes color-modes mobile-color" role="group" data-i18n-aria="globe.trackColor">
-            <span class="group-label" data-i18n="globe.trackColor">Color</span>
+            <span class="group-label" data-i18n="globe.trackColor">Color del trazo</span>
             <button type="button" data-mode="altitude" class="chip active" data-i18n="globe.colorAlt">Alt</button>
-            <button type="button" data-mode="speed" class="chip" data-i18n="globe.colorSpeed">Speed</button>
+            <button type="button" data-mode="speed" class="chip" data-i18n="globe.colorSpeed">Vel</button>
             <button type="button" data-mode="vario" class="chip" data-i18n="globe.colorVario">Vario</button>
           </div>
           <div class="transport-row transport-extra">
             <label class="speed">
-              <span data-i18n="globe.speedLabel">Speed</span>
+              <span data-i18n="globe.speedLabel">Velocidad</span>
               <select id="play-speed">
                 <option value="1">1×</option>
                 <option value="5">5×</option>
@@ -165,9 +178,9 @@
                 <option value="100">100×</option>
               </select>
             </label>
-            <button type="button" id="btn-skip-ground" class="chip" data-i18n="globe.skipGround">Skip ground</button>
-            <button type="button" id="btn-start-here" class="chip" data-i18n="globe.startHere">Start here</button>
-            <button type="button" id="btn-end-here" class="chip" data-i18n="globe.endHere">End here</button>
+            <button type="button" id="btn-skip-ground" class="chip" data-i18n="globe.skipGround">Omitir tierra</button>
+            <button type="button" id="btn-start-here" class="chip" data-i18n="globe.startHere">Inicio aquí</button>
+            <button type="button" id="btn-end-here" class="chip" data-i18n="globe.endHere">Fin aquí</button>
           </div>
           <div id="timeline-scrub" class="timeline-scrub" data-live-timeline-reserved>
             <canvas id="profile" height="100" aria-label="Perfil de altitud y recorte" data-i18n-aria="globe.altitudeProfileAria"></canvas>
@@ -181,38 +194,38 @@
 
     <dialog id="rename-dialog">
       <form id="rename-form">
-        <p data-i18n="globe.renameTitle">Rename saved flight</p>
+        <p data-i18n="globe.renameTitle">Renombrar vuelo guardado</p>
         <label class="dialog-field">
-          <span data-i18n="globe.name">Name</span>
+          <span data-i18n="globe.name">Nombre</span>
           <input id="rename-name" name="name" type="text" maxlength="80" required />
         </label>
         <label class="dialog-field">
-          <span data-i18n="globe.slug">Slug</span>
+          <span data-i18n="globe.slug">Enlace</span>
           <input id="rename-slug" name="slug" type="text" maxlength="64" spellcheck="false" required />
         </label>
         <p id="rename-warn" class="dialog-warn" role="alert" hidden></p>
         <div class="dialog-actions">
-          <button type="submit" class="play" data-i18n="common.save">Save</button>
-          <button type="button" id="rename-overwrite" class="chip danger" hidden data-i18n="common.save">Overwrite</button>
-          <button type="button" id="rename-cancel" class="chip" data-i18n="common.cancel">Cancel</button>
+          <button type="submit" class="play" data-i18n="common.save">Guardar</button>
+          <button type="button" id="rename-overwrite" class="chip danger" hidden data-i18n="common.overwrite" data-i18n-aria="common.overwrite">Sobrescribir</button>
+          <button type="button" id="rename-cancel" class="chip" data-i18n="common.cancel">Cancelar</button>
         </div>
       </form>
     </dialog>
 
     <dialog id="delete-dialog">
       <form method="dialog" id="delete-form">
-        <p id="delete-title" data-i18n="globe.deleteTitle">Delete?</p>
-        <p class="dialog-warn" data-i18n="globe.deleteWarn">This removes the saved track. The shareable URL will stop working.</p>
+        <p id="delete-title" data-i18n="globe.deleteTitle">¿Eliminar {label}?</p>
+        <p class="dialog-warn" data-i18n="globe.deleteWarn">Se elimina el vuelo guardado. El enlace compartible deja de servir.</p>
         <div class="dialog-actions">
-          <button type="submit" value="ok" class="chip danger" data-i18n="common.delete">Delete</button>
-          <button type="submit" value="cancel" formnovalidate class="chip" data-i18n="common.cancel">Cancel</button>
+          <button type="submit" value="ok" class="chip danger" data-i18n="common.delete">Eliminar</button>
+          <button type="submit" value="cancel" formnovalidate class="chip" data-i18n="common.cancel">Cancelar</button>
         </div>
       </form>
     </dialog>
 
     <dialog id="live-trim-dialog" class="live-trim-dialog">
       <form id="live-trim-form" method="dialog">
-        <p id="live-trim-title" data-i18n="globe.trimTailTitle">Trim tail before save</p>
+        <p id="live-trim-title" data-i18n="globe.trimTailTitle">Recortar cola antes de guardar</p>
         <div class="live-trim-presets" role="group" data-i18n-aria="globe.tailTrimGroup">
           <button type="button" class="chip" data-tail-min="5">5m</button>
           <button type="button" class="chip" data-tail-min="10">10m</button>
@@ -224,17 +237,17 @@
         <div class="live-trim-manual">
           <p id="live-trim-tz" class="dialog-hint"></p>
           <label class="dialog-field">
-            <span data-i18n="globe.startLocal">Start (local)</span>
+            <span data-i18n="globe.startLocal">Inicio (local)</span>
             <input id="live-trim-start" type="datetime-local" step="1" />
           </label>
           <label class="dialog-field">
-            <span data-i18n="globe.endLocal">End (local)</span>
+            <span data-i18n="globe.endLocal">Fin (local)</span>
             <input id="live-trim-end" type="datetime-local" step="1" />
           </label>
         </div>
         <div class="dialog-actions live-trim-actions">
-          <button type="submit" value="save" class="play" data-i18n="common.save">Save</button>
-          <button type="submit" value="cancel" class="chip" formnovalidate data-i18n="common.cancel">Cancel</button>
+          <button type="submit" value="save" class="play" data-i18n="common.save">Guardar</button>
+          <button type="submit" value="cancel" class="chip" formnovalidate data-i18n="common.cancel">Cancelar</button>
         </div>
       </form>
     </dialog>
@@ -263,7 +276,7 @@
       </div>
       <div id="admin-qr-resize" class="admin-qr-resize"></div>
     </div>
-    <button type="button" id="admin-qr-pill" class="admin-qr-pill chip" hidden data-i18n="globe.adminQrRestore">Show QR</button>
+    <button type="button" id="admin-qr-pill" class="admin-qr-pill chip" hidden data-i18n="globe.adminQrRestore">Mostrar QR</button>
 
     <script src="/live-route-boot.js"></script>
     <script type="module" src="/src/main.ts"></script>

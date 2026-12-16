@@ -2085,7 +2085,14 @@ async fn account_session_is_signed_in_but_cannot_manage_disk_library() {
     let (status, body) = call_json(&mut fx.router, "GET", "/api/flights", Some(cookie), "").await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.is_array(), "expected a JSON array, got {body}");
-    assert!(body.as_array().unwrap().is_empty());
+    let flights = body.as_array().unwrap();
+    assert_eq!(
+        flights.len(),
+        1,
+        "account gets seeded demo library import only"
+    );
+    assert_eq!(flights[0]["name"], "Vuelo demo");
+    assert_eq!(flights[0]["accountOwned"], true);
 
     let (status, body) = put_disk_flight(&mut fx.router, Some(cookie), "acct-denied").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -2726,7 +2733,13 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(lib.as_array().map(Vec::len), Some(0));
+    let lib_flights = lib.as_array().expect("library array");
+    assert_eq!(
+        lib_flights.len(),
+        1,
+        "pending account still has seeded demo import"
+    );
+    assert_eq!(lib_flights[0]["name"], "Vuelo demo");
     let (st, _) = put_disk_flight(&mut fx.router, Some(&acct_cookie), "pending-denied").await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 

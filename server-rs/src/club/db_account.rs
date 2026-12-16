@@ -371,7 +371,13 @@ impl ClubDb {
         .execute(&self.pool)
         .await;
         match ins {
-            Ok(_) => Ok(id),
+            Ok(_) => {
+                if let Err(error) = super::demo_library::try_seed_account_demo(self, &id, now).await
+                {
+                    eprintln!("warn: account demo library seed failed for {id}: {error}");
+                }
+                Ok(id)
+            }
             Err(e) => {
                 if let Some(db_err) = e.as_database_error() {
                     if db_err.code() == Some(std::borrow::Cow::Borrowed("23505")) {
@@ -726,6 +732,16 @@ impl ClubDb {
                         .join_club_with_account(&acct.id, club_id, "", "", now)
                         .await;
                 }
+            }
+        }
+        if newly_created
+            || (was_unverified
+                && (purpose.as_str() == "account_signup" || purpose == "account_login"))
+        {
+            if let Err(error) =
+                super::demo_library::try_seed_account_demo(self, &acct_id, now).await
+            {
+                eprintln!("warn: account demo library seed failed for {acct_id}: {error}");
             }
         }
         Ok(AccountMagicRedeem {
@@ -1470,6 +1486,50 @@ impl ClubDb {
         Ok(updated.rows_affected() > 0)
     }
 
+    /// When landing on a club staff URL right after account password login, pick an active
+    /// membership so `session_pilot` can resolve without an extra switch-club round trip.
+    pub async fn maybe_auto_select_membership_for_landing(
+        &self,
+        account_session_id: &str,
+        account_id: &str,
+        landing: &str,
+        now: i64,
+    ) {
+        let needs_club = landing.starts_with("/club-screen")
+            || landing.starts_with("/club-admin")
+            || landing.starts_with("/club-pilot");
+        if !needs_club {
+            return;
+        }
+        if self
+            .account_from_session(account_session_id, now)
+            .await
+            .and_then(|(_, mem)| mem)
+            .is_some()
+        {
+            return;
+        }
+        let memberships = self.list_account_memberships(account_id).await;
+        let active: Vec<_> = memberships
+            .into_iter()
+            .filter(|m| {
+                crate::club::membership_status::MembershipStatus::parse(&m.status).allows_club_api()
+            })
+            .collect();
+        let prefer_admin =
+            landing.starts_with("/club-screen") || landing.starts_with("/club-admin");
+        let pick = if prefer_admin {
+            active.iter().find(|m| m.role == "admin").or(active.first())
+        } else {
+            active.first()
+        };
+        if let Some(m) = pick {
+            let _ = self
+                .set_active_membership(account_session_id, &m.id, now)
+                .await;
+        }
+    }
+
     pub async fn set_active_membership(
         &self,
         account_session_id: &str,
@@ -1704,8 +1764,7 @@ impl ClubDb {
             return Err(RegisterError::WeakPassword);
         }
         let email = email.trim().to_ascii_lowercase();
-        let existing_acct = self.account_by_email(&email).await;
-        if existing_acct.is_none() {
+        if self.account_by_email(&email).await.is_none() {
             self.ensure_account_for_email(&email, None, now)
                 .await
                 .map_err(|e| match e {
@@ -1720,9 +1779,13 @@ impl ClubDb {
                     }
                 })?;
         }
-        let (pilot_account_id, pilot_password_hash) = match existing_acct.as_ref() {
+        let acct = self.account_by_email(&email).await;
+        let (pilot_account_id, pilot_password_hash) = match acct.as_ref() {
             Some(a) if a.email_verified_at.is_some() => (Some(a.id.clone()), String::new()),
-            Some(_) => (None, String::new()),
+            Some(a) => (
+                Some(a.id.clone()),
+                auth::hash_password(password).map_err(|_| RegisterError::Hash)?,
+            ),
             None => (
                 None,
                 auth::hash_password(password).map_err(|_| RegisterError::Hash)?,

@@ -484,7 +484,7 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
 
     assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(body["ok"], true);
-    assert_eq!(body["redirect"], "/account-clubs.html");
+    assert_eq!(body["redirect"], "/home.html");
     assert!(body.get("clubId").is_none());
 
     let cookies = set_cookies(&headers);
@@ -1049,7 +1049,7 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
 
     assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(body["ok"], true);
-    assert_eq!(body["redirect"], "/account-clubs.html");
+    assert_eq!(body["redirect"], "/home.html");
     assert_eq!(body["clubId"], club_b);
     assert_eq!(body["slug"], slug_b);
 

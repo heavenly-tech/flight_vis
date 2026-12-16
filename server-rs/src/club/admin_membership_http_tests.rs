@@ -681,7 +681,7 @@ async fn http_pilot_invite_captures_mail_consumes_as_pilot_and_audits() {
             .headers()
             .get(header::LOCATION)
             .and_then(|v| v.to_str().ok()),
-        Some("/account-clubs.html")
+        Some("/home.html")
     );
     let set_cookie = accept_res
         .headers()
@@ -807,7 +807,7 @@ async fn http_pilot_invite_token_cannot_be_consumed_as_admin() {
             .headers()
             .get(header::LOCATION)
             .and_then(|v| v.to_str().ok()),
-        Some("/account-clubs.html")
+        Some("/home.html")
     );
 
     let (m_role, p_role): (String, String) = sqlx::query_as(

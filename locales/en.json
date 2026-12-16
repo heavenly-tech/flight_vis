@@ -15,7 +15,9 @@
     "otherClub": "Other club",
     "pilotEntered": "Pilot-entered",
     "backPilot": "← Pilot",
-    "backHome": "← Back to flight_vis"
+    "backHome": "← Back to flight_vis",
+    "skipToContent": "Skip to content",
+    "overwrite": "Overwrite"
   },
   "format": {
     "dateShort": "MM/dd/yyyy",
@@ -69,6 +71,46 @@
     "clubAdmin": "Club admin",
     "myClubs": "My clubs",
     "activeClub": "Club: {name}"
+  },
+  "home": {
+    "title": "Home",
+    "mapAria": "Club live map",
+    "modeLive": "Live",
+    "modeLibrary": "Library",
+    "modeSwitchAria": "Map mode",
+    "recentFlights": "My recent flights",
+    "seeAllFlights": "See all",
+    "inAir": "{count} in the air",
+    "joinTitle": "Join your club",
+    "joinLead": "Enter the short name your club gave you and send your request.",
+    "joinSlugPlaceholder": "club-demo",
+    "uploadLast": "Upload your latest flight",
+    "uploadDrop": "Drop a .igc or .gpx here",
+    "chooseFile": "Choose",
+    "uploadFlight": "Upload a flight",
+    "pendingTitle": "Waiting for approval from {club}",
+    "pendingHint": "We will email you when you are approved. Meanwhile, you can upload your flights.",
+    "pendingStepSent": "Request sent",
+    "pendingStepReview": "A club administrator is reviewing it",
+    "pendingStepReady": "Ready to fly with your club",
+    "adminAttentionKicker": "Needs your attention",
+    "adminAttentionBody": "{count} requests are waiting for your approval",
+    "reviewRequests": "Review",
+    "later": "Later",
+    "shell": {
+      "liveMap": "Live map",
+      "myFlights": "My flights",
+      "administer": "Manage",
+      "screen": "Screen",
+      "upload": "Upload flight",
+      "noClub": "No club",
+      "mainNavAria": "Main navigation",
+      "mobileNavAria": "Bottom navigation",
+      "tabMap": "Map",
+      "tabFlights": "Flights",
+      "tabAccount": "Account",
+      "pendingBadge": "{count} pending requests"
+    }
   },
   "api": {
     "unauthorized": "Unauthorized",
@@ -272,7 +314,13 @@
     "publicMapTitle": "Live map (public)",
     "expiredTitle": "Invalid QR",
     "expiredBody": "The code expired or is invalid. Ask the club for a new QR and scan again.",
-    "appInstallGuide": "View full app installation guide"
+    "appInstallGuide": "View full app installation guide",
+    "signupTitle": "Create your account",
+    "signupLead": "Leave your details and we will email you a sign-in link.",
+    "claimName": "Name",
+    "claimEmail": "Email",
+    "claimLicense": "License (optional)",
+    "claimSubmit": "Send link"
   },
   "app": {
     "badge": "flight_vis · Android",
@@ -435,6 +483,7 @@
     "recenter": "Recenter"
   },
   "globe": {
+    "pageTitle": "Flight viewer",
     "metaDescription": "3D flight visualization for IGC and GPX tracks.",
     "brandHomeAria": "flight_vis home",
     "liveAndLangAria": "Live and language",
@@ -503,6 +552,10 @@
     "removeTag": "Remove tag",
     "preparingGlobe": "Preparing 3D globe…",
     "parsingTrack": "Parsing flight…",
+    "loadingGlobe": "Loading flight viewer…",
+    "demoSample": "Sample flight (demo data)",
+    "flightNotFoundTitle": "Flight not found",
+    "flightNotFoundDetail": "This link does not match a saved flight on the server. Open another flight from the library or upload a track.",
     "liveSession": "Live session",
     "invalidSlug": "Short name must be lowercase letters, numbers, and dashes (e.g. cas-tobalaba).",
     "couldNotOpen": "Could not open that flight",
@@ -555,6 +608,7 @@
   },
   "viewer": {
     "connecting": "Connecting to live stream…",
+    "fixCount": "{count} positions received",
     "reconnecting": "Reconnecting…",
     "sessionEnded": "Live session ended",
     "notFound": "Live session not found",

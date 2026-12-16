@@ -5,32 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="club.login.misClubs">flight_vis</title>
     <link rel="stylesheet" href="/src/style.css" />
-    <style>
-      .actions {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        margin-top: 1rem;
-      }
-      .actions a,
-      .actions button {
-        width: 100%;
-        box-sizing: border-box;
-      }
-      [hidden] {
-        display: none !important;
-      }
-    </style>
   </head>
   <body class="fv-auth-page">
-    <main class="auth-card">
+    <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <main id="main-content" class="auth-card fv-shell__main">
       <div id="lang-slot" class="lang-bar"></div>
       <section id="pick-panel">
         <h1 data-i18n="club.login.misClubs">Mis clubes</h1>
         <p id="account-email" class="muted account-email-line" hidden></p>
         <ul id="club-list" class="club-list"></ul>
         <p id="clubs-msg" class="status-msg" role="status" aria-live="polite"></p>
-        <div class="actions">
+        <div class="auth-card-actions">
           <button type="button" id="continue-globe" class="btn-primary" hidden data-i18n="club.login.continue">Continuar</button>
           <button type="button" id="join-open" class="btn-secondary" data-i18n="account.join.open">Unirse a un club</button>
           <a href="/account.html" id="account-password-link" class="btn-secondary" data-i18n="account.password.title">Contraseña de cuenta</a>

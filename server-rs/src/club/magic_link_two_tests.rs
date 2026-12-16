@@ -817,7 +817,7 @@ async fn device_b_confirms_link_requested_with_nonce_on_device_a() {
         .get(header::LOCATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    assert_eq!(loc, "/account-clubs.html?next=%2Fvuelo-5");
+    assert_eq!(loc, "/vuelo-5");
     assert!(!loc.contains("://"));
     let session = cookie_pair(post.headers(), auth::ACCOUNT_COOKIE).expect("session");
     let me = router
@@ -959,7 +959,7 @@ async fn unsafe_next_on_magic_link_is_not_an_open_redirect() {
         .get(header::LOCATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    assert_eq!(loc, "/account-clubs.html?next=%2F");
+    assert_eq!(loc, "/home.html");
     assert!(!loc.contains("evil.example"));
 }
 

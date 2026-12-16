@@ -320,23 +320,58 @@ impl ClubDb {
         if now > expires_at {
             return Err(MagicConsumeError::Expired);
         }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| MagicConsumeError::Invalid)?;
         let updated = sqlx::query(
             "UPDATE magic_login_tokens SET used_at = $1 WHERE id = $2 AND used_at IS NULL",
         )
         .bind(now)
         .bind(&id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|_| MagicConsumeError::Invalid)?;
         if updated.rows_affected() == 0 {
+            let _ = tx.rollback().await;
             return Err(MagicConsumeError::Used);
         }
-        sqlx::query("UPDATE pilots SET email_verified_at = $1 WHERE id = $2")
-            .bind(now)
-            .bind(&pilot_id)
-            .execute(&self.pool)
-            .await
-            .map_err(|_| MagicConsumeError::Invalid)?;
+        let pilot_updated = sqlx::query(
+            "UPDATE pilots SET email_verified_at = COALESCE(email_verified_at, $1) WHERE id = $2",
+        )
+        .bind(now)
+        .bind(&pilot_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| MagicConsumeError::Invalid)?;
+        if pilot_updated.rows_affected() == 0 {
+            let _ = tx.rollback().await;
+            return Err(MagicConsumeError::Invalid);
+        }
+        sqlx::query(
+            "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, $1)
+             WHERE lower(trim(email)) = (
+                 SELECT lower(trim(email)) FROM pilots WHERE id = $2
+             )",
+        )
+        .bind(now)
+        .bind(&pilot_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| MagicConsumeError::Invalid)?;
+        sqlx::query(
+            "UPDATE pilots SET account_id = COALESCE(account_id, a.id)
+             FROM accounts a
+             WHERE pilots.id = $1
+               AND pilots.account_id IS NULL
+               AND lower(trim(a.email)) = lower(trim(pilots.email))",
+        )
+        .bind(&pilot_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| MagicConsumeError::Invalid)?;
+        tx.commit().await.map_err(|_| MagicConsumeError::Invalid)?;
         Ok(pilot_id)
     }
 
