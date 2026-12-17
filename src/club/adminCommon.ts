@@ -1,4 +1,5 @@
 import { t } from "../i18n/index";
+import { isClubHubAdminPath } from "./adminClubTabs";
 import { notifyKioskLogout } from "./kioskSync";
 import { redirectToClubLogin } from "./safeNext";
 
@@ -28,8 +29,8 @@ const NAV_KEYS = [
   ["club-admin-pilots.html", "nav.pilots"],
   ["club-admin-requests.html", "nav.requests"],
   ["club-admin-checkouts.html", "nav.checkouts"],
-  ["club-admin-map.html", "nav.adminMap"],
-  ["club-admin-checkin-qr.html", "nav.adminCheckinQr"],
+  ["club-admin-map.html", "nav.adminClubHub"],
+  ["club-admin-kiosk-layout.html", "nav.kioskQr"],
 ] as const;
 
 export function normalizeAdminPathname(path: string): string {
@@ -202,7 +203,11 @@ function mountAdminNavInner(): void {
     const target = `/${href}`;
     a.href = target;
     a.textContent = t(key);
-    if (isAdminNavLinkActive(target, currentPath)) {
+    if (href === "club-admin-map.html") {
+      if (isClubHubAdminPath(currentPath)) {
+        a.setAttribute("aria-current", "page");
+      }
+    } else if (isAdminNavLinkActive(target, currentPath)) {
       a.setAttribute("aria-current", "page");
     }
     if (href === "club-admin-pilots.html") {

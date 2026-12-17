@@ -383,6 +383,10 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
         getAspect: viewportAspect,
         canEdit: () => canEditKioskLayout && !unattendedKiosk,
         isUnattendedKiosk: () => unattendedKiosk,
+        onSaveError: (message) => {
+          statusEl.setAttribute("role", "alert");
+          statusEl.textContent = message;
+        },
       });
     }
 
