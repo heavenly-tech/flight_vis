@@ -99,7 +99,6 @@ pub(crate) async fn setup_with_superadmins(emails: &[&str]) -> Fixture {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: mailer.clone(),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails.iter().map(|e| e.to_string()).collect(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -1138,6 +1137,36 @@ struct ContractCase {
 }
 
 #[tokio::test]
+#[serial]
+async fn passkey_and_webauthn_routes_return_404() {
+    let mut fx = setup().await;
+    let body = r#"{"email":"a@test"}"#;
+    for path in [
+        "/api/auth/passkey/login/options",
+        "/api/auth/passkey/login/verify",
+        "/api/club/auth/webauthn/register/begin",
+        "/api/club/auth/webauthn/register/finish",
+        "/api/club/auth/webauthn/login/begin",
+        "/api/club/auth/webauthn/login/finish",
+    ] {
+        let res = fx
+            .router
+            .call(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "path {path}");
+    }
+}
+
+#[tokio::test]
+#[serial]
 async fn contract_client_api_aliases() {
     let mut fx = setup().await;
     let slug: String = sqlx::query_scalar("SELECT slug FROM clubs ORDER BY created_at ASC LIMIT 1")

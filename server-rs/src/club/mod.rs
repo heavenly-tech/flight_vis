@@ -61,7 +61,6 @@ mod superadmin_routes;
 pub(crate) mod trail;
 mod visibility;
 pub mod web_push;
-pub mod webauthn;
 
 #[cfg(test)]
 mod account_integration_tests;
