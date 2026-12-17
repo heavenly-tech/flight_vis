@@ -239,8 +239,12 @@ export function mountAdminNav(): void {
   }
   void import("../design/appShell")
     .then(async ({ loadAppShellState, mountAppShell }) => {
-      const shell = await loadAppShellState().catch(() => null);
-      if (shell) mountAppShell(shell);
+      try {
+        const shell = await loadAppShellState();
+        if (shell) mountAppShell(shell);
+      } catch {
+        /* shell optional when fetch is unavailable (unit tests) */
+      }
     })
     .catch(() => {
       /* shell optional when fetch is unavailable (unit tests) */
