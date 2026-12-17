@@ -122,6 +122,7 @@ for (const { path, name } of PAGES) {
       });
     }
     await page.goto(path);
+    await expect(page.locator("html")).toHaveClass(/\bjs\b/, { timeout: 30_000 });
     await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 30_000 });
     if (name === "globe-home") {
       await expect(page.locator("#globe-loading")).toBeHidden({ timeout: 60_000 });
