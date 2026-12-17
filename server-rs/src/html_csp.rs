@@ -300,6 +300,8 @@ mod tests {
             "/club-admin-checkouts.html",
             "/club-admin-requests.html",
             "/club-admin-checkin-qr.html",
+            "/club-admin-settings.html",
+            "/club-admin-kiosk.html",
             "/club-map.html",
             "/e2e-live.html",
         ] {
