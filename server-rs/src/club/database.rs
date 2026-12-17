@@ -191,9 +191,11 @@ fn parse_database_url(raw: &str) -> Result<url::Url, DbConnectError> {
 
 #[cfg(test)]
 async fn connect_pool_url(url: &str, max_connections: u32) -> Result<PgPool, DbConnectError> {
+    // CI under host load (docker build + parallel pipelines) can stall Postgres
+    // briefly while TEMPLATE clones run; 5s timed out too often as PoolTimedOut.
     let pool = PgPoolOptions::new()
         .max_connections(max_connections)
-        .acquire_timeout(Duration::from_secs(5))
+        .acquire_timeout(Duration::from_secs(30))
         .connect(url)
         .await?;
     Ok(pool)

@@ -1,13 +1,13 @@
 # CI on any Woodpecker agent (omarchibald amd64 or Mac mini arm64). Cache paths are arch-split.
 # Pre-bake apt deps: docker/ci/rust-bookworm.Dockerfile → flight_vis-ci-rust:1.100.1-bookworm
 # and docker/ci/playwright-e2e.Dockerfile → flight_vis-ci-playwright:1.65.1-noble (host-local tags).
-# Shared named volume flight_vis-ci-cache per runner; CARGO_TARGET_DIR is arch-specific.
+# Shared named volume flight_vis-ci-cache per runner; CARGO_HOME is event-slug shared,
+# CARGO_TARGET_DIR is per-pipeline (arch + slug + CI_PIPELINE_NUMBER) so concurrent runs
+# cannot clobber nextest binaries. concurrency.limit serializes flight_vis-ci on the server.
 when:
   - event: pull_request
   - event: push
     branch: main
-  - event: push
-    branch: preview/*
   - event: manual
 
 concurrency:
@@ -64,6 +64,7 @@ steps:
       - npm run lint:ci-cache-max-bytes
       - npm run lint:woodpecker
       - npm run lint:woodpecker-secrets
+      - npm run lint:woodpecker-triggers
       - sh scripts/check-kiosk-workflow.sh
 
   - name: rust
@@ -188,6 +189,9 @@ steps:
   - name: docker-image
     image: docker:27.4.1-cli
     pull: false
+    # After ci-images so two docker.sock clients do not bake host images and the
+    # app image at once; still overlaps rust/frontend for wall time.
+    depends_on: [ci-images]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
@@ -198,7 +202,9 @@ steps:
     pull: false
     # Wait for dist-guards: e2e's npm ci would race shared workspace node_modules
     # if it starts as soon as release-build+frontend finish (before rust ends).
-    depends_on: [ci-images, release-build, frontend, dist-guards]
+    # Wait for rust so DB-heavy nextest is not stacked with Playwright+Postgres reset
+    # on the same agent when the runner is already near capacity.
+    depends_on: [ci-images, rust, release-build, frontend, dist-guards]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
