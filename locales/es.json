@@ -16,6 +16,7 @@
     "pilotEntered": "Registrada por el piloto",
     "backPilot": "← Piloto",
     "backHome": "← Volver a flight_vis",
+    "showBelow300": "Mostrar bajo 300 ft",
     "skipToContent": "Saltar al contenido",
     "overwrite": "Sobrescribir"
   },
@@ -573,6 +574,7 @@
     "flightNotFoundTitle": "Vuelo no encontrado",
     "flightNotFoundDetail": "Este enlace no corresponde a un vuelo guardado en el servidor. Abre otro vuelo desde la biblioteca o sube un registro.",
     "liveSession": "Sesión en vivo",
+    "liveNearby": "Vuelos en vivo cerca",
     "invalidSlug": "El nombre corto solo puede tener minúsculas, números y guiones (ej. cas-tobalaba).",
     "couldNotOpen": "No se pudo abrir ese vuelo",
     "couldNotLoadFlight": "No se pudo cargar el vuelo",
@@ -637,6 +639,8 @@
     "trimTitle": "Editar grabación (recorte opcional)",
     "recorded": "Guardado en la biblioteca del dispositivo",
     "noLiveSessions": "No hay sesiones en vivo",
+    "yourLiveFlights": "Tus vuelos en vivo",
+    "noLiveFlights": "No tienes vuelos en vivo en este momento.",
     "pickSession": "Elige una sesión en vivo",
     "accuracyLabel": "Precisión GPS",
     "geoidPending": "Altitud MSL no disponible: modelo geoidal en carga (mostrando altura elipsoidal)."

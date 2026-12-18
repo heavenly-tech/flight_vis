@@ -26,6 +26,15 @@ import {
 } from "./viz/telemetryVisibility";
 import { getLocalFlight, isLocalSlug } from "./live/localFlights";
 import { ACC_DIM_M, createLiveRuntime, parseLivePath } from "./live/runtime";
+import {
+  lowAltToggleVisible,
+  readBrowserCenter,
+  readLowAltPref,
+  startHomePublicFeed,
+  writeLowAltPref,
+  type HomePublicFeed,
+  type PublicTrailFlight,
+} from "./live/publicTrails";
 import { createE2eFlightViewer } from "./viz/e2eViewerStub";
 import type { FlightViewer, PathMode } from "./viz/viewer";
 import { e2eGlobeHooksEnabled, type FvE2eSurface } from "./e2eGlobeHooks";
@@ -38,6 +47,8 @@ import {
   t,
 } from "./i18n/index";
 import { friendlyErrorMessage } from "./i18n/errorMessages";
+
+const SAMPLE_URL = `${import.meta.env.BASE_URL}samples/vuelo5.gpx`;
 const HANDLE = 10;
 
 const fileInput = document.querySelector<HTMLInputElement>("#file-input")!;
@@ -84,6 +95,10 @@ const loginLink = document.querySelector<HTMLAnchorElement>("#btn-login")!;
 const logoutButton = document.querySelector<HTMLButtonElement>("#btn-logout")!;
 const accountLink = document.querySelector<HTMLAnchorElement>("#btn-account")!;
 const adminQrButton = document.querySelector<HTMLButtonElement>("#btn-admin-qr");
+const lowAltToggle = document.querySelector<HTMLLabelElement>("#low-alt-toggle");
+const lowAltInput = document.querySelector<HTMLInputElement>("#low-alt-input");
+let homeFeed: HomePublicFeed | null = null;
+let homeFeedActive = false;
 
 let auth: AuthStatus = { authenticated: false, configured: true, canManageLibrary: false };
 let library: LibraryHandle | null = null;
@@ -137,6 +152,7 @@ function syncAuthUi(): void {
   }
 
   library?.setAuth(auth);
+  syncLowAltControl();
   if (!auth.configured) {
     authHint.hidden = false;
     authHint.textContent = t("globe.uploadLocked");
@@ -195,6 +211,14 @@ function toggleTelemetry(): void {
 
 function pathSlug(): string | null {
   return slugFromPath(window.location.pathname);
+}
+
+function syncLowAltControl(): void {
+  if (!lowAltToggle || !lowAltInput) return;
+  const signedIn = session.loggedIn || auth.authenticated;
+  const show = lowAltToggleVisible(signedIn, homeFeedActive);
+  lowAltToggle.hidden = !show;
+  if (show) lowAltInput.checked = readLowAltPref(sessionStorage);
 }
 
 function setStatus(text: string | null, opts?: { error?: boolean }): void {
@@ -444,6 +468,11 @@ function hitHandle(x: number, width: number): "start" | "end" | null {
 }
 
 async function boot(): Promise<void> {
+  let loadingHomeDemo = false;
+  let demoShown = false;
+  let framedPublic = false;
+  let lastPublic: PublicTrailFlight[] = [];
+
   syncTelemetryUi();
   setGlobeLoading(true);
   await bootI18n({ persistUser: true });
@@ -521,11 +550,91 @@ async function boot(): Promise<void> {
 
   window.addEventListener("flight-tags", () => viewer.setTags(tags));
 
+  function stopHomeFeed(): void {
+    homeFeed?.stop();
+    homeFeed = null;
+    homeFeedActive = false;
+    lastPublic = [];
+    framedPublic = false;
+    viewer.clearPublicTrails();
+    syncLowAltControl();
+  }
+
+  function showPublicFlights(flights: PublicTrailFlight[]): void {
+    playing = false;
+    syncPlayLabel();
+    flight = null;
+    trim = null;
+    trackText = "";
+    document.body.classList.remove("globe-missing-flight");
+    globeEmpty.hidden = true;
+    setDemoSample(false);
+    setGlobeLoading(false);
+    viewer.setPublicTrails(
+      flights.map((item) => ({
+        id: item.flightId,
+        tail: item.tail,
+        tailSource: item.tailSource,
+        points: item.points,
+      })),
+      { fly: !framedPublic },
+    );
+    framedPublic = true;
+    nameEl.textContent = flights.length === 1 ? flights[0]!.tail : t("globe.liveNearby");
+    summaryEl.textContent = "";
+    setStatus(null);
+    syncTelemetryUi();
+  }
+
+  async function loadDemoFlight(): Promise<void> {
+    loadingHomeDemo = true;
+    try {
+      viewer.clearPublicTrails();
+      if (await loadFromSlug("vuelo-5")) {
+        setDemoSample(true);
+        return;
+      }
+      const res = await fetch(SAMPLE_URL);
+      if (!res.ok) throw new Error("Could not load sample flight");
+      await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5", demoSample: true });
+    } catch (error) {
+      console.error("[globe] initial flight load failed:", error);
+      setGlobeLoading(false);
+      setStatus(friendlyErrorMessage(error, "globe.couldNotLoadFlight"), { error: true });
+    } finally {
+      loadingHomeDemo = false;
+    }
+  }
+
+  function startHomeFeed(): void {
+    if (homeFeed) return;
+    homeFeedActive = true;
+    syncLowAltControl();
+    homeFeed = startHomePublicFeed({
+      signedIn: () => session.loggedIn || auth.authenticated,
+      lowAltitude: () => Boolean(lowAltInput?.checked),
+      locate: () => readBrowserCenter(),
+      onDraw: (flights) => {
+        lastPublic = flights;
+        demoShown = false;
+        showPublicFlights(flights);
+      },
+      onDemo: () => {
+        if (demoShown) return;
+        demoShown = true;
+        lastPublic = [];
+        framedPublic = false;
+        void loadDemoFlight();
+      },
+    });
+  }
+
   async function loadParsed(
     next: Flight,
     text: string,
     opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string; demoSample?: boolean },
   ): Promise<void> {
+    if (!loadingHomeDemo && homeFeedActive) stopHomeFeed();
     flight = next;
     trackText = text;
     if (opts?.slug) slugInput.value = opts.slug;
@@ -998,8 +1107,24 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener("popstate", () => {
+    const live = parseLivePath(window.location.pathname);
+    if (live.sessionId) {
+      stopHomeFeed();
+      void liveRuntime?.startSession(live.sessionId);
+      return;
+    }
+    if (live.listOnly) {
+      stopHomeFeed();
+      void liveRuntime?.startList();
+      return;
+    }
     const slug = pathSlug();
-    if (slug) void loadFromSlug(slug);
+    if (slug) {
+      stopHomeFeed();
+      void loadFromSlug(slug);
+      return;
+    }
+    if (!homeFeedActive) startHomeFeed();
   });
 
   window.addEventListener("resize", () => {
@@ -1160,7 +1285,13 @@ async function boot(): Promise<void> {
     void setLocale(next, { persistUser: auth.authenticated }).then(() => {
       refreshGlobeChrome();
       liveRuntime?.onLocale();
+      if (lastPublic.length > 0) showPublicFlights(lastPublic);
     });
+  });
+
+  lowAltInput?.addEventListener("change", () => {
+    writeLowAltPref(sessionStorage, Boolean(lowAltInput.checked));
+    void homeFeed?.refresh();
   });
 
   const liveRoute = parseLivePath(window.location.pathname);
@@ -1189,6 +1320,7 @@ async function boot(): Promise<void> {
   if (liveRoute.listOnly) {
     document.querySelector<HTMLButtonElement>("#btn-live-sessions")!.hidden = false;
     await liveRuntime.startList();
+    return;
   }
 
   try {
@@ -1199,8 +1331,7 @@ async function boot(): Promise<void> {
       refreshGlobeChrome();
       return;
     }
-    showMissingFlight();
-    refreshGlobeChrome();
+    startHomeFeed();
   } catch (error) {
     console.error("[globe] initial flight load failed:", error);
     setGlobeLoading(false);
