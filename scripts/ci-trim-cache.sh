@@ -70,10 +70,49 @@ cache_bytes() {
 	echo "$bytes"
 }
 
+# Drop finished/cancelled peer pipeline target trees so per-pipeline dirs stay
+# under the 4 GiB volume cap. Never remove the current pipeline's target.
+# Skip very fresh dirs (mmin -30) in case concurrency.limit fails and a peer
+# is still running. Also drop legacy shared target-*-{pr,main} dirs (pre
+# per-pipeline layout) that caused cross-workflow nextest binary clobbers.
+prune_stale_pipeline_targets() {
+	[ -d /cache ] || return 0
+	echo "ci-trim-cache: pruning stale/legacy target dirs (keep current, skip mmin -30)"
+	current_base=$(basename "$target")
+	# release-build nests under the pipeline base; peel one level when needed.
+	case "$current_base" in
+	release-build | *-build)
+		current_base=$(basename "$(dirname "$target")")
+		;;
+	esac
+	for entry in /cache/target-*; do
+		[ -e "$entry" ] || continue
+		base=$(basename "$entry")
+		case "$base" in
+		target-*-*-p*)
+			[ "$base" = "$current_base" ] && continue
+			;;
+		target-*-pr | target-*-main)
+			# Legacy shared trees (no -pN): always candidates for removal.
+			;;
+		*)
+			continue
+			;;
+		esac
+		# Still warm: another workflow may own it.
+		if find "$entry" -maxdepth 0 -mmin -30 2>/dev/null | grep -q .; then
+			echo "ci-trim-cache: keep fresh peer target ${entry}"
+			continue
+		fi
+		echo "ci-trim-cache: purged stale/legacy target ${entry}"
+		rm -rf "$entry" || warn "failed to remove ${entry}"
+	done
+}
+
 purge_pr_cache_dirs_on_push() {
 	[ "$event" = "push" ] || return 0
 	[ "${CI_COMMIT_BRANCH:-}" = "main" ] || return 0
-	echo "ci-trim-cache: push to main; scanning for PR cache dirs (cargo-pr, target-*-pr, tools-pull_request)"
+	echo "ci-trim-cache: push to main; scanning for PR cache dirs (cargo-pr, target-*-pr*, tools-pull_request)"
 	purged=0
 	for entry in /cache/*; do
 		[ -e "$entry" ] || continue
@@ -84,7 +123,7 @@ purge_pr_cache_dirs_on_push() {
 			rm -rf "$entry" || warn "failed to remove ${entry}"
 			purged=1
 			;;
-		target-*-pr)
+		target-*-pr | target-*-pr-*)
 			echo "ci-trim-cache: purged PR cache dir ${entry}"
 			rm -rf "$entry" || warn "failed to remove ${entry}"
 			purged=1
@@ -177,7 +216,7 @@ wipe_cache_except_protected() {
 		cargo-main)
 			[ "$event" = "pull_request" ] && continue
 			;;
-		target-*-main)
+		target-*-main | target-*-main-*)
 			[ "$event" = "pull_request" ] && continue
 			;;
 		tools-push | tools-manual)
@@ -216,6 +255,7 @@ cd "$ws" || {
 }
 
 purge_pr_cache_dirs_on_push
+prune_stale_pipeline_targets
 
 log_cache_cap_status
 

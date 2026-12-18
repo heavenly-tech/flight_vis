@@ -49,5 +49,9 @@ grep -q 'cargo sweep --maxsize.*"\$cargo_workspace_dir"' "$trim_sh" ||
 	fail "cargo sweep --maxsize must use cargo_workspace_dir (server-rs)"
 grep -q 'cargo clean -p flight_vis --manifest-path "\$manifest_path"' "$trim_sh" ||
 	fail "cargo clean -p flight_vis must use absolute manifest_path under CI_WORKSPACE"
+grep -q 'prune_stale_pipeline_targets' "$trim_sh" ||
+	fail "ci-trim-cache.sh must prune stale per-pipeline target dirs"
+grep -q 'target-\*-pr-\*' "$trim_sh" ||
+	fail "ci-trim-cache.sh must purge target-*-pr* (per-pipeline) on main push"
 
 echo "ci-cache-max-bytes: awk GiB conversion, fail-closed parse, du disk bytes, and trim paths ok"

@@ -34,49 +34,65 @@ function staffRole(role: string | undefined): boolean {
 }
 
 export async function loadAppShellState(): Promise<AppShellState | null> {
-  const [meRes, auth] = await Promise.all([
-    fetch("/api/account/me", { credentials: "same-origin" }),
-    getAuth(),
-  ]);
-  if (!meRes.ok) return null;
-  const me = (await meRes.json()) as {
-    account?: { email?: string };
-    activeMembershipId?: string | null;
-    memberships?: AccountMembership[];
-  };
-  const memberships = me.memberships ?? [];
-  const activeId = me.activeMembershipId ?? null;
-  const active =
-    activeId != null ? memberships.find((m) => m.id === activeId) ?? null : null;
-  const email = typeof me.account?.email === "string" ? me.account.email.trim() : "";
+  // Catch at each fetch: under Vitest, mountAdminNav's dynamic import can settle
+  // after tests restore Node's fetch, and relative URLs then reject. Attaching
+  // .catch on the fetch promises avoids unhandledRejection noise that fails CI.
+  try {
+    const meFetch = fetch("/api/account/me", { credentials: "same-origin" }).catch(
+      () => null,
+    );
+    const authFetch = getAuth().catch(
+      (): AuthStatus => ({
+        authenticated: false,
+        configured: true,
+        canManageLibrary: false,
+      }),
+    );
+    const [meRes, auth] = await Promise.all([meFetch, authFetch]);
+    if (!meRes || !meRes.ok) return null;
+    const me = (await meRes.json()) as {
+      account?: { email?: string };
+      activeMembershipId?: string | null;
+      memberships?: AccountMembership[];
+    };
+    const memberships = me.memberships ?? [];
+    const activeId = me.activeMembershipId ?? null;
+    const active =
+      activeId != null ? memberships.find((m) => m.id === activeId) ?? null : null;
+    const email = typeof me.account?.email === "string" ? me.account.email.trim() : "";
 
-  let role: AppShellRole = "noclub";
-  if (active?.status === "pending") role = "pending";
-  else if (active?.status === "active") role = staffRole(active.role) ? "admin" : "pilot";
-  else if (memberships.some((m) => m.status === "active")) role = "pilot";
-  else if (memberships.some((m) => m.status === "pending")) role = "pending";
+    let role: AppShellRole = "noclub";
+    if (active?.status === "pending") role = "pending";
+    else if (active?.status === "active") role = staffRole(active.role) ? "admin" : "pilot";
+    else if (memberships.some((m) => m.status === "active")) role = "pilot";
+    else if (memberships.some((m) => m.status === "pending")) role = "pending";
 
-  let pendingRequests = 0;
-  if (role === "admin") {
-    try {
-      const counts = (await fetch("/api/admin/pending-counts", {
-        credentials: "same-origin",
-      }).then((r) => (r.ok ? r.json() : null))) as PendingCounts | null;
-      if (counts) pendingRequests = pendingAccessRequestsCount(counts);
-    } catch {
-      /* ignore */
+    let pendingRequests = 0;
+    if (role === "admin") {
+      try {
+        const counts = (await fetch("/api/admin/pending-counts", {
+          credentials: "same-origin",
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)) as PendingCounts | null;
+        if (counts) pendingRequests = pendingAccessRequestsCount(counts);
+      } catch {
+        /* ignore */
+      }
     }
-  }
 
-  return {
-    email,
-    initials: initialsFromEmail(email || "fv"),
-    role,
-    activeMembership: active,
-    memberships,
-    auth,
-    pendingRequests,
-  };
+    return {
+      email,
+      initials: initialsFromEmail(email || "fv"),
+      role,
+      activeMembership: active,
+      memberships,
+      auth,
+      pendingRequests,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function ensureShellSlots(): { header: HTMLElement; tabbar: HTMLElement } {

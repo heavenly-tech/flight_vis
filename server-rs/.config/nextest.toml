@@ -1,4 +1,5 @@
 # Woodpecker runs `cargo nextest run --profile ci`. Each ClubDb::open_test clones
-# its own database from a migrated TEMPLATE; parallel threads cut wall time.
+# its own database from a migrated TEMPLATE. Two threads keep wall time down while
+# staying reliable when the agent is under load (CREATE DATABASE + pool acquire).
 [profile.ci]
-test-threads = 4
+test-threads = 2
