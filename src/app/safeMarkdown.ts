@@ -18,7 +18,6 @@ export function isSafeHref(raw: string): string | null {
     return null;
   }
   if (trimmed.startsWith("/")) {
-    // Reject protocol-relative (//evil.example) and backslash variants (/\evil.example).
     if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
       return null;
     }

@@ -31,7 +31,6 @@ export function saveTelemetryVisible(visible: boolean, storage?: StorageWriter |
   try {
     store.setItem(TELEMETRY_VISIBLE_STORAGE_KEY, visible ? "true" : "false");
   } catch {
-    /* ignore storage quota / privacy mode errors */
   }
 }
 
@@ -83,7 +82,6 @@ export function shouldHandleShortcut(event: ShortcutEventLike): boolean {
   return true;
 }
 
-/** Space / T playback shortcuts must not fire from focused form controls or buttons. */
 export function shouldHandlePlaybackShortcut(event: ShortcutEventLike): boolean {
   if (event.defaultPrevented || event.repeat) return false;
   if (event.ctrlKey || event.metaKey || event.altKey) return false;

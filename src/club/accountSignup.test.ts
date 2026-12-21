@@ -60,12 +60,10 @@ describe("account signup API contract & optional club picker", () => {
     const select = document.querySelector<HTMLSelectElement>("#club-slug")!;
     const msg = document.querySelector<HTMLParagraphElement>("#msg")!;
 
-    // Default state: toggle unchecked, picker hidden & disabled.
     expect(toggle.checked).toBe(false);
     expect(wrap.hidden).toBe(true);
     expect(select.disabled).toBe(true);
 
-    // Submit without toggle -> payload omits clubSlug.
     emailInput.value = "solo@pilot.cl";
     form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     await vi.waitFor(() => expect(submittedBodies).toHaveLength(1));
@@ -73,7 +71,6 @@ describe("account signup API contract & optional club picker", () => {
     expect("clubSlug" in submittedBodies[0]).toBe(false);
     expect(msg.textContent).toBe(t("account.signup.success"));
 
-    // Toggle on -> reveals select, populates from /api/clubs/public.
     toggle.checked = true;
     toggle.dispatchEvent(new Event("change", { bubbles: true }));
     expect(wrap.hidden).toBe(false);
@@ -89,13 +86,11 @@ describe("account signup API contract & optional club picker", () => {
       "Club Demo",
     ]);
 
-    // Submitting with toggle checked but no club picked shows validation message and does not POST.
     form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     await Promise.resolve();
     expect(submittedBodies).toHaveLength(1);
     expect(msg.textContent).toBe(t("account.signup.clubRequired"));
 
-    // Select a club and submit -> includes clubSlug.
     select.value = "andes";
     emailInput.value = "socio@pilot.cl";
     form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
@@ -103,7 +98,6 @@ describe("account signup API contract & optional club picker", () => {
     expect(submittedBodies[1]).toEqual({ email: "socio@pilot.cl", clubSlug: "andes" });
     expect(msg.textContent).toBe(t("account.signup.successWithClub"));
 
-    // Toggle off resets value and disables select again.
     toggle.checked = false;
     toggle.dispatchEvent(new Event("change", { bubbles: true }));
     expect(wrap.hidden).toBe(true);

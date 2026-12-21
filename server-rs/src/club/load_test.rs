@@ -1,4 +1,3 @@
-//! Club map ingest load test: 50 active tails at 1 Hz, assert append p95.
 #[cfg(test)]
 mod tests {
     use crate::club::{db::ClubDb, now_ms, visibility::FlightVisibility};

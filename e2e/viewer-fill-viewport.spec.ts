@@ -70,7 +70,6 @@ async function assertViewerFillsViewport(page: Page, vw: number, vh: number): Pr
   expect(hudBox, "#hud bounding box").not.toBeNull();
 
   if (vw >= 1024) {
-    // Desktop: HUD anchored at top-right, right below top-bar actions
     const topActions = page.locator(".top-actions");
     await expect(topActions).toBeVisible({ timeout: UI_TIMEOUT });
     const topActionsBox = (await topActions.boundingBox())!;
@@ -81,7 +80,6 @@ async function assertViewerFillsViewport(page: Page, vw: number, vh: number): Pr
     );
     expect(hudBox.y, "desktop #hud stays near top").toBeLessThanOrEqual(96);
   } else {
-    // Mobile: HUD sits directly under the top bar, stretching edge-to-edge
     expect(hudBox.x, "mobile #hud near left edge").toBeLessThanOrEqual(edgeTol);
     expect(vw - (hudBox.x + hudBox.width), "mobile #hud near right edge").toBeLessThanOrEqual(edgeTol);
     expect(hudBox.y, "mobile #hud sits below .topbar").toBeGreaterThanOrEqual(
@@ -90,7 +88,6 @@ async function assertViewerFillsViewport(page: Page, vw: number, vh: number): Pr
     expect(hudBox.y - (topbarBox.y + topbarBox.height), "mobile #hud gap below .topbar").toBeLessThanOrEqual(16);
   }
 
-  // No horizontal or vertical page overflow
   const dims = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,

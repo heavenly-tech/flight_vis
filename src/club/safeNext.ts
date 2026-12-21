@@ -1,4 +1,3 @@
-/** Same rules as `auth::safe_next` in the Rust API (open redirect hardening). */
 function percentDecodePath(input: string): string {
   let out = "";
   for (let i = 0; i < input.length; i += 1) {
@@ -41,7 +40,6 @@ export function safeNextPath(input: string): string {
   return value;
 }
 
-/** Maps removed admin URLs to their live club-screen equivalent (post account login). */
 export function loginDestinationAfterAccountAuth(input: string): string {
   const safe = safeNextPath(input);
   if (safe === LEGACY_KIOSK_LAYOUT_ADMIN) {
@@ -65,12 +63,10 @@ export function pilotLoginRedirectUrl(next?: string): string {
   return clubStaffLoginRedirectUrl(next);
 }
 
-/** @deprecated use {@link clubStaffLoginRedirectUrl} */
 export function clubLoginRedirectUrl(next?: string): string {
   return clubStaffLoginRedirectUrl(next);
 }
 
-/** Club admin pages: unauthenticated users land on club login with return URL. */
 export function redirectToClubLogin(next?: string): void {
   window.location.replace(clubLoginRedirectUrl(next));
 }

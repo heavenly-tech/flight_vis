@@ -1,4 +1,3 @@
-//! Browser fallback for `/c/{slug}` and `/c/{slug}/q/{token}` when the Android app is not verified.
 use crate::club::{
     auth::set_session_cookie,
     checkin,
@@ -441,7 +440,6 @@ async fn checkin_landing_config(
 
     let token = token.trim();
 
-    // A handoff token is already the single-use claim: return the same config, never remint.
     if checkin::is_handoff_token(token) {
         let now = now_ms();
         let Ok((club_id, _, _)) = db.validate_handoff_token(token, now).await else {
@@ -468,7 +466,6 @@ async fn checkin_landing_config(
         };
     }
 
-    // Validate the QR token (also rejects tokens already consumed by a landing).
     if validate_checkin_peek(db, &slug, token, now_ms())
         .await
         .is_err()
@@ -487,7 +484,6 @@ async fn checkin_landing_config(
     let digest = checkin::token_digest(token);
     let step = checkin::current_step(now);
 
-    // The browser gets a guest pilot plus a session cookie so the signup form can claim it.
     let Ok(guest_pilot_id) = db.create_guest_for_handoff(&ctx.club_id, now).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "error").into_response();
     };
@@ -498,7 +494,6 @@ async fn checkin_landing_config(
         return (StatusCode::INTERNAL_SERVER_ERROR, "error").into_response();
     };
 
-    // Consume the QR token globally: kiosk rotation and a later POST /api/checkin both see it.
     if db
         .insert_checkin_row(
             &ctx.club_id,
@@ -871,7 +866,6 @@ mod tests {
             .fetch_one(&db.pool)
             .await
             .unwrap();
-        // The HTML page only peeks; the JSON landing endpoint consumes.
         assert_eq!(before, after);
     }
 
@@ -1007,12 +1001,10 @@ mod tests {
         let token = db.mint_checkin_qr_token(&club_id, now).await.unwrap();
         let body = get_landing_api(&router, &format!("/api/c/demo/q/{token}/landing")).await;
 
-        // Check that claimToken is present
         assert!(body.get("claimToken").is_some());
         let claim_token = body["claimToken"].as_str().unwrap();
         assert!(claim_token.starts_with("h1."));
 
-        // Check that intentUrl uses the claim token
         assert!(body.get("intentUrl").is_some());
         let intent_url = body["intentUrl"].as_str().unwrap();
         assert!(intent_url.contains(claim_token));
@@ -1025,18 +1017,14 @@ mod tests {
         let now = now_ms();
         let token = db.mint_checkin_qr_token(&club_id, now).await.unwrap();
 
-        // First request consumes QR and creates handoff token
         let body1 = get_landing_api(&router, &format!("/api/c/demo/q/{token}/landing")).await;
         let claim_token = body1["claimToken"].as_str().unwrap();
 
-        // Second request with handoff token should also work
         let body2 = get_landing_api(&router, &format!("/api/c/demo/q/{claim_token}/landing")).await;
 
-        // Both should have the same club info
         assert_eq!(body1["clubName"], body2["clubName"]);
         assert_eq!(body1["slug"], body2["slug"]);
 
-        // The handoff token request should also return the claimToken
         assert_eq!(body2["claimToken"], claim_token);
     }
 
@@ -1046,14 +1034,12 @@ mod tests {
         let club_id = make_club_live(&db).await;
         let now = now_ms();
 
-        // 1) Anonymous guest session (app 1.1.0+2 path).
         let (status, body, set_cookie) =
             post_json(&router, "/api/devices/anonymous", "{}", None, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
         let guest_cookie = cookie_pair(&set_cookie.expect("guest session cookie"));
 
-        // 2) The guest session may register a device (not a 401).
         let (status, body, _) = post_json(
             &router,
             "/api/me/devices",
@@ -1066,7 +1052,6 @@ mod tests {
         let device_id = body["id"].as_str().expect("device id").to_string();
         let device_token = body["token"].as_str().expect("device token").to_string();
 
-        // 3) Landing consumes the q-token and returns a single-use claim token.
         let qr = db.mint_checkin_qr_token(&club_id, now).await.unwrap();
         let (status, landing, _) = get_json(&router, &format!("/api/c/demo/q/{qr}/landing")).await;
         assert_eq!(status, StatusCode::OK);
@@ -1076,7 +1061,6 @@ mod tests {
             .to_string();
         assert!(claim.starts_with("h1."));
 
-        // 4) Check-in with the handoff succeeds for a guest device; still not cleared.
         let (status, checkin, _) = post_json(
             &router,
             "/api/checkin",
@@ -1091,7 +1075,6 @@ mod tests {
         assert_eq!(checkin["needsSignup"], true);
         assert!(checkin.get("cleared").is_none());
 
-        // 5) The guest device may share location with that club (no flight, not cleared).
         let q = format!(
             "id={device_token}&lat=-33.4&lon=-70.6&timestamp={}",
             now / 1000
@@ -1131,7 +1114,6 @@ mod tests {
             .expect("claimToken")
             .to_string();
 
-        // The HMAC QR step is long gone, but the handoff (10 min TTL) still checks in.
         let record = db
             .submit_checkin(&guest.id, None, &claim, now + 31_000)
             .await
@@ -1201,13 +1183,11 @@ mod tests {
             .expect("claimToken")
             .to_string();
 
-        // Kiosk rotation sees the landing consume.
         assert!(db
             .club_checkin_ok_for_qr_window(&club_id, now - 1_000, now + 1_000)
             .await
             .unwrap());
 
-        // A later check-in with the original q-token is used_qr.
         let (status, body, _) = post_json(
             &router,
             "/api/checkin",
@@ -1220,11 +1200,9 @@ mod tests {
         assert_eq!(body["reason"], "used_qr");
         assert_eq!(body["error"], "used_qr");
 
-        // A second landing GET for the consumed q-token does not remint.
         let (status, _, _) = get_json(&router, &format!("/api/c/demo/q/{qr}/landing")).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
-        // The still-valid unused handoff returns the same config and claim token.
         let (status, again, _) = get_json(&router, &format!("/api/c/demo/q/{claim}/landing")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(again["claimToken"], claim);
@@ -1412,7 +1390,6 @@ mod tests {
         let cookie_b = format!("{}={session_b}", crate::club::auth::COOKIE);
         let (dev_b_id, dev_b_token) = db.create_device(&pilot_b, "b-phone").await.unwrap();
 
-        // Mint a handoff token for Club B via the browser landing flow.
         let qr_b = db.mint_checkin_qr_token(&club_b, now).await.unwrap();
         let (status, landing, _) =
             get_json(&router, &format!("/api/c/club-b/q/{qr_b}/landing")).await;
@@ -1423,7 +1400,6 @@ mod tests {
             .to_string();
         assert!(claim_b.starts_with("h1."));
 
-        // Non-guest pilot from Club A must be rejected with the wrong_club / club_mismatch response.
         let (status, reject, _) = post_json(
             &router,
             "/api/checkin",
@@ -1437,7 +1413,6 @@ mod tests {
         assert_eq!(reject["error"], "club_mismatch");
         assert!(reject["message"].as_str().is_some_and(|m| !m.is_empty()));
 
-        // Pilot A must not have an active check-in at Club B, and the failure is audited.
         assert!(db
             .club_id_for_device_checkin(&dev_a_id, now)
             .await
@@ -1453,13 +1428,11 @@ mod tests {
         .unwrap();
         assert_eq!(fail_count, 1);
 
-        // The handoff token must remain unconsumed in the DB after the rejected attempt.
         assert!(
             handoff_consumed_at(&db, &claim_b).await.is_none(),
             "rejected cross-club check-in must not consume the handoff token"
         );
 
-        // A legitimate Club B pilot can still check in with that exact handoff token.
         let (status, ok, _) = post_json(
             &router,
             "/api/checkin",

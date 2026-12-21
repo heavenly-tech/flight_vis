@@ -281,7 +281,6 @@ export function mountLibrary(opts: {
 
   async function saveFiles(files: File[]): Promise<FlightListItem[]> {
     const auth = opts.getAuth();
-    // Disk uploads need library management rights; never bounce to /login.
     if (!auth.canManageLibrary) {
       return [];
     }

@@ -74,8 +74,6 @@ function pointAlt(p: TrackPoint): number {
   return p.positionAlt ?? p.alt;
 }
 
-/** Trace shows the whole path and the marker travels along it.
- *  Draw reveals the path progressively as the marker moves. */
 export type PathMode = "trace" | "draw";
 
 export type { FollowMode };
@@ -94,9 +92,6 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
   let tags: FlightTag[] = [];
   let pathMode: PathMode = "trace";
   let revealMs = Number.NEGATIVE_INFINITY;
-  // Progressive reveal is append-only: the line is a list of fixed-grid chunk
-  // primitives, so moving forward only builds new chunks instead of
-  // re-uploading the whole polyline every frame.
   let trackChunks: Primitive[] = [];
   let drawnCount = 0;
   let lastPaintAt = 0;
@@ -104,11 +99,7 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
   let linePoints: Flight["points"] = [];
   let linePositions: Cartesian3[] = [];
   let lineColors: Color[] = [];
-  // Full-flight positions for heading lookups (sample.index addresses
-  // flight.points, while linePositions is trim-filtered).
   let allPositions: Cartesian3[] = [];
-  // Tag anchor positions, resolved once per setTags/rebuild so the per-frame
-  // reveal filter never scans the track.
   let tagAnchors = new Map<string, Cartesian3>();
   let craft: Entity | undefined;
   let tagEntities: Entity[] = [];
@@ -135,18 +126,9 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
     globe.requestRender();
   }
 
-  // Range limit: keep rendering bounded to ~10 km past the flight path.
-  // Driven by camera distance to the current target, so it works for the
-  // follow camera and a free camera alike: near the path the frustum far
-  // plane clips everything past target + bubble, and horizon tiles are never
-  // refined, loaded or drawn. Far away (overview) the default far plane
-  // applies. Hysteresis keeps the switch from flickering at the boundary.
-  // The backdrop is a constant haze tone so clipped regions and not-yet-
-  // loaded tiles read as fog instead of flashing dark.
   const PATH_BUBBLE_M = 10_000;
   const NEAR_ENTER_M = 50_000;
   const NEAR_EXIT_M = 70_000;
-  // Near/far live on the frustum (PerspectiveFrustum in 3D mode).
   const frustum = viewer.camera.frustum as unknown as { far: number };
   const farDefault = frustum.far;
   let rangeLimited = false;
@@ -348,8 +330,6 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
     return lo + 1;
   }
 
-  // Fixed-grid chunks share one joint point, so forward growth appends new
-  // chunk primitives instead of re-uploading the whole polyline each frame.
   const REVEAL_CHUNK = 512;
 
   function addChunk(startIdx: number, endCount: number): void {
@@ -415,7 +395,6 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
     const total = linePositions.length;
     const target = Math.min(count, total);
     while (drawnCount < target) {
-      // Overlap the joint point so consecutive chunks connect seamlessly.
       const start = drawnCount > 0 ? drawnCount - 1 : 0;
       const end = Math.min(target, chunkIndexForCount(drawnCount + 1) * REVEAL_CHUNK + REVEAL_CHUNK + 1);
       addChunk(start, end);
@@ -608,7 +587,6 @@ export async function createFlightViewer(container: HTMLElement): Promise<Flight
     if (tag) onTagPick?.(tag.timeMs);
   }, ScreenSpaceEventType.LEFT_CLICK);
 
-  // Re-derive the limit after manual zoom/pan (no playhead updates then).
   const removeCameraMoveEnd = viewer.camera.moveEnd.addEventListener(() => {
     if (!hasTarget) return;
     updateRangeLimit(distToTarget(lastTarget));

@@ -6,10 +6,6 @@ import {
 import type { MultiSceneCallbacks, MultiSceneHandle } from "./multiScene";
 import { attachGestureFollowBreaker } from "./touchGestures";
 
-/**
- * Lightweight WebGL-free MultiScene stub used ONLY when `VITE_E2E_SKIP_GLOBE=1`,
- * preserving bridge/flight/follow/gesture state semantics without importing Cesium.
- */
 export function createE2eMultiSceneStub(
   container: HTMLElement,
   callbacks: MultiSceneCallbacks = {},

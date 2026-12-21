@@ -43,7 +43,6 @@ test.describe("admin club settings danger zone (delete club)", () => {
       });
     });
 
-    // Always intercept DELETE /api/admin/club so the shared demo club is never deleted.
     const deletePayloads: unknown[] = [];
     await page.route("**/api/admin/club", async (route) => {
       if (route.request().method() === "DELETE") {
@@ -70,7 +69,6 @@ test.describe("admin club settings danger zone (delete club)", () => {
     await expect(confirmBtn).toHaveText("Eliminar definitivamente");
     await expect(confirmBtn).toBeDisabled();
 
-    // Capture screenshot of the open danger zone when requested.
     const shotPath = process.env.DELETE_CLUB_SHOT_PATH;
     if (shotPath) {
       fs.mkdirSync(path.dirname(shotPath), { recursive: true });
@@ -78,14 +76,12 @@ test.describe("admin club settings danger zone (delete club)", () => {
       await page.screenshot({ path: shotPath, fullPage: true });
     }
 
-    // Wrong slug and wrong casing keep button disabled.
     await confirmInput.fill("otro-club");
     await expect(confirmBtn).toBeDisabled();
 
     await confirmInput.fill("DEMO");
     await expect(confirmBtn).toBeDisabled();
 
-    // Exact current slug enables button.
     await confirmInput.fill("demo");
     await expect(confirmBtn).toBeEnabled();
 

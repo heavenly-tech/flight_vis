@@ -45,7 +45,6 @@ async function capture() {
     if (id) flightPath = `/club-flight.html?id=${encodeURIComponent(id)}`;
     await page.close();
   } catch {
-    /* keep default */
   }
 
   const all = [...shots, { name: "club-flight", path: flightPath, auth: "pilot@demo.test" }];

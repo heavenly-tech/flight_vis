@@ -1,5 +1,3 @@
-//! Club slug rename, historical slugs, and global slug reservation.
-
 use crate::club::{
     auth::new_id,
     db::{now_ms, ClubDb, DbError},
@@ -9,7 +7,6 @@ use sqlx::{postgres::PgTransaction, PgExecutor, Row};
 
 pub const MAX_SLUG_RENAMES_PER_CLUB_PER_DAY: i64 = 10;
 pub const MAX_SLUG_HISTORY_PER_CLUB: i64 = 50;
-/// Deleted club slugs (current and historical) remain reserved for this duration.
 pub const CLUB_SLUG_DELETE_COOLDOWN_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 const RENAME_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -46,7 +43,6 @@ impl ClubDb {
             .flatten()
     }
 
-    /// `None` if `old_slug` is not a historical club slug (current slugs also return `None`).
     pub async fn current_slug_for_historical(&self, old_slug: &str) -> Option<String> {
         let old_slug = normalize_slug(old_slug);
         if old_slug.is_empty() {

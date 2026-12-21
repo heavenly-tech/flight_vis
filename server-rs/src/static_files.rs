@@ -1,8 +1,3 @@
-//! Static file serving with byte-parity semantics to the Node implementation:
-//! path-traversal guard, MIME map, SPA fallback to index.html, and
-//! cache-control rules (immutable hashed assets, no-cache HTML entries).
-//!
-//! Built `dist/*.html` without a row in [`crate::html_csp::HTML_CSP_ROUTE_TABLE`] fail closed with HTTP 500 (not served unlabeled).
 use axum::{
     body::Body,
     http::{header, HeaderMap, StatusCode},
@@ -33,7 +28,6 @@ fn mime_for(ext: &str) -> &'static str {
     }
 }
 
-/// Collapse `//`, `/./`, and trailing slashes in a URL path (no filesystem join).
 pub fn normalize_url_path(url_path: &str) -> Option<String> {
     let trimmed = url_path.trim();
     if trimmed.is_empty() || !trimmed.starts_with('/') {
@@ -55,8 +49,6 @@ pub fn normalize_url_path(url_path: &str) -> Option<String> {
     Some(format!("/{}", parts.join("/")))
 }
 
-/// Mirror of the Node guard: strip leading slashes, drop `.` segments, and
-/// refuse to serve anything escaping the directory (any `..` segment).
 fn safe_join(dist_dir: &Path, url_path: &str) -> Option<PathBuf> {
     let trimmed = url_path.trim_start_matches('/');
     if trimmed.is_empty() {
@@ -72,15 +64,12 @@ fn safe_join(dist_dir: &Path, url_path: &str) -> Option<PathBuf> {
         }
         joined.push(part);
     }
-    // mirrors the Node startsWith(distDir) containment check
     if !joined.starts_with(dist_dir) {
         return None;
     }
     Some(joined)
 }
 
-/// Faithful port of the Node regex `/-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/`
-/// (unanchored search): a dash, 6+ name chars, a dot, lowercase extension.
 fn is_hashed_asset(relative: &str) -> bool {
     let bytes = relative.as_bytes();
     let mut i = 0;
@@ -115,7 +104,6 @@ fn ext_of(relative: &str) -> &str {
     relative.rsplit('.').next().unwrap_or("")
 }
 
-/// `/app/*` paths with a file extension must not fall back to the SPA when the file is absent.
 fn is_app_extension_path(url_path: &str) -> bool {
     let trimmed = url_path.trim_start_matches('/');
     if !trimmed.starts_with("app/") {
@@ -674,7 +662,6 @@ mod tests {
             Some("no-cache")
         );
 
-        // Also verify hashed assets still get immutable caching
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::write(dir.join("assets/index-AbCdEf12.js"), "console.log('hi');").unwrap();
         let res2 = serve(&dir, "/assets/index-AbCdEf12.js", &HeaderMap::new())

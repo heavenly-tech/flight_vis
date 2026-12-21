@@ -1,5 +1,3 @@
-//! RFC 8291 `aes128gcm` encryption for Web Push (HKDF steps per Section 3.4).
-
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce};
 use hmac::{Hmac, Mac};
@@ -74,7 +72,6 @@ pub struct EncryptRecordOptions<'a> {
     pub record_size: u32,
 }
 
-/// Build the `aes128gcm` POST body: header (salt, rs, keyid) || ciphertext.
 pub fn encrypt_aes128gcm(opts: EncryptRecordOptions<'_>) -> Result<Vec<u8>, CryptoError> {
     let ua_public = b64url_decode(opts.ua_public_b64).map_err(|_| CryptoError::Decode)?;
     if ua_public.len() != 65 || ua_public[0] != 0x04 {
@@ -116,9 +113,7 @@ pub fn encrypt_aes128gcm(opts: EncryptRecordOptions<'_>) -> Result<Vec<u8>, Cryp
         .encrypt(nonce, padded.as_ref())
         .map_err(|_| CryptoError::Encrypt)?;
 
-    let rs = opts.record_size.max(
-        (padded.len() + 16 + 1) as u32, // plaintext + tag margin
-    );
+    let rs = opts.record_size.max((padded.len() + 16 + 1) as u32);
     let mut body = Vec::with_capacity(16 + 4 + 1 + as_public_bytes.len() + ciphertext.len());
     body.extend_from_slice(&salt);
     body.extend_from_slice(&rs.to_be_bytes());

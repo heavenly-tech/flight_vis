@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-/**
- * CI and PR pipelines must not reference Woodpecker secrets (forks never receive them).
- * Workflows that use from_secret must not run on push or pull_request (use manual/cron/etc.).
- */
+
 import fs from "node:fs";
 import path from "node:path";
 
@@ -18,7 +15,6 @@ function usesSecretReference(text) {
   return SECRET_MARKERS.test(text);
 }
 
-/** True when the workflow can run on an automatic git event (push or pull_request). */
 function usesAutomaticGitEvent(text) {
   if (/\bpull_request\b/.test(text)) return true;
   if (/\bevent:\s*push\b/.test(text)) return true;

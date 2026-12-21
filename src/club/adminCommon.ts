@@ -3,7 +3,6 @@ import { isClubHubAdminPath } from "./adminClubTabs";
 import { notifyKioskLogout } from "./kioskSync";
 import { redirectToClubLogin } from "./safeNext";
 
-/** Set when `requireAdmin` sends the browser to club login. Admin pages should `await ensureClubAdminOrRedirect()` from `./adminGate` first (PR #20 matrix/import/audit too). */
 export const CLUB_ADMIN_REDIRECT = "club-admin-redirect";
 
 export interface PendingCounts {
@@ -52,13 +51,11 @@ export function resolveActiveClubLabel(me: ClubMeSummary | null | undefined): st
   return null;
 }
 
-/** Pending access requests count shown in both the admin nav badge and Solicitudes heading. */
 export function pendingAccessRequestsCount(counts: PendingCounts): number {
   const n = Number(counts.accessRequests);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
-/** Pending pilot / membership join requests count shown in the Pilotos nav badge. */
 export function pendingPilotsCount(counts: PendingCounts): number {
   const n = Number(counts.pilots);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
@@ -145,7 +142,6 @@ export async function performAccountLogout(
       credentials: "same-origin",
     });
   } catch {
-    /* still redirect to login */
   }
   notifyKioskLogout();
   navigate("/login");
@@ -243,11 +239,9 @@ export function mountAdminNav(): void {
         const shell = await loadAppShellState();
         if (shell) mountAppShell(shell);
       } catch {
-        /* shell optional when fetch is unavailable (unit tests) */
       }
     })
     .catch(() => {
-      /* shell optional when fetch is unavailable (unit tests) */
     });
   mountAdminNavInner();
   void loadActiveClubMe();

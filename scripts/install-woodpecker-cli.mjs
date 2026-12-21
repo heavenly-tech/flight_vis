@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-/**
- * Pin the Woodpecker CLI used by lint:woodpecker in CI (multi-arch linux agents).
- */
+
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";

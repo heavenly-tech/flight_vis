@@ -1,5 +1,3 @@
-//! Per-club emergency phone numbers for distress disclaimer copy (Chile defaults).
-
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -26,7 +24,6 @@ fn valid_label(s: &str) -> bool {
     t.chars().count() <= MAX_EMERGENCY_LABEL_LEN
 }
 
-/// Parse and validate a JSON array of `{number, label}`; `None` / empty uses defaults.
 pub fn parse_emergency_numbers_json(raw: &serde_json::Value) -> Result<Vec<EmergencyNumber>, ()> {
     let arr = match raw {
         serde_json::Value::Null => return Ok(default_emergency_numbers()),
@@ -80,7 +77,6 @@ pub fn emergency_numbers_to_json(nums: &[EmergencyNumber]) -> serde_json::Value 
     json!(nums)
 }
 
-/// es-CL backup disclaimer for web, email, and API (tú register; no voseo; never mentions 112).
 pub fn distress_backup_disclaimer_es(numbers: &[EmergencyNumber]) -> String {
     let list = numbers
         .iter()

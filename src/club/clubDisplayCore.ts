@@ -53,14 +53,12 @@ export type ClubDisplayOpts = {
   mapLayer: HTMLElement;
   map: HTMLUListElement;
   viewport: HTMLDivElement;
-  /** When set, a local hide/show toggle is shown (not persisted). */
   localToggleBtn?: HTMLButtonElement;
   clubNameEl?: HTMLElement;
   viewAllBtn?: HTMLButtonElement;
   emptyEl?: HTMLElement;
   focusDetailEl?: HTMLElement;
   qrEnabled?: () => boolean;
-  /** Override login redirect navigation (for unit tests). */
   onRedirectToLogin?: (url: string) => void;
 };
 
@@ -180,7 +178,6 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     try {
       globeHandle?.destroy();
     } catch {
-      /* page is navigating away */
     }
     globeHandle = null;
   }
@@ -1275,7 +1272,6 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
         paintQr();
         if (showQr()) refreshQrImage();
       } catch {
-        /* ignore */
       }
     });
     source.onerror = () => {

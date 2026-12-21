@@ -4,9 +4,7 @@ use super::gpx_parse::ParsedGpx;
 use sqlx::Row;
 
 pub const GPX_IMPORT_DEVICE_LABEL: &str = "gpx-import";
-/// Stored when the GPX / headers carry no aircraft tail (DB requires a club-less tail).
 pub const GPX_IMPORT_DEFAULT_TAIL: &str = "IMPORT";
-/// NULL `flight_id` rows older than this are treated as reclaimable (crash / legacy).
 pub const GPX_IMPORT_STALE_LEASE_MS: i64 = 5 * 60 * 1000;
 
 #[derive(Debug)]
@@ -89,7 +87,6 @@ impl ClubDb {
         .await
     }
 
-    /// Claim idempotency row, insert flight + fixes, and persist import row in one transaction.
     pub async fn import_gpx_flight_atomic(
         &self,
         params: &GpxImportCommit<'_>,

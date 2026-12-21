@@ -6,7 +6,6 @@ use crate::club::{
 };
 use crate::live::LiveFix;
 
-/// Default minimum altitude floor (ft AGL) applied to public tracks on public surfaces.
 pub const DEFAULT_PUBLIC_ALTITUDE_MIN_FT: f64 = 300.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +89,6 @@ pub fn evaluate_public_altitude(
     }
 }
 
-/// Drop or keep a **non-member** public track; members are exempt (caller skips).
 pub fn public_track_passes(row: &DeviceFix, filter: &MapViewFilter, dem: &DemIndex) -> bool {
     if !filter.show_public_tracks {
         return false;

@@ -1,5 +1,3 @@
-//! Superadmin club moderation (`FLIGHT_SUPERADMIN_EMAILS`).
-
 use crate::club::{
     auth::{parse_account_session_cookie, parse_session_cookie},
     db::now_ms,

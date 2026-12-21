@@ -1,6 +1,4 @@
-/**
- * Real Esri terrain/imagery for kiosk globe artifacts (Rust :8080, no tile stub on success path).
- */
+
 import { expect, test } from "@playwright/test";
 import {
   installCspObservers,

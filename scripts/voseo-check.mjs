@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-/**
- * Repo scan for Argentine voseo (CI / local). Logic mirrored in src/i18n/voseoGuard.ts.
- */
+
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

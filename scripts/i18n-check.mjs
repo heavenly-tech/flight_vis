@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-/**
- * Validates locale catalogs: same keys as canonical (es), plus UI English-literal guard.
- */
+
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

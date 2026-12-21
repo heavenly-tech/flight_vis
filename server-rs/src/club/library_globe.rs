@@ -1,5 +1,3 @@
-//! Bridge account GPX imports into the globe disk-library API (`/api/flights`).
-
 use super::db::ClubDb;
 use super::gpx_track::{cap_library_title, fixes_to_gpx, unix_ms_to_rfc3339};
 use crate::store::{FlightListItem, FlightMeta, FlightRecord};

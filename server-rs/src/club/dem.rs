@@ -1,6 +1,3 @@
-//! Digital elevation model lookup (Copernicus/SRTM-style tiles on disk).
-//! Production tiles are fetched via `scripts/fetch_dem_tiles.sh` and are not committed.
-
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,7 +37,6 @@ fn tile_name(lat: f64, lon: f64) -> String {
     format!("N{:02}W{:03}", lat_i.abs(), lon_i.abs())
 }
 
-/// Tiny fixture: 3×3 degree grid with 1° steps, ASCII rows south→north.
 fn parse_asc_bilinear(asc: &str, lat: f64, lon: f64) -> DemSample {
     let mut rows: Vec<Vec<f64>> = Vec::new();
     for line in asc.lines() {

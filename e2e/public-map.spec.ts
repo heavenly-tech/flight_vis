@@ -16,8 +16,6 @@ test("public live map with zero flights renders club name, empty state, and base
     });
   });
 
-  // Use the real backend response for clubName & base aerodrome, and clear seeded demo flights
-  // so we deterministically verify the zero-flights state.
   let backendClubName: unknown = null;
   let backendBase: unknown = null;
   await page.route("**/api/club/map/public*", async (route) => {

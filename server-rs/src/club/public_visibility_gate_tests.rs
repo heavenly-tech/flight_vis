@@ -1,6 +1,3 @@
-//! Tests for M-26: verified-email gate on setting flight visibility to `"public"`
-//! and `email_verified` exposure on `GET /api/club/me` (and `GET /api/account/me`).
-
 use crate::club::{
     auth::{new_id, ACCOUNT_COOKIE, COOKIE},
     db::now_ms,
@@ -115,10 +112,6 @@ fn cookie_pair_from_set_cookie(headers: &HeaderMap) -> String {
     raw.split(';').next().unwrap().trim().to_string()
 }
 
-// ---------------------------------------------------------------------------
-// 1. Unit test: default-start clamping helper
-// ---------------------------------------------------------------------------
-
 #[test]
 fn default_start_visibility_clamps_public_to_club_for_unverified() {
     assert_eq!(
@@ -139,10 +132,6 @@ fn default_start_visibility_clamps_public_to_club_for_unverified() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 2. Unverified pilot flight start: public -> 403, club/private/default -> 200
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn unverified_pilot_cannot_start_public_flight_but_club_private_and_default_succeed() {
     let db = ClubDb::open_test().await.expect("db");
@@ -151,7 +140,6 @@ async fn unverified_pilot_cannot_start_public_flight_but_club_private_and_defaul
         seed_pilot_ready_to_fly(&db, &club_id, "unverified-start@test", false).await;
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Explicit visibility=public -> 403 email_not_verified; no flight created.
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -166,7 +154,6 @@ async fn unverified_pilot_cannot_start_public_flight_but_club_private_and_defaul
     assert_eq!(body["message"], EXPECTED_MESSAGE);
     assert!(db.list_my_flights(&pilot_id).await.is_empty());
 
-    // Same unverified pilot with visibility=club -> 200.
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -192,7 +179,6 @@ async fn unverified_pilot_cannot_start_public_flight_but_club_private_and_defaul
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // Same unverified pilot with visibility=private -> 200.
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -217,7 +203,6 @@ async fn unverified_pilot_cannot_start_public_flight_but_club_private_and_defaul
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // Omitting visibility defaults to "club" (never 403).
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -231,17 +216,12 @@ async fn unverified_pilot_cannot_start_public_flight_but_club_private_and_defaul
     assert_eq!(body["visibility"], "club");
 }
 
-// ---------------------------------------------------------------------------
-// 3. Guest pilot: public -> 403 on start & PATCH, club allowed, club/me false
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() {
     let db = ClubDb::open_test().await.expect("db");
     let club_id = setup_live_default_club(&db).await;
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Create guest session via HTTP.
     let (st, headers, guest_body) = send_json(
         &mut router,
         "POST",
@@ -256,7 +236,6 @@ async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() 
     let guest_id = guest_body["pilot"]["id"].as_str().unwrap().to_string();
     assert_eq!(guest_body["pilot"]["status"], "guest");
 
-    // GET /api/club/me for guest reports email_verified: false.
     let (st, _, me_body) = send_json(
         &mut router,
         "GET",
@@ -270,7 +249,6 @@ async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() 
     assert_eq!(me_body["pilot"]["status"], "guest");
     assert_eq!(me_body["email_verified"], json!(false));
 
-    // Check in guest to obtain a device bearer token and grant checkout on C152.
     let qr = db.mint_checkin_qr_token(&club_id, now_ms()).await.unwrap();
     let (st, _, checkin_body) = send_json(
         &mut router,
@@ -287,7 +265,6 @@ async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() 
         .await
         .unwrap();
 
-    // Guest starting a flight with visibility=public -> 403 email_not_verified.
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -301,7 +278,6 @@ async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() 
     assert_eq!(body["error"], EXPECTED_ERROR);
     assert_eq!(body["message"], EXPECTED_MESSAGE);
 
-    // Guest starting with visibility=club succeeds.
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -315,7 +291,6 @@ async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() 
     let fid = body["id"].as_str().unwrap().to_string();
     assert_eq!(body["visibility"], "club");
 
-    // Guest PATCHing that flight to visibility=public -> 403 email_not_verified.
     let (st, _, body) = send_json(
         &mut router,
         "PATCH",
@@ -330,7 +305,6 @@ async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() 
     assert_eq!(body["message"], EXPECTED_MESSAGE);
     assert_eq!(db.get_flight(&fid).await.unwrap().visibility, "club");
 
-    // Even if email_verified_at were manually populated on a guest row, status='guest' still blocks.
     db.mark_email_verified(&guest_id, now_ms()).await.unwrap();
     assert!(!db.pilot_email_verified(&guest_id).await);
     let (st, _, me_after) = send_json(
@@ -346,21 +320,15 @@ async fn guest_pilot_rejected_for_public_visibility_and_club_me_reports_false() 
     assert_eq!(me_after["email_verified"], json!(false));
 }
 
-// ---------------------------------------------------------------------------
-// 4. Verified pilot (pilot row OR linked account) allowed on start & PATCH
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn verified_pilot_and_account_verified_pilot_allowed_public_on_start_and_patch() {
     let db = ClubDb::open_test().await.expect("db");
     let club_id = setup_live_default_club(&db).await;
     let now = now_ms();
 
-    // Case A: pilot verified directly via pilots.email_verified_at.
     let (_p_direct, _d1, tok_direct, cookie_direct) =
         seed_pilot_ready_to_fly(&db, &club_id, "verified-direct@test", true).await;
 
-    // Case B: pilots.email_verified_at IS NULL, linked accounts.email_verified_at IS NOT NULL.
     let (p_acct_ver, _d2, tok_acct_ver, cookie_acct_ver) =
         seed_pilot_ready_to_fly(&db, &club_id, "verified-via-account@test", false).await;
     let acct_ver_id = match db.account_id_for_email("verified-via-account@test").await {
@@ -393,7 +361,6 @@ async fn verified_pilot_and_account_verified_pilot_allowed_public_on_start_and_p
         .await
         .unwrap();
 
-    // Case C: linked account where BOTH pilot and account email_verified_at are NULL.
     let (p_both_null, _d3, tok_both_null, cookie_both_null) =
         seed_pilot_ready_to_fly(&db, &club_id, "unverified-both@test", false).await;
     let acct_unver_id = match db.account_id_for_email("unverified-both@test").await {
@@ -427,7 +394,6 @@ async fn verified_pilot_and_account_verified_pilot_allowed_public_on_start_and_p
 
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Case A: direct verified pilot -> public on start and PATCH.
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -477,7 +443,6 @@ async fn verified_pilot_and_account_verified_pilot_allowed_public_on_start_and_p
     assert_eq!(st, StatusCode::OK);
     assert_eq!(db.get_flight(&fid2).await.unwrap().visibility, "public");
 
-    // Case B: pilot verified via linked account -> /api/club/me true, start & PATCH public succeed.
     let (st, _, me_b) = send_json(
         &mut router,
         "GET",
@@ -536,7 +501,6 @@ async fn verified_pilot_and_account_verified_pilot_allowed_public_on_start_and_p
     assert_eq!(st, StatusCode::OK);
     assert_eq!(db.get_flight(&fid_b2).await.unwrap().visibility, "public");
 
-    // Case C: both pilot and linked account unverified -> /api/club/me false, start public 403.
     let (st, _, me_c) = send_json(
         &mut router,
         "GET",
@@ -563,10 +527,6 @@ async fn verified_pilot_and_account_verified_pilot_allowed_public_on_start_and_p
     assert_eq!(body["message"], EXPECTED_MESSAGE);
 }
 
-// ---------------------------------------------------------------------------
-// 5. Unverified pilot PATCH to public rejected; existing public flight unaffected
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_keeps_working() {
     let db = ClubDb::open_test().await.expect("db");
@@ -577,7 +537,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
         seed_pilot_ready_to_fly(&db, &club_id, "other-verified@test", true).await;
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // 1) Unverified pilot starts a club flight and tries to PATCH to public -> 403.
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -606,7 +565,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
     assert_eq!(row.visibility, "club");
     assert!(!row.show_pilot_name_public);
 
-    // Transition club -> private succeeds; private -> public is rejected.
     let (st, _, _) = send_json(
         &mut router,
         "PATCH",
@@ -649,7 +607,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // 2) Pre-existing public flight owned by unverified pilot keeps working untouched.
     let existing_pub_fid = db
         .start_flight(
             &unver_id,
@@ -666,7 +623,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
         "public"
     );
 
-    // PATCH trail_minutes on existing public flight -> 200 and visibility unchanged.
     let (st, _, trail_body) = send_json(
         &mut router,
         "PATCH",
@@ -683,7 +639,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
         "public"
     );
 
-    // Re-sending the current value "public" on an already-public flight -> 200.
     let (st, _, _) = send_json(
         &mut router,
         "PATCH",
@@ -699,7 +654,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
         "public"
     );
 
-    // Patching show_pilot_name_public on an already-public flight -> 200.
     let (st, _, _) = send_json(
         &mut router,
         "PATCH",
@@ -714,7 +668,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
     assert_eq!(row.visibility, "public");
     assert!(row.show_pilot_name_public);
 
-    // Fixes ingestion on an existing public flight -> 200, visibility unchanged.
     let (st, _, ingest_body) = send_json(
         &mut router,
         "POST",
@@ -738,7 +691,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
         "public"
     );
 
-    // Ending an existing public flight -> 200, visibility unchanged.
     let (st, _, _) = send_json(
         &mut router,
         "POST",
@@ -753,7 +705,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
     assert_eq!(ended.status, "ended");
     assert_eq!(ended.visibility, "public");
 
-    // 3) Ownership check runs before email_not_verified (no cross-pilot oracle).
     let (st, _, body) = send_json(
         &mut router,
         "POST",
@@ -779,10 +730,6 @@ async fn unverified_pilot_patch_to_public_rejected_and_existing_public_flight_ke
     assert_eq!(body["error"], "not found");
 }
 
-// ---------------------------------------------------------------------------
-// 6. GET /api/club/me (and GET /api/account/me) email_verified field
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn club_me_and_account_me_expose_email_verified_boolean() {
     let db = ClubDb::open_test().await.expect("db");
@@ -794,7 +741,6 @@ async fn club_me_and_account_me_expose_email_verified_boolean() {
     let (_p_unver, _, _, cookie_unver) =
         seed_pilot_ready_to_fly(&db, &club_id, "me-unverified@test", false).await;
 
-    // Account sessions for GET /api/account/me (one verified, one unverified).
     let acct_ver_id = new_id();
     sqlx::query(
         "INSERT INTO accounts (id, email, email_verified_at, global_role, created_at)
@@ -829,13 +775,11 @@ async fn club_me_and_account_me_expose_email_verified_boolean() {
 
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Anonymous /api/club/me -> pilot: null, email_verified: false.
     let (st, _, anon) = send_json(&mut router, "GET", "/api/club/me", None, None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(anon["pilot"].is_null());
     assert_eq!(anon["email_verified"], json!(false));
 
-    // Verified pilot /api/club/me -> email_verified: true, all existing fields preserved.
     let (st, _, ver) = send_json(
         &mut router,
         "GET",
@@ -855,7 +799,6 @@ async fn club_me_and_account_me_expose_email_verified_boolean() {
     assert!(ver["clubShowNearbyPublic"].is_boolean());
     assert!(ver["clubNearbyPublicRadiusKm"].is_number());
 
-    // Unverified pilot /api/club/me -> email_verified: false.
     let (st, _, unver) = send_json(
         &mut router,
         "GET",
@@ -869,7 +812,6 @@ async fn club_me_and_account_me_expose_email_verified_boolean() {
     assert_eq!(unver["email_verified"], json!(false));
     assert_eq!(unver["pilot"]["email"], "me-unverified@test");
 
-    // Guest /api/club/me -> email_verified: false.
     let (st, guest_headers, _) = send_json(
         &mut router,
         "POST",
@@ -894,7 +836,6 @@ async fn club_me_and_account_me_expose_email_verified_boolean() {
     assert_eq!(guest_me["pilot"]["status"], "guest");
     assert_eq!(guest_me["email_verified"], json!(false));
 
-    // Verified & unverified /api/account/me.
     let (st, _, acct_ver) = send_json(
         &mut router,
         "GET",

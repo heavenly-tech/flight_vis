@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// Fix timestamp in Unix milliseconds (UTC).
 pub type FixTime = i64;
 
 pub const ALT_REF_WGS84_ELLIPSOID: &str = "wgs84_ellipsoid";
@@ -82,10 +81,6 @@ pub struct IngestFixInput {
     pub seq: Option<i64>,
 }
 
-/// Parse either the batch envelope (`{"fixes":[...], "flight_id"|"flightId"?: ..., "seq"?: ...}`)
-/// or a single-fix object (`{"t":..., "lat":..., "lon":..., "flight_id"|"flightId"?: ..., "seq"?: ...}`).
-/// If the top-level JSON object contains a `"fixes"` key (even malformed or `null`), it is parsed
-/// strictly as a batch rather than falling through to the single-fix form.
 pub fn parse_ingest_payload(body: &[u8]) -> Result<IngestBatch, &'static str> {
     if let Ok(peek) = serde_json::from_slice::<PeekFixesKey>(body) {
         if peek.has_fixes {

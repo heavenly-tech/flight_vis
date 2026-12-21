@@ -1,5 +1,3 @@
-//! Jordan / Kepler follow-up security tests (PR #24).
-
 use crate::club::auth::{hash_password, new_id};
 use crate::club::db::LoginError;
 use crate::club::{db::now_ms, ClubDb};

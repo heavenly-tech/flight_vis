@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
 
 test("app-release.json message is shown as release note", async ({ page, request }) => {
-  // Route app-release.json with a message
   await page.route(
     "**/app/app-release.json",
     (route) => {
@@ -19,7 +18,6 @@ test("app-release.json message is shown as release note", async ({ page, request
     },
   );
 
-  // Route HEAD request for apk
   await page.route("/app/flightvis.apk", (route) => {
     if (route.request().method() === "HEAD") {
       route.fulfill({ status: 200 });
@@ -30,7 +28,6 @@ test("app-release.json message is shown as release note", async ({ page, request
 
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });
 
-  // Wait for the release note to be visible
   await expect(page.locator("#release-note")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#release-note")).toHaveText(
     "Desinstala la app anterior antes de instalar esta versi\u00f3n.",
@@ -38,7 +35,6 @@ test("app-release.json message is shown as release note", async ({ page, request
 });
 
 test("app-release.json message with HTML is rendered literally", async ({ page, request }) => {
-  // Route app-release.json with a message containing HTML
   await page.route(
     "**/app/app-release.json",
     (route) => {
@@ -56,7 +52,6 @@ test("app-release.json message with HTML is rendered literally", async ({ page, 
     },
   );
 
-  // Route HEAD request for apk
   await page.route("/app/flightvis.apk", (route) => {
     if (route.request().method() === "HEAD") {
       route.fulfill({ status: 200 });
@@ -67,14 +62,11 @@ test("app-release.json message with HTML is rendered literally", async ({ page, 
 
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });
 
-  // Wait for the release note to be visible
   await expect(page.locator("#release-note")).toBeVisible({ timeout: 15_000 });
-  
-  // Check that the content is literal, not HTML
+
   const content = await page.locator("#release-note").textContent();
   expect(content).toBe("<b>x</b>");
-  
-  // Check that there's no <b> element inside
+
   await expect(page.locator("#release-note b")).toHaveCount(0);
 });
 
@@ -111,6 +103,5 @@ test("app-release.json markdown message renders safely once without duplicating 
   await expect(releaseNote.locator("b")).toHaveCount(0);
   await expect(releaseNote).toContainText("<b>literal</b>");
   expect(await releaseNote.textContent()).not.toContain("**");
-  // Message is rendered once in #release-note and not duplicated in #status
   await expect(page.locator("#status")).not.toContainText("Importante:");
 });

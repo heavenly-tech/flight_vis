@@ -29,10 +29,6 @@ function getTimeZoneOffsetMs(date: Date, timeZone: string): number {
   return asUtc - utcSec;
 }
 
-/**
- * Parse a YYYY-MM-DD calendar date as end-of-day (23:59:59.999) in America/Santiago.
- * Returns epoch milliseconds (UTC), or undefined for empty / invalid dates.
- */
 export function parseSantiagoDateToExpiryMs(dateStr: string): number | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
   if (!m) return undefined;
@@ -53,10 +49,6 @@ export function parseSantiagoDateToExpiryMs(dateStr: string): number | undefined
   return utcMs + 999;
 }
 
-/**
- * Format an epoch millisecond timestamp as a calendar date in America/Santiago.
- * Uses dd/MM/yyyy for Spanish (es-CL) and MM/dd/yyyy for English.
- */
 export function formatSantiagoDate(ms: number, locale = getLocale()): string {
   const bcp = localeBcp47(locale);
   const parts = new Intl.DateTimeFormat(bcp, {

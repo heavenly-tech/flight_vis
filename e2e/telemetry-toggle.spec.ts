@@ -32,7 +32,6 @@ test("telemetry toggle in More hides/shows HUD, persists across reload, and resp
   await expect(page.locator("#flight-name")).not.toHaveText(/Loading|Cargando/, { timeout: LOAD_TIMEOUT });
   await expect(hud).toBeVisible({ timeout: LOAD_TIMEOUT });
 
-  // Open More and verify accessible toggle state
   await expect(moreBtn).toBeVisible({ timeout: UI_TIMEOUT });
   await moreBtn.click();
   await expect(morePanel).toBeVisible({ timeout: UI_TIMEOUT });
@@ -41,13 +40,11 @@ test("telemetry toggle in More hides/shows HUD, persists across reload, and resp
   await expect(toggleBtn).toHaveAttribute("aria-label", "Mostrar u ocultar las lecturas de vuelo");
   await expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
 
-  // Hide telemetry cluster
   await toggleBtn.click();
   await expect(hud).toBeHidden({ timeout: UI_TIMEOUT });
   await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
   expect(await page.evaluate(() => localStorage.getItem("fv.telemetryVisible"))).toBe("false");
 
-  // Reload and confirm persistence: flight loads, HUD stays hidden
   await page.reload();
   await stubArcgisTiles(page);
   await expect(page.locator("#flight-name")).not.toHaveText(/Loading|Cargando/, { timeout: LOAD_TIMEOUT });
@@ -59,29 +56,24 @@ test("telemetry toggle in More hides/shows HUD, persists across reload, and resp
   await expect(toggleBtn).toBeVisible({ timeout: UI_TIMEOUT });
   await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
 
-  // Show it again via toggle button
   await toggleBtn.click();
   await expect(hud).toBeVisible({ timeout: UI_TIMEOUT });
   await expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
 
-  // Keyboard shortcut: 'h' toggles when no field is focused
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("h");
   await expect(hud).toBeHidden({ timeout: UI_TIMEOUT });
   await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
 
-  // Shift+H ('H') restores it
   await page.keyboard.press("Shift+H");
   await expect(hud).toBeVisible({ timeout: UI_TIMEOUT });
   await expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
 
-  // Modifier keys (Control+h / Alt+h) do NOT toggle
   await page.keyboard.press("Control+h");
   await expect(hud).toBeVisible({ timeout: UI_TIMEOUT });
   await page.keyboard.press("Alt+h");
   await expect(hud).toBeVisible({ timeout: UI_TIMEOUT });
 
-  // Focus in #play-speed (<select> inside open More panel): 'h' must NOT toggle
   const speedSelect = page.locator("#play-speed");
   await expect(speedSelect).toBeVisible({ timeout: UI_TIMEOUT });
   await speedSelect.focus();
@@ -89,7 +81,6 @@ test("telemetry toggle in More hides/shows HUD, persists across reload, and resp
   await expect(hud).toBeVisible({ timeout: UI_TIMEOUT });
   await expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
 
-  // Open File menu and focus #slug-input: 'h' must NOT toggle telemetry
   await page.locator("#btn-file").click();
   const slugInput = page.locator("#slug-input");
   await expect(slugInput).toBeVisible({ timeout: UI_TIMEOUT });
@@ -138,13 +129,11 @@ test("telemetry toggle at 390x844 has >= 44x44 touch target and zero overlaps", 
   expect(toggleBox.width, "touch target width >= 44px").toBeGreaterThanOrEqual(44);
   expect(toggleBox.height, "touch target height >= 44px").toBeGreaterThanOrEqual(44);
 
-  // Stays inside viewport and inside transport drawer bounds
   expect(toggleBox.x).toBeGreaterThanOrEqual(-0.5);
   expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(390.5);
   expect(toggleBox.y).toBeGreaterThanOrEqual(transportBox.y - 0.5);
   expect(toggleBox.y + toggleBox.height).toBeLessThanOrEqual(transportBox.y + transportBox.height + 0.5);
 
-  // Does not overlap #btn-more, primary transport row, #btn-lang, .mobile-color, or .topbar
   expect(boxesOverlap(toggleBox, moreBox), "overlaps #btn-more").toBe(false);
   expect(boxesOverlap(toggleBox, primaryRowBox), "overlaps .transport-primary").toBe(false);
   expect(boxesOverlap(toggleBox, langBox), "overlaps #btn-lang").toBe(false);
@@ -152,14 +141,12 @@ test("telemetry toggle at 390x844 has >= 44x44 touch target and zero overlaps", 
   expect(boxesOverlap(toggleBox, topbarBox), "overlaps .topbar").toBe(false);
   expect(boxesOverlap(transportBox, topbarBox), "transport drawer overlaps .topbar").toBe(false);
 
-  // No horizontal scroll
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
   }));
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
 
-  // Toggling hides HUD cleanly on mobile
   await toggleBtn.click();
   await expect(page.locator("#hud")).toBeHidden({ timeout: UI_TIMEOUT });
   await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");

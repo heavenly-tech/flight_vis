@@ -1,5 +1,3 @@
-//! Club lifecycle: self-serve signup, verification, suspension, public listing.
-
 use crate::club::{
     auth::{digest_token, new_id, new_share_token},
     db::{ClubDb, DbError},
@@ -11,7 +9,6 @@ use std::collections::BTreeSet;
 
 pub const CLUB_SIGNUP_PURPOSE: &str = "club_verify";
 const MAGIC_TTL_MS: i64 = 15 * 60 * 1000;
-/// Unverified self-serve clubs older than this are purged so the slug can be reused.
 pub const PENDING_CLUB_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -236,8 +233,6 @@ impl ClubDb {
             .flatten()
     }
 
-    /// Pick another active membership on an operational club after a club is deleted.
-    /// Prefers an `admin` membership when multiple operational clubs remain.
     pub async fn next_operational_membership(
         &self,
         account_id: &str,
@@ -262,38 +257,6 @@ impl ClubDb {
         fallback
     }
 
-    /// Permanently hard-delete a club and all of its club-scoped rows in one Postgres transaction.
-    ///
-    /// Before deleting any club-scoped rows, inserts a platform-level tombstone
-    /// (`club_delete_tombstones` + `club_delete_tombstone_slugs`) recording the club id, name,
-    /// current + historical slugs, actor account id, and deletion timestamp. Those slugs remain
-    /// blocked from re-registration, rename, and confusable lookalikes for
-    /// [`crate::club::db_club_slug::CLUB_SLUG_DELETE_COOLDOWN_MS`] (90 days), unlike `purge_stale_pending_clubs` which
-    /// releases unverified pending slugs immediately without writing a tombstone.
-    ///
-    /// Soft vs hard delete:
-    /// - `clubs.suspended_at` is reserved for reversible platform-operator suspension.
-    /// - `clubs.status` only models `live` / `pending`; adding a `deleted` state would require
-    ///   changes across every operational/signup/session check.
-    /// - Hard-deleting in a single transaction with an atomic tombstone cleans up club PII while
-    ///   preserving a platform audit record and slug cooldown.
-    ///
-    /// Club-scoped tables deleted (in FK-safe child-first order):
-    /// `fixes`, `flight_devices`, `flight_shares`, `flights`, `checkins`,
-    /// `checkin_handoff_tokens` (no FK), `checkouts`, `device_pair_tokens`, `devices`,
-    /// `admin_map_prefs`, `access_requests`, `audit_log`,
-    /// `magic_login_tokens` (club/pilot-scoped), `guest_sessions`, `aircraft`, `aircraft_types`,
-    /// `pilot_sessions` (invalidates `fv_club_session`),
-    /// `club_memberships` (`account_sessions.active_membership_id` falls back via `ON DELETE SET NULL`),
-    /// `pilots`, `club_slug_history`, `club_slug_registry`, and `clubs`.
-    ///
-    /// Preserved global/platform tables: `accounts`, `account_sessions`, `email_suppressions`,
-    /// `login_attempts`, `magic_send_log`, `club_delete_tombstones`,
-    /// `club_delete_tombstone_slugs`, and all other clubs' rows.
-    ///
-    /// Security: callers must enforce exact JSON `Content-Type`, `csrf::cookie_post_allowed`,
-    /// active-club-only scoping (never a club id from request input), and
-    /// `require_active_club_admin_role`. Re-validates the normalized club slug under `FOR UPDATE`.
     pub async fn delete_club(
         &self,
         club_id: &str,
@@ -343,7 +306,6 @@ impl ClubDb {
             return Err(ClubDeleteError::SlugMismatch);
         }
 
-        // Collect current + historical slugs and record platform tombstone before any DELETE.
         let historical_slugs: Vec<String> = sqlx::query_scalar(
             "SELECT old_slug FROM club_slug_history WHERE club_id = $1 ORDER BY old_slug ASC",
         )
@@ -387,7 +349,6 @@ impl ClubDb {
             .map_err(|_| ClubDeleteError::Db)?;
         }
 
-        // Flight telemetry, device links, shares, and flights (including legacy rows where club_id IS NULL).
         sqlx::query(
             "DELETE FROM fixes
              WHERE flight_id IN (
@@ -449,7 +410,6 @@ impl ClubDb {
         .await
         .map_err(|_| ClubDeleteError::Db)?;
 
-        // Check-ins and check-in handoff tokens (checkin_handoff_tokens has no FK).
         sqlx::query(
             "DELETE FROM checkins
              WHERE club_id = $1
@@ -473,7 +433,6 @@ impl ClubDb {
         .await
         .map_err(|_| ClubDeleteError::Db)?;
 
-        // Type ratings / checkouts.
         sqlx::query(
             "DELETE FROM checkouts
              WHERE club_id = $1
@@ -486,7 +445,6 @@ impl ClubDb {
         .await
         .map_err(|_| ClubDeleteError::Db)?;
 
-        // Devices, pairing tokens, and admin map preferences.
         sqlx::query(
             "DELETE FROM device_pair_tokens
              WHERE device_id IN (
@@ -516,7 +474,6 @@ impl ClubDb {
         .await
         .map_err(|_| ClubDeleteError::Db)?;
 
-        // Access requests and audit log (null out cross-club actor references without deleting other clubs' rows).
         sqlx::query(
             "UPDATE access_requests SET decided_by_pilot_id = NULL
              WHERE club_id <> $1
@@ -554,7 +511,6 @@ impl ClubDb {
             .await
             .map_err(|_| ClubDeleteError::Db)?;
 
-        // Club/pilot-scoped magic tokens and guest sessions.
         sqlx::query(
             "DELETE FROM magic_login_tokens
              WHERE club_id = $1
@@ -575,7 +531,6 @@ impl ClubDb {
         .await
         .map_err(|_| ClubDeleteError::Db)?;
 
-        // Fleet.
         sqlx::query("DELETE FROM aircraft WHERE club_id = $1")
             .bind(club_id)
             .execute(&mut **tx)
@@ -588,7 +543,6 @@ impl ClubDb {
             .await
             .map_err(|_| ClubDeleteError::Db)?;
 
-        // Pilot sessions (invalidates fv_club_session server-side), memberships, and pilots.
         sqlx::query(
             "DELETE FROM pilot_sessions
              WHERE pilot_id IN (SELECT id FROM pilots WHERE club_id = $1)",
@@ -623,7 +577,6 @@ impl ClubDb {
             .await
             .map_err(|_| ClubDeleteError::Db)?;
 
-        // Slug history/registry and finally the club row itself.
         sqlx::query("DELETE FROM club_slug_history WHERE club_id = $1")
             .bind(club_id)
             .execute(&mut **tx)

@@ -1,7 +1,3 @@
-//! E1 integration & security tests: club-less (public pilot) mode — schema, auth,
-//! start-flight without check-in, email verification gate, rate limits, multi-club check-in,
-//! device isolation, trail fallback, guest re-scope guard, and club/admin/kiosk isolation.
-
 use crate::{
     auth::Auth,
     build_router,
@@ -34,10 +30,6 @@ use std::{
     },
 };
 use tower::Service;
-
-// ---------------------------------------------------------------------------
-// Fixtures & HTTP helpers
-// ---------------------------------------------------------------------------
 
 struct TestHarness {
     _dir: tempfile::TempDir,
@@ -268,18 +260,12 @@ async fn qr_token_for_club(db: &ClubDb, club_id: &str, now: i64) -> String {
     mint_checkin_token(&secret, club_id, current_step(now))
 }
 
-// ---------------------------------------------------------------------------
-// 8(a) Sign-up (no clubSlug) -> magic complete (app JSON) -> personal pilot device (idempotent)
-//      + app account login + dedicated signup rate limit
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
     let mut fx = setup_harness().await;
     let email = format!("cl-a-{}@test.example", &new_id()[..8]);
 
-    // 1. Sign up without clubSlug.
     let (st, _hdrs, body) = send_json(
         &mut fx.router,
         "POST",
@@ -294,7 +280,6 @@ async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
 
     let token = extract_latest_magic_token(&fx.mailer, &email);
 
-    // 2. Consume magic link via app-friendly JSON endpoint (with installId to mint personal device).
     let install_id = format!("inst-app-{}", &new_id()[..10]);
     let (st, hdrs, body) = send_json(
         &mut fx.router,
@@ -323,7 +308,6 @@ async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
     let acct_cookie = extract_cookie(&hdrs, ACCOUNT_COOKIE).expect("fv_account_session cookie set");
     let acct_id = body["account"]["id"].as_str().unwrap().to_string();
 
-    // 3. Replaying the magic token is rejected (one-time).
     let (st, _, _) = send_json(
         &mut fx.router,
         "POST",
@@ -335,7 +319,6 @@ async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
-    // 4. Minting via POST /api/account/devices a second time is idempotent and keeps ONE personal pilot.
     let (st, _, dev2) = send_json(
         &mut fx.router,
         "POST",
@@ -353,7 +336,6 @@ async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
     assert_eq!(dev2["id"], body["device"]["id"]);
     assert_eq!(dev2["created"], false);
 
-    // 5. Concurrent ensure_personal_pilot calls race-safely converge on the single personal pilot row.
     let now = now_ms();
     let (r1, r2, r3) = tokio::join!(
         fx.db.ensure_personal_pilot(&acct_id, now),
@@ -372,7 +354,6 @@ async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
             .unwrap();
     assert_eq!(personal_count, 1);
 
-    // 6. Account password login via POST /api/account/login returns account JSON + device + cookie.
     let email_pw = format!("cl-pw-{}@test.example", &new_id()[..8]);
     let (_aid2, _) =
         create_account_with_session(&fx.db, &email_pw, true, Some("secretpass12")).await;
@@ -399,8 +380,6 @@ async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
     assert_eq!(login_body["memberships"].as_array().map(Vec::len), Some(0));
     assert!(login_body["device"]["token"].is_string());
 
-    // 7. Dedicated signup IP rate limit triggers 429 after ACCOUNT_SIGNUP_MAX_PER_IP without
-    //    affecting device registration throttle.
     for i in 0..ACCOUNT_SIGNUP_MAX_PER_IP {
         let (st, _, _) = send_json(
             &mut fx.router,
@@ -411,15 +390,12 @@ async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
             Some(json!({ "email": format!("rl-{i}-{}@test.example", &new_id()[..6]) })),
         )
         .await;
-        // 1 signup was already consumed at step 1 from the same test IP ("unknown"), so the
-        // ACCOUNT_SIGNUP_MAX_PER_IP-th iteration hits 429.
         if i + 1 < ACCOUNT_SIGNUP_MAX_PER_IP {
             assert_eq!(st, StatusCode::CREATED);
         } else {
             assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
         }
     }
-    // Device registration still succeeds (separate throttle from account signup).
     let (st, _, dev_after) = send_json(
         &mut fx.router,
         "POST",
@@ -432,13 +408,6 @@ async fn clubless_signup_magic_complete_and_idempotent_personal_device() {
     assert_eq!(st, StatusCode::OK, "{dev_after}");
 }
 
-// ---------------------------------------------------------------------------
-// 8(b) Email verification gate: private/default OK unverified; public blocked
-//      (403 email_not_verified) until account email verified; PATCH private->public
-//      blocked unverified, OK verified; ownership check runs before email check;
-//      GET /api/account/me exposes single email_verified boolean (no duplicate key)
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn clubless_email_verification_gates_public_start_and_patch() {
@@ -446,7 +415,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     let email = format!("cl-unv-{}@test.example", &new_id()[..8]);
     let (acct_id, acct_cookie) = create_account_with_session(&fx.db, &email, false, None).await;
 
-    // GET /api/account/me exposes main's top-level email_verified boolean without duplicate account.emailVerified.
     let (st, _, me_unver) = send_json(
         &mut fx.router,
         "GET",
@@ -464,7 +432,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
         "GET /api/account/me must not emit duplicate account.emailVerified key: {me_unver}"
     );
 
-    // Mint a personal device via POST /api/account/devices.
     let (st, _, dev_body) = send_json(
         &mut fx.router,
         "POST",
@@ -477,7 +444,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     assert_eq!(st, StatusCode::OK, "{dev_body}");
     let dev_tok = dev_body["token"].as_str().unwrap().to_string();
 
-    // 1. Public start blocked while account email is unverified (main's email_not_verified contract).
     let (st, _, body) = send_json(
         &mut fx.router,
         "POST",
@@ -495,8 +461,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     );
     assert!(body.get("reason").is_none());
 
-    // Even if pilots.email_verified_at is manually populated on a personal pilot row while
-    // accounts.email_verified_at IS NULL, personal pilots stay strictly account-bound -> still 403.
     let personal_pid = fx
         .db
         .personal_pilot_id_for_account(&acct_id)
@@ -519,7 +483,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     assert_eq!(st, StatusCode::FORBIDDEN, "{body_still}");
     assert_eq!(body_still["error"], "email_not_verified");
 
-    // 2. Omitting visibility on personal start defaults safely to private (never 403).
     let (st, _, def_body) = send_json(
         &mut fx.router,
         "POST",
@@ -543,7 +506,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // 3. Explicit private start allowed while email is unverified.
     let (st, _, start_body) = send_json(
         &mut fx.router,
         "POST",
@@ -557,7 +519,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     let flight_id = start_body["id"].as_str().unwrap().to_string();
     assert_eq!(start_body["visibility"], "private");
 
-    // 4. PATCH private -> public blocked while unverified (main's email_not_verified contract).
     let (st, _, patch_body) = send_json(
         &mut fx.router,
         "PATCH",
@@ -575,7 +536,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     );
     assert!(patch_body.get("reason").is_none());
 
-    // 5. Ownership check runs BEFORE email_not_verified on PATCH (no cross-pilot oracle).
     let other_email = format!("cl-oth-{}@test.example", &new_id()[..8]);
     let (other_acct, _) = create_account_with_session(&fx.db, &other_email, true, None).await;
     let other_pid = fx
@@ -610,7 +570,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     assert_eq!(st, StatusCode::NOT_FOUND, "{cross_patch}");
     assert_eq!(cross_patch["error"], "not found");
 
-    // 6. Verify the account email -> /api/account/me flips true & PATCH private -> public succeeds.
     sqlx::query("UPDATE accounts SET email_verified_at = $1 WHERE id = $2")
         .bind(now_ms())
         .bind(&acct_id)
@@ -644,7 +603,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     .await;
     assert_eq!(st, StatusCode::OK, "{patch_ok}");
 
-    // 7. /api/me/flights lists the club-less flight with its normalized free-text tail.
     let (st, _, list_body) = send_json(
         &mut fx.router,
         "GET",
@@ -664,7 +622,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     assert_eq!(active["tail"], "CC-PRIV1");
     assert_eq!(active["visibility"], "public");
 
-    // 8. End the flight via bearer token, then start a new public flight directly (now verified).
     let (st, _, end_body) = send_json(
         &mut fx.router,
         "POST",
@@ -689,10 +646,6 @@ async fn clubless_email_verification_gates_public_start_and_patch() {
     assert_eq!(pub_start["visibility"], "public");
 }
 
-// ---------------------------------------------------------------------------
-// 8(c) Visibility 'club' rejected (400) on start and PATCH + DB CHECK enforces invariants
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn clubless_visibility_club_rejected_http_and_db_checks() {
@@ -706,7 +659,6 @@ async fn clubless_visibility_club_rejected_http_and_db_checks() {
         .unwrap();
     let (_dev_id, dev_tok) = fx.db.create_device(&personal_pid, "phone").await.unwrap();
 
-    // 1. Start with visibility=club -> 400 club_visibility_requires_club.
     let (st, _, body) = send_json(
         &mut fx.router,
         "POST",
@@ -719,7 +671,6 @@ async fn clubless_visibility_club_rejected_http_and_db_checks() {
     assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["error"], "club_visibility_requires_club");
 
-    // 2. Invalid tail_text rejected (400) via normalize_free_tail.
     assert!(normalize_free_tail("").is_err());
     assert!(normalize_free_tail("---").is_err());
     assert!(normalize_free_tail("TOO-LONG-TAIL-12345").is_err());
@@ -738,7 +689,6 @@ async fn clubless_visibility_club_rejected_http_and_db_checks() {
     assert_eq!(st, StatusCode::BAD_REQUEST, "{bad_tail}");
     assert_eq!(bad_tail["error"], "invalid tail");
 
-    // 3. Start private, then PATCH to visibility=club -> 400 club_visibility_requires_club.
     let (st, _, ok_start) = send_json(
         &mut fx.router,
         "POST",
@@ -763,7 +713,6 @@ async fn clubless_visibility_club_rejected_http_and_db_checks() {
     assert_eq!(st, StatusCode::BAD_REQUEST, "{patch_club}");
     assert_eq!(patch_club["error"], "club_visibility_requires_club");
 
-    // 4. DB CHECK `flights_club_scope_check` rejects a direct INSERT of a club-less 'club' flight.
     let res = sqlx::query(
         "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, tail_text, owner_account_id, status, started_at, visibility)
          VALUES ($1, $2, NULL, NULL, 'CC-DB1', $3, 'active', $4, 'club')",
@@ -779,7 +728,6 @@ async fn clubless_visibility_club_rejected_http_and_db_checks() {
         "DB CHECK must reject club-less flight with visibility='club'"
     );
 
-    // 5. DB CHECK `flights_tail_text_format_check` rejects lowercase / bad tail_text.
     let res_bad_tail = sqlx::query(
         "INSERT INTO flights (id, pilot_id, aircraft_id, club_id, tail_text, owner_account_id, status, started_at, visibility)
          VALUES ($1, $2, NULL, NULL, 'cc-bad', $3, 'active', $4, 'private')",
@@ -795,7 +743,6 @@ async fn clubless_visibility_club_rejected_http_and_db_checks() {
         "DB CHECK must reject malformed tail_text"
     );
 
-    // 6. DB CHECK `pilots_personal_requires_account` rejects personal pilot without account_id.
     let res_no_acct = sqlx::query(
         "INSERT INTO pilots (id, club_id, account_id, name, email, license_no, status, role, password_hash, created_at)
          VALUES ($1, NULL, NULL, 'Ghost', 'ghost@test', '', 'personal', 'pilot', '', $2)",
@@ -809,10 +756,6 @@ async fn clubless_visibility_club_rejected_http_and_db_checks() {
         "DB CHECK must reject club_id NULL with account_id NULL"
     );
 }
-
-// ---------------------------------------------------------------------------
-// 8(d) tail_text never sets aircraft_id even when matching a club aircraft tail
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 #[serial]
@@ -873,10 +816,6 @@ async fn clubless_tail_text_never_links_club_aircraft() {
     assert_eq!(db_owner_acct.as_deref(), Some(acct_id.as_str()));
 }
 
-// ---------------------------------------------------------------------------
-// 8(e) Multi-club check-in + switch-club + start B flight + non-member C rejected
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
@@ -926,7 +865,6 @@ async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
         .await
         .unwrap();
 
-    // Activate Club A membership via /api/account/switch-club (app JSON, no Origin).
     let (st, _, sw_a) = send_json(
         &mut fx.router,
         "POST",
@@ -940,7 +878,6 @@ async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
     assert_eq!(sw_a["clubId"], club_a);
     assert_eq!(sw_a["activeMembershipId"], mem_a);
 
-    // Mint a Club A device with installId.
     let shared_install = format!("inst-mc-{}", &new_id()[..10]);
     let dev_a = fx
         .db
@@ -948,8 +885,6 @@ async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
         .await
         .unwrap();
 
-    // 1. Logged in on Club A + Club A bearer -> scan Club B's QR -> 200, check-in recorded for pilot_b,
-    //    new device minted for pilot_b without rebinding dev_a!
     let now = now_ms();
     let qr_b = qr_token_for_club(&fx.db, &club_b, now).await;
     let (st, _, ci_b) = send_json(
@@ -984,7 +919,6 @@ async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
         "Club B device belongs to pilot_b"
     );
 
-    // Verify DB check-in row belongs to pilot_b in club_b.
     let ci_count_b: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM checkins WHERE club_id = $1 AND pilot_id = $2 AND outcome = 'ok'",
     )
@@ -995,8 +929,6 @@ async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
     .unwrap();
     assert_eq!(ci_count_b, 1);
 
-    // 2. Switch active club to B via /api/account/switch-club (JSON + cookie, no Origin) ->
-    //    returns activeMembershipId and club metadata.
     let (st, _, sw_b) = send_json(
         &mut fx.router,
         "POST",
@@ -1011,7 +943,6 @@ async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
     assert_eq!(sw_b["club"]["id"], club_b);
     assert_eq!(sw_b["club"]["slug"], slug_b);
 
-    // 3. Start a Club B flight with Club B tail using Club B device -> 200 OK!
     let (st, _, start_b) = send_json(
         &mut fx.router,
         "POST",
@@ -1028,7 +959,6 @@ async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
         Some(club_b.as_str())
     );
 
-    // 4. Non-member Club C QR -> 403 club_mismatch, no membership created.
     let qr_c = qr_token_for_club(&fx.db, &club_c, now).await;
     let (st, _, ci_c) = send_json(
         &mut fx.router,
@@ -1054,10 +984,6 @@ async fn multi_club_checkin_switches_to_target_club_and_rejects_non_member() {
     .unwrap();
     assert_eq!(mem_c_count, 0);
 }
-
-// ---------------------------------------------------------------------------
-// 8(f) Club member flies public without check-in (mode=personal) vs existing NoCheckin without mode
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 #[serial]
@@ -1087,7 +1013,6 @@ async fn club_member_mode_personal_without_checkin_vs_club_requires_checkin() {
         .await
         .unwrap();
 
-    // Activate Club A session.
     let (st, _, _) = send_json(
         &mut fx.router,
         "POST",
@@ -1099,7 +1024,6 @@ async fn club_member_mode_personal_without_checkin_vs_club_requires_checkin() {
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // Mint a club device (active membership) AND a personal device (mode=personal).
     let (st, _, club_dev) = send_json(
         &mut fx.router,
         "POST",
@@ -1124,7 +1048,6 @@ async fn club_member_mode_personal_without_checkin_vs_club_requires_checkin() {
     assert_eq!(st, StatusCode::OK, "{pers_dev}");
     let pers_tok = pers_dev["token"].as_str().unwrap().to_string();
 
-    // 1. Without mode=personal and no check-in -> existing NoCheckin error (403 check-in required).
     let (st, _, no_ci) = send_json(
         &mut fx.router,
         "POST",
@@ -1137,7 +1060,6 @@ async fn club_member_mode_personal_without_checkin_vs_club_requires_checkin() {
     assert_eq!(st, StatusCode::FORBIDDEN, "{no_ci}");
     assert_eq!(no_ci["error"], "check-in required");
 
-    // 2. With mode=personal and personal device (NO check-in!) -> 200, club_id IS NULL!
     let (st, _, pers_flight) = send_json(
         &mut fx.router,
         "POST",
@@ -1156,11 +1078,6 @@ async fn club_member_mode_personal_without_checkin_vs_club_requires_checkin() {
     assert_eq!(row.visibility, "public");
 }
 
-// ---------------------------------------------------------------------------
-// 8(g) Ingest rate limit (both /api/ingest and /api/osmand): 429 without ending flight,
-//      accepted again after window elapses (injected clock)
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers() {
@@ -1172,7 +1089,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
     let personal_pid = fx.db.ensure_personal_pilot(&acct_id, t0).await.unwrap();
     let (dev_id, dev_tok) = fx.db.create_device(&personal_pid, "tracker").await.unwrap();
 
-    // Start a club-less flight.
     let (st, _, start) = send_json(
         &mut fx.router,
         "POST",
@@ -1185,8 +1101,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
     assert_eq!(st, StatusCode::OK, "{start}");
     let flight_id = start["id"].as_str().unwrap().to_string();
 
-    // 1. A single batch > MAX_INGEST_BATCH_FIXES (100) is rejected atomically (413) with
-    //    {"error":"batch too large","max":100} and consumes zero rate-limit budget.
     let oversized: Vec<Value> = (0..=MAX_CLUB_INGEST_FIXES_PER_MINUTE)
         .map(|i| json!({ "t": t0 + i as i64 * 100, "lat": -33.45, "lon": -70.55, "alt": 900.0 }))
         .collect();
@@ -1202,8 +1116,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
     assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
     assert_eq!(body, json!({ "error": "batch too large", "max": 100 }));
 
-    // 2. Fill the 120-fix budget across two batches (100 at t0, 20 at t0 + 15s) -> both 200 OK
-    //    with no Retry-After header.
     let batch100: Vec<Value> = (0..100)
         .map(|i| json!({ "t": t0 + i as i64 * 500, "lat": -33.45, "lon": -70.55, "alt": 900.0 }))
         .collect();
@@ -1244,7 +1156,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
         "200 /api/ingest must not carry Retry-After"
     );
 
-    // 3. 121st fix via /api/ingest at t0 + 15s -> 429 with Retry-After = 45 (time until t0 batch expires).
     let (st, hdrs_b3, b3) = send_json(
         &mut fx.router,
         "POST",
@@ -1268,7 +1179,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
     assert!((1..=60).contains(&retry_b3));
     assert_eq!(retry_b3, 45);
 
-    // A 101-fix batch exceeds MAX_INGEST_BATCH_FIXES=100 -> 413 Payload Too Large.
     let batch101: Vec<Value> = (0..101)
         .map(|i| json!({ "t": t0 + 15_000 + i as i64, "lat": -33.45, "lon": -70.55, "alt": 920.0 }))
         .collect();
@@ -1284,8 +1194,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
     assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE, "{b101}");
     assert_eq!(b101, json!({ "error": "batch too large", "max": 100 }));
 
-    // 4. Advance clock by 20.5s (t0 + 35.5s): Retry-After shrinks and rounds UP (24.5s -> 25s)
-    //    on both /api/ingest and /api/osmand.
     fx.clock_ms.store(t0 + 35_500, Ordering::SeqCst);
     let (st, hdrs_b3_later, b3_later) = send_json(
         &mut fx.router,
@@ -1309,7 +1217,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
     assert_eq!(retry_b3_later, 25);
     assert!(retry_b3_later < retry_b3);
 
-    // Same device via /api/osmand also shares the budget -> 429 rate limited with Retry-After: 25.
     let osmand_req = Request::builder()
         .method("POST")
         .uri(format!(
@@ -1334,15 +1241,12 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
             .unwrap();
     assert_eq!(osmand_body["error"], "rate limited");
 
-    // 5. Flight is STILL active (rate limit never kills the flight).
     let open = fx.db.open_flight_for_device(&dev_id).await;
     assert_eq!(open.as_deref(), Some(flight_id.as_str()));
     let frow = fx.db.get_flight(&flight_id).await.unwrap();
     assert_eq!(frow.status, "active");
     assert!(frow.ended_at.is_none());
 
-    // 6. Advance injected clock past CLUB_INGEST_WINDOW_MS -> both /api/ingest and /api/osmand succeed
-    //    with no Retry-After header!
     let t_next = t0 + CLUB_INGEST_WINDOW_MS + 1_000;
     fx.clock_ms.store(t_next, Ordering::SeqCst);
 
@@ -1377,7 +1281,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
         "200 /api/osmand must not carry Retry-After"
     );
 
-    // 7. Club flights share the exact same per-device ingest rate limit and stay active on 429.
     let (club_id, _) = create_live_club(
         &fx.db,
         "rlclub",
@@ -1480,11 +1383,6 @@ async fn ingest_and_osmand_per_device_rate_limit_preserves_flight_and_recovers()
     );
 }
 
-// ---------------------------------------------------------------------------
-// 8(h) Club-less isolation: denied on all club/admin/kiosk endpoints; /api/me/live-trails
-//      returns zero club flights and area-bounded public layer only; readers don't 500 or leak
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails() {
@@ -1500,7 +1398,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
     .unwrap();
     let _dem_guard = FlightDataEnvGuard::set(dem_root.path());
 
-    // Seed a live club with an admin, a club-only flight, and a public flight near SCTB.
     let (club_id, club_slug) = create_live_club(
         &fx.db,
         "iso",
@@ -1547,7 +1444,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // Seed two active club flights (one 'club', one 'public') in Club ISO.
     let (m1_acct, _) = create_account_with_session(
         &fx.db,
         &format!("m1-{}@test.example", &new_id()[..6]),
@@ -1658,9 +1554,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
         .await
         .unwrap();
 
-    // Create club-less pilot (account session with no memberships + personal device token)
-    // and start an active club-less public flight with a live fix to verify existing readers
-    // never panic, 500, or leak it in E1.
     let cl_email = format!("cl-iso-{}@test.example", &new_id()[..8]);
     let (cl_acct, cl_cookie) = create_account_with_session(&fx.db, &cl_email, true, None).await;
     let cl_pid = fx.db.ensure_personal_pilot(&cl_acct, now).await.unwrap();
@@ -1697,8 +1590,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
         .await
         .unwrap();
 
-    // 1. Club-less pilot (tested with BOTH account cookie AND personal bearer token) is denied
-    //    on every club/admin/kiosk/access-request/checkout/settings endpoint.
     let denied_cases: Vec<(&str, &str, Option<Value>)> = vec![
         ("GET", "/api/admin/map", None),
         ("GET", "/api/admin/map/trails", None),
@@ -1771,7 +1662,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
         );
     }
 
-    // 2. /api/me/live-trails?layers=club returns ZERO club flights (never default club!).
     for (cookie, bearer) in [
         (Some(cl_cookie.as_str()), None),
         (None, Some(cl_tok.as_str())),
@@ -1788,7 +1678,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
         assert_eq!(st, StatusCode::OK, "{body}");
         assert_eq!(body["flights"].as_array().map(Vec::len), Some(0));
 
-        // Public layer without lat/lon MUST fail with 400 (never a global feed!).
         let (st_no_loc, _, _) = send_json(
             &mut fx.router,
             "GET",
@@ -1800,7 +1689,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
         .await;
         assert_eq!(st_no_loc, StatusCode::BAD_REQUEST);
 
-        // Public layer WITH lat/lon/radius_km returns ONLY nearby public flights, NEVER club-only!
         let (st_pub, _, body_pub) = send_json(
             &mut fx.router,
             "GET",
@@ -1830,7 +1718,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
             "own / club-less flight excluded in E1"
         );
 
-        // Public layer far away (outside radius) returns ZERO flights (area-bounded!).
         let (st_far, _, body_far) = send_json(
             &mut fx.router,
             "GET",
@@ -1844,9 +1731,6 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
         assert_eq!(body_far["flights"].as_array().map(Vec::len), Some(0));
     }
 
-    // 3. Club-only reader (`/api/club/map`) never includes club-less flights, while explicit
-    //    public/nearby readers include the verified airborne club-less public flight with
-    //    `tailSource: "pilot"` without 500s.
     let (st_cm, _, body_cm) = send_json(
         &mut fx.router,
         "GET",
@@ -1892,19 +1776,12 @@ async fn clubless_pilot_denied_on_club_admin_kiosk_and_isolated_on_live_trails()
     }
 }
 
-// ---------------------------------------------------------------------------
-// 8(m) Anonymous /api/public/live-trails: never 500s on NULL club_id/aircraft_id,
-//      never leaks club-less flights (including from unverified owners), keeps AGL floor
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_keeps_agl_floor() {
     let mut fx = setup_harness().await;
     let now = now_ms();
 
-    // Flat 0 m DEM covering SCTB (-33.45x, -70.548 -> tile N34W071) so AGL checks
-    // resolve deterministically both with MSL fallback and under fail-closed DEM floors.
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
     std::fs::create_dir_all(&dem_dir).unwrap();
@@ -1934,7 +1811,6 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
         .await
         .unwrap();
 
-    // High-altitude club public flight (2500 m MSL ~ 8202 ft AGL over 0 m DEM -> passes default and 500 ft floors)
     let hi_email = format!("pubcl-hi-{}@test.example", &new_id()[..6]);
     let (hi_acct, _) = create_account_with_session(&fx.db, &hi_email, true, None).await;
     let (hi_pid, _) =
@@ -1979,7 +1855,6 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
         .await
         .unwrap();
 
-    // Low-altitude club public flight (50 m MSL ~ 164 ft AGL over 0 m DEM -> below min_agl_ft=500 and any 300 ft default floor)
     let lo_email = format!("pubcl-lo-{}@test.example", &new_id()[..6]);
     let (lo_acct, _) = create_account_with_session(&fx.db, &lo_email, true, None).await;
     let (lo_pid, _) =
@@ -2024,7 +1899,6 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
         .await
         .unwrap();
 
-    // Public club-less flight from an UNVERIFIED personal pilot (direct DB seed to test read-side defense).
     let unv_email = format!("pubcl-unv-{}@test.example", &new_id()[..6]);
     let (unv_acct, unv_cookie) = create_account_with_session(&fx.db, &unv_email, false, None).await;
     let unv_pid = fx.db.ensure_personal_pilot(&unv_acct, now).await.unwrap();
@@ -2061,7 +1935,6 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
         .await
         .unwrap();
 
-    // Public club-less flight from a VERIFIED personal pilot (still excluded from E1 public feed).
     let ver_email = format!("pubcl-ver-{}@test.example", &new_id()[..6]);
     let (ver_acct, _) = create_account_with_session(&fx.db, &ver_email, true, None).await;
     let ver_pid = fx.db.ensure_personal_pilot(&ver_acct, now).await.unwrap();
@@ -2098,9 +1971,6 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
         .await
         .unwrap();
 
-    // 1. Anonymous GET /api/public/live-trails (default 300 ft AGL floor) -> 200 OK, no 500,
-    //    returns the high-altitude club public flight AND the verified club-less flight
-    //    (with tailSource="pilot"), NEVER returns unverified club-less or low-altitude rows.
     let (st, _, body) = send_json(
         &mut fx.router,
         "GET",
@@ -2137,8 +2007,6 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
     assert!(ver_row.get("clubName").is_none());
     assert!(ver_row.get("clubSlug").is_none());
 
-    // 2. Anonymous GET /api/public/live-trails with min_agl_ft=500 keeps main's altitude floor
-    //    (drops low-altitude club flight, keeps high-altitude club & verified club-less, excludes unverified).
     let (st_agl, _, body_agl) = send_json(
         &mut fx.router,
         "GET",
@@ -2163,8 +2031,6 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
     assert!(!ids_agl.contains(fid_unv_clubless.as_str()));
     assert!(ids_agl.contains(fid_ver_clubless.as_str()));
 
-    // 3. Authenticated GET /api/me/live-trails?layers=public never leaks unverified club-less flight,
-    //    and returns the other verified airborne club-less flight with tailSource="pilot".
     let (st_me, _, body_me) = send_json(
         &mut fx.router,
         "GET",
@@ -2184,10 +2050,6 @@ async fn public_live_trails_excludes_clubless_and_unverified_without_500_and_kee
     assert!(!ids_me.contains(fid_unv_clubless.as_str()));
     assert!(ids_me.contains(fid_ver_clubless.as_str()));
 }
-
-// ---------------------------------------------------------------------------
-// 8(i) Device token cannot cross personal <-> club; same install_id creates separate rows
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 #[serial]
@@ -2228,7 +2090,6 @@ async fn device_tokens_cannot_cross_personal_and_club_and_never_rebind() {
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // Register SAME install_id for club pilot AND personal pilot -> separate rows, no rebind!
     let install_id = format!("inst-shared-{}", &new_id()[..10]);
     let club_dev = fx
         .db
@@ -2254,13 +2115,11 @@ async fn device_tokens_cannot_cross_personal_and_club_and_never_rebind() {
         "personal device must belong to personal pilot"
     );
 
-    // Give the club pilot an active check-in so club start would otherwise succeed.
     fx.db
         .issue_open_checkin(&club_pid, &club_dev.id, &club_id, now)
         .await
         .unwrap();
 
-    // 1. Personal device used to start a club flight (with club session cookie) -> 403 device mismatch.
     let (st, _, b1) = send_json(
         &mut fx.router,
         "POST",
@@ -2273,7 +2132,6 @@ async fn device_tokens_cannot_cross_personal_and_club_and_never_rebind() {
     assert_eq!(st, StatusCode::FORBIDDEN, "{b1}");
     assert_eq!(b1["error"], "device mismatch");
 
-    // 2. Personal device with explicit mode=club (bearer-only) -> 403 device mismatch.
     let (st, _, b2) = send_json(
         &mut fx.router,
         "POST",
@@ -2286,7 +2144,6 @@ async fn device_tokens_cannot_cross_personal_and_club_and_never_rebind() {
     assert_eq!(st, StatusCode::FORBIDDEN, "{b2}");
     assert_eq!(b2["error"], "device mismatch");
 
-    // 3. Club device used for mode=personal start (with account cookie) -> 403 device mismatch.
     let (st, _, b3) = send_json(
         &mut fx.router,
         "POST",
@@ -2299,7 +2156,6 @@ async fn device_tokens_cannot_cross_personal_and_club_and_never_rebind() {
     assert_eq!(st, StatusCode::FORBIDDEN, "{b3}");
     assert_eq!(b3["error"], "device mismatch");
 
-    // 4. Club device used for mode=personal start (bearer-only, no cookie) -> 403 device mismatch.
     let (st, _, b4) = send_json(
         &mut fx.router,
         "POST",
@@ -2312,10 +2168,6 @@ async fn device_tokens_cannot_cross_personal_and_club_and_never_rebind() {
     assert_eq!(st, StatusCode::FORBIDDEN, "{b4}");
     assert_eq!(b4["error"], "device mismatch");
 }
-
-// ---------------------------------------------------------------------------
-// 8(j) Trail fallback: club-less effective trailMinutes = 5 when no override; override wins
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 #[serial]
@@ -2330,7 +2182,6 @@ async fn clubless_trail_fallback_and_override() {
         .unwrap();
     let (_dev_id, dev_tok) = fx.db.create_device(&personal_pid, "phone").await.unwrap();
 
-    // 1. Start without trailMinutes -> effectiveTrailMinutes = DEFAULT_TRAIL_MINUTES (5).
     let (st, _, start) = send_json(
         &mut fx.router,
         "POST",
@@ -2345,7 +2196,6 @@ async fn clubless_trail_fallback_and_override() {
     assert_eq!(start["effectiveTrailMinutes"], DEFAULT_TRAIL_MINUTES);
     let fid = start["id"].as_str().unwrap().to_string();
 
-    // 2. PATCH /api/flights/{id}/trail override to 15 -> override wins.
     let (st, _, p15) = send_json(
         &mut fx.router,
         "PATCH",
@@ -2359,7 +2209,6 @@ async fn clubless_trail_fallback_and_override() {
     assert_eq!(p15["trailMinutes"], 15);
     assert_eq!(p15["effectiveTrailMinutes"], 15);
 
-    // 3. PATCH /api/flights/{id}/trail back to null -> falls back to platform default 5.
     let (st, _, pnull) = send_json(
         &mut fx.router,
         "PATCH",
@@ -2373,10 +2222,6 @@ async fn clubless_trail_fallback_and_override() {
     assert!(pnull["trailMinutes"].is_null());
     assert_eq!(pnull["effectiveTrailMinutes"], DEFAULT_TRAIL_MINUTES);
 }
-
-// ---------------------------------------------------------------------------
-// 8(k) Guest re-scope guard: personal pilot never re-scoped by QR or handoff check-in
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 #[serial]
@@ -2398,7 +2243,6 @@ async fn guest_rescope_guard_never_mutates_personal_pilot() {
     let personal_pid = fx.db.ensure_personal_pilot(&acct_id, now).await.unwrap();
     let (dev_id, _) = fx.db.create_device(&personal_pid, "phone").await.unwrap();
 
-    // 1. Regular QR check-in by personal pilot (not a member of club_id) -> WrongClub, club_id stays NULL.
     let qr_tok = qr_token_for_club(&fx.db, &club_id, now).await;
     let res_qr = fx
         .db
@@ -2407,7 +2251,6 @@ async fn guest_rescope_guard_never_mutates_personal_pilot() {
     assert!(res_qr.is_err());
     assert_eq!(fx.db.pilot_club_id_opt(&personal_pid).await.unwrap(), None);
 
-    // 2. Handoff token check-in by personal pilot -> WrongClub, club_id stays NULL.
     let (other_acct, _) = create_account_with_session(
         &fx.db,
         &format!("ho-own-{}@test.example", &new_id()[..6]),
@@ -2436,9 +2279,6 @@ async fn guest_rescope_guard_never_mutates_personal_pilot() {
     assert!(res_ho.is_err());
     assert_eq!(fx.db.pilot_club_id_opt(&personal_pid).await.unwrap(), None);
 
-    // 3. Even if a personal pilot's status were forcibly set to 'guest' in DB, both the Rust
-    //    `is_unattached_guest` check and SQL WHERE guard (`account_id IS NULL AND club_id IS NOT NULL`)
-    //    refuse to re-scope it on QR or handoff check-in.
     sqlx::query("UPDATE pilots SET status = 'guest' WHERE id = $1")
         .bind(&personal_pid)
         .execute(&fx.db.pool)
@@ -2459,11 +2299,6 @@ async fn guest_rescope_guard_never_mutates_personal_pilot() {
     assert!(res_ho2.is_err());
     assert_eq!(fx.db.pilot_club_id_opt(&personal_pid).await.unwrap(), None);
 }
-
-// ---------------------------------------------------------------------------
-// M-29: Bounded login-adjacent throttles evict soonest-expiring key at cap
-// while public_live_trails_throttle retains RejectNew
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 #[serial]
@@ -2550,8 +2385,6 @@ async fn m29_login_adjacent_throttles_evict_at_cap_while_public_live_trails_reje
         (status, headers, json)
     }
 
-    // 1. Account signup throttle (`WindowThrottle`) at cap=2 admits a new IP by evicting the
-    //    soonest-expiring IP, while preserving the saturated surviving IP's counter.
     let (st, _, _) = send_from_ip(
         &mut router,
         "POST",
@@ -2583,7 +2416,6 @@ async fn m29_login_adjacent_throttles_evict_at_cap_while_public_live_trails_reje
     assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(signup_throttle.len(), 2);
 
-    // 3rd distinct IP is admitted (evicting 198.51.100.1); 198.51.100.2 stays throttled.
     let (st, _, _) = send_from_ip(
         &mut router,
         "POST",
@@ -2612,8 +2444,6 @@ async fn m29_login_adjacent_throttles_evict_at_cap_while_public_live_trails_reje
         "surviving IP counter must not be reset by another key's eviction"
     );
 
-    // 2. Guest / anonymous device issuance (`POST /api/devices/anonymous` -> `device_register_throttle`)
-    //    at cap=2 admits a new IP instead of locking out new clients.
     for ip in ["198.51.100.10", "198.51.100.11"] {
         let (st, _, _) = send_from_ip(
             &mut router,
@@ -2641,8 +2471,6 @@ async fn m29_login_adjacent_throttles_evict_at_cap_while_public_live_trails_reje
     );
     assert_eq!(device_register_throttle.len(), 2);
 
-    // 3. Legacy platform login (`POST /login` -> `login_throttle`) at cap=2 admits a new IP while
-    //    preserving the saturated surviving IP's block.
     let (st, _, _) = send_from_ip(
         &mut router,
         "POST",
@@ -2702,7 +2530,6 @@ async fn m29_login_adjacent_throttles_evict_at_cap_while_public_live_trails_reje
         "throttled attacker IP must remain blocked after another key is evicted"
     );
 
-    // 4. Anonymous public live-trails (`public_live_trails_throttle`) keeps RejectNew at cap=2.
     let public_uri = "/api/public/live-trails?lat=-33.456&lon=-70.548";
     for ip in ["198.51.100.30", "198.51.100.31"] {
         let (st, _, _) = send_from_ip(&mut router, "GET", public_uri, ip, None).await;

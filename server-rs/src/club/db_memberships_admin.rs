@@ -1,5 +1,3 @@
-//! Multi-admin club memberships: invites, role changes, last-admin guard.
-
 use crate::club::{
     auth::{digest_token, new_id, new_share_token},
     db::{ClubDb, DbError},
@@ -159,9 +157,6 @@ impl ClubDb {
         now: i64,
     ) -> Result<AdminInviteAccept, MembershipAdminError> {
         let token_hash = digest_token(raw_token.trim());
-        // Pre-read token email & account id outside the transaction so we can acquire the
-        // `account-delete:{account_id}` advisory lock BEFORE locking `magic_login_tokens` or
-        // `clubs` (`FOR UPDATE`), preventing deadlocks with `delete_account_in_tx`.
         let pre_email: Option<String> =
             sqlx::query_scalar("SELECT email FROM magic_login_tokens WHERE token_hash = $1")
                 .bind(&token_hash)

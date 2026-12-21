@@ -1,5 +1,3 @@
-//! Web Push (RFC 8030/8291/8292, VAPID). SSRF-safe endpoints, encrypted POST.
-
 mod crypto;
 mod vapid;
 
@@ -40,7 +38,6 @@ pub(crate) fn b64url_decode(s: &str) -> Result<Vec<u8>, ()> {
         .map_err(|_| ())
 }
 
-/// Validate Web Push subscription `p256dh` (65-byte uncompressed point) and `auth` (16 bytes).
 pub fn validate_subscription_keys(p256dh_b64: &str, auth_b64: &str) -> Result<(), ()> {
     let p256dh = b64url_decode(p256dh_b64)?;
     if p256dh.len() != 65 || p256dh[0] != 0x04 {

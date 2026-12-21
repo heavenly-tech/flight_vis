@@ -1,5 +1,3 @@
-//! RFC 8292 VAPID ES256 JWT (`aud` = push origin, `sub`, `exp` under 24h).
-
 use base64::Engine;
 use ecdsa::signature::{Signer, Verifier};
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
@@ -29,7 +27,6 @@ pub fn verifying_key_from_vapid_public(public_b64: &str) -> Result<VerifyingKey,
     VerifyingKey::from_sec1_bytes(&raw).map_err(|_| VapidError::Decode)
 }
 
-/// `aud` must be the push service origin (scheme + host, no path).
 pub fn create_vapid_jwt(
     signing_key: &SigningKey,
     aud: &str,

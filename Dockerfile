@@ -1,7 +1,7 @@
 ARG RUST_VERSION=1.100.1
 
 # Frontend: Vite + TypeScript bundle.
-FROM node:22-alpine AS frontend
+FROM node:22.23.5-alpine AS frontend
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci

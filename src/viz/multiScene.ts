@@ -58,8 +58,6 @@ export function configureMobileTouchControls(controller: ScreenSpaceCameraContro
   controller.enableTilt = true;
   controller.enableLook = false;
   controller.enableCollisionDetection = true;
-  // One-finger drag = rotate/orbit-pan the 3D globe; pinch = zoom;
-  // two-finger vertical drag / right-drag = tilt; two-finger twist = heading.
   controller.rotateEventTypes = [CameraEventType.LEFT_DRAG];
   controller.zoomEventTypes = [CameraEventType.PINCH, CameraEventType.WHEEL];
   controller.tiltEventTypes = [
@@ -76,13 +74,6 @@ export function configureMobileTouchControls(controller: ScreenSpaceCameraContro
   controller.inertiaZoom = MOBILE_TOUCH_INERTIA.zoom;
 }
 
-/**
- * Converts an incoming `[tMs, lat, lon, altMslM|null]` altitude to WGS84 ellipsoid height
- * for Cesium placement, mirroring `fixesToFlight.ts`:
- * - `alt === null` -> `0` m
- * - geoid ready -> `altMslM + geoidUndulationM(lat, lon)` (MSL -> WGS84 ellipsoid)
- * - geoid loading -> temporary raw `altMslM`, rebuilt once `onGeoidReady` fires.
- */
 export function mslPointToEllipsoidAlt(
   lat: number,
   lon: number,
@@ -93,10 +84,6 @@ export function mslPointToEllipsoidAlt(
   return mslToEllipsoid(lat, lon, altMslM);
 }
 
-/**
- * Plain-text tail label rendered by Cesium (never HTML). Reuses `common.pilotEntered`
- * so free-text pilot tails match the 2D public map's disambiguation badge.
- */
 export function formatAircraftLabelText(tail: string, tailSource: BridgeTailSource): string {
   if (tailSource === "pilot") {
     return `${tail} · ${t("common.pilotEntered")}`;
@@ -260,7 +247,6 @@ export async function createMultiScene(
   const widget = globe.widget;
   configureMobileTouchControls(widget.scene.screenSpaceCameraController);
 
-  // Clamp camera height above local terrain so touch tilts/zooms never clip underground.
   const removeTerrainClamp = widget.scene.preRender.addEventListener(() => {
     if (widget.isDestroyed()) return;
     const carto = widget.camera.positionCartographic;
@@ -285,7 +271,6 @@ export async function createMultiScene(
   let destroyed = false;
   let interacting = false;
 
-  // Smooth chase camera state (reusing follow.ts angle interpolation).
   let smoothHeading: number | null = null;
   let smoothPitch: number | null = null;
   let smoothRange: number | null = null;
@@ -294,10 +279,8 @@ export async function createMultiScene(
   let lastFollowMs = 0;
   let lastTrackHeading = 0;
 
-  // Throttled polyline rebuild timer (at most 1x/s during high-rate deltas).
   let polylineTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // FPS quality governor loop (runs only while interacting or following, stops when paused).
   let rafId: number | null = null;
   let qualityFrames = 0;
   let qualityWindowStart = 0;
@@ -374,7 +357,6 @@ export async function createMultiScene(
       visual.drawnCount = total;
       return;
     }
-    // If the trailing chunk is partial (< CHUNK_SIZE segments), replace only that trailing chunk.
     if (visual.drawnCount > 0 && visual.chunks.length > 0) {
       const prevChunkIdx = Math.floor((visual.drawnCount - 1) / CHUNK_SIZE);
       const prevChunkEnd = prevChunkIdx * CHUNK_SIZE + CHUNK_SIZE + 1;

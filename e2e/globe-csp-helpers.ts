@@ -1,10 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 import { PNG } from "pngjs";
 
-/** Query flag that enables the minimal window.__fvE2e surface (no full viewer export). */
 export const E2E_GLOBE_HOOKS = "e2eGlobeHooks=1";
 
-/** 1×1 opaque blue PNG (no network). */
 export const STUB_TILE = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64",

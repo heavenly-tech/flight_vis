@@ -7,7 +7,6 @@ const DOUBLE_TAP_MS = 320;
 const DOUBLE_TAP_MAX_DIST_PX = 24;
 const TAP_MAX_MOVE_PX = 8;
 
-/** Idle time before auto-follow resumes on the unattended kiosk display. */
 export const KIOSK_MAP_FOLLOW_IDLE_MS = 60_000;
 
 export type ManualMapView = {
@@ -17,7 +16,6 @@ export type ManualMapView = {
 };
 
 export type KioskMapPanOptions = {
-  /** Override idle ms (tests). */
   followIdleMs?: number;
   onFollowPausedChange?: (paused: boolean) => void;
   onManualViewChange?: (view: ManualMapView | null) => void;
@@ -64,7 +62,6 @@ function mapSize(container: HTMLElement): { w: number; h: number } {
   };
 }
 
-/** Zoom in one level while keeping the geographic point under (localX, localY) fixed. */
 function zoomInAtLocalPoint(
   view: ManualMapView,
   localX: number,
@@ -318,7 +315,6 @@ export function createKioskMapPanController(
       try {
         container?.releasePointerCapture(ev.pointerId);
       } catch {
-        /* ignore */
       }
     }
     if (pinchPointers.size < 2) {
@@ -374,7 +370,6 @@ export function createKioskMapPanController(
   };
 }
 
-/** Store auto-follow target on the map container for gesture handlers. */
 export function stampAutoMapView(
   container: HTMLElement,
   view: { centerLat: number; centerLon: number; zoom: number },

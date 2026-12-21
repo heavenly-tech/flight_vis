@@ -18,12 +18,10 @@ export function readHtmlGlobeCsp() {
   return readFileSync(path.join(cspDir, "html-globe.csp"), "utf8").trim();
 }
 
-/** @deprecated name kept for imports; strict login/form policy */
 export function readHtmlPageCsp() {
   return readHtmlStrictCsp();
 }
 
-/** CSP header string for a request path (prod server or e2e gateway). */
 export function cspForPath(urlPath) {
   const kind = policyKindForPath(urlPath);
   if (kind === "globe") return readHtmlGlobeCsp();
@@ -32,7 +30,6 @@ export function cspForPath(urlPath) {
   throw new Error(`no HTML CSP mapping for path ${urlPath}`);
 }
 
-/** Production globe routes (e2e gateway default for viewer HTML). */
 export function globeE2eCsp() {
   return readHtmlGlobeCsp();
 }

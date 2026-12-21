@@ -1,6 +1,3 @@
-//! Device ingest tokens: `token -> device display name`. Constant-time verification;
-//! tokens are never logged.
-
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs, io, path::Path};
 use subtle::ConstantTimeEq;

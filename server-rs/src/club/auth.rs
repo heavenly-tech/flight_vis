@@ -8,18 +8,13 @@ use sha2::{Digest, Sha256};
 
 pub const COOKIE: &str = "fv_club_session";
 pub const ACCOUNT_COOKIE: &str = "fv_account_session";
-/// `__Host-` prefix: Path=/, Secure, no Domain (set/clear helpers enforce this).
 pub const SIGNUP_NONCE_COOKIE: &str = "__Host-fv_account_signup_nonce";
 pub const ACCOUNT_PASSWORD_MAX_CHARS: usize = 128;
-/// bcrypt only uses the first 72 bytes; reject longer UTF-8 passwords for parity.
 pub const ACCOUNT_PASSWORD_MAX_BYTES: usize = 72;
 pub const LOCALE_COOKIE: &str = "fv_locale";
 pub const SESSION_TTL_SEC: i64 = 12 * 3600;
-/// Sliding session renewal throttle: avoid writing `expires_at` / re-issuing `Set-Cookie`
-/// more often than once every 5 minutes per active session.
 pub const SESSION_RENEW_THROTTLE_SEC: i64 = 5 * 60;
 
-/// Argon2 hash of a fixed password; verified on failed login lookups for timing parity.
 #[allow(dead_code)]
 pub const DUMMY_PASSWORD_HASH: &str =
     "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHlzYWx0c2FsdDE$+7K0dWSyNpY2LxqJX5v+fxWuZLq0sP3Q8xZ7d3Y6o2w";
@@ -62,14 +57,12 @@ pub fn new_share_token() -> String {
     new_device_token()
 }
 
-/// 32 random bytes, hex-encoded (64 chars). Password-reset links store only the SHA-256.
 pub fn new_password_reset_token() -> String {
     let mut bytes = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut bytes);
     hex::encode(bytes)
 }
 
-/// Exact-match denylist for new passwords. Compared after trim and ASCII lowercasing.
 pub fn password_is_common(password: &str) -> bool {
     const DENY: &[&str] = &[
         "password",
@@ -221,7 +214,6 @@ pub fn clear_session_cookie(secure: bool) -> String {
     cookie
 }
 
-/// Client-provided magic-link request nonce: 16–64 URL-safe characters (L-81).
 pub fn valid_magic_request_nonce(s: &str) -> bool {
     let len = s.len();
     if !(16..=64).contains(&len) {

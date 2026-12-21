@@ -1,7 +1,4 @@
-/**
- * Renders a localized string containing a `{link}` placeholder into `target`
- * using DOM APIs only (never `innerHTML`).
- */
+
 export function renderTextWithLink(
   target: HTMLElement,
   template: string,

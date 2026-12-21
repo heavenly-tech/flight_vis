@@ -1,4 +1,3 @@
-/** Shared kiosk QR placement math (matches server `kiosk_qr.rs`). */
 
 export const KIOSK_QR_MIN = 0.18;
 export const KIOSK_QR_MAX = 0.5;

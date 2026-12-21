@@ -1,10 +1,6 @@
-/**
- * Detect Argentine voseo in Spanish UI copy (neutral Chilean / tú forms only).
- */
 
 const WORD_RE = /[A-Za-zÁÉÍÓÚÜáéíóúüñÑ]+/giu;
 
-/** Whole-word allowlist: same spelling in any dialect, not voseo imperatives. */
 export const VOSEO_ALLOWLIST = new Set([
   "está",
   "más",
@@ -23,7 +19,6 @@ export const VOSEO_ALLOWLIST = new Set([
   "además",
 ]);
 
-/** Canonical voseo imperatives (stressed última sílaba). */
 export const VOSEO_IMPERATIVE_WORDS = [
   "permití",
   "tocá",
@@ -57,7 +52,6 @@ export const VOSEO_IMPERATIVE_WORDS = [
 
 const VOSEO_IMPERATIVE_SET = new Set(VOSEO_IMPERATIVE_WORDS);
 
-/** Voseo presente (vos). */
 export const VOSEO_PRESENT_WORDS = ["podés", "tenés", "querés", "sabés", "elegís", "sos"] as const;
 
 const VOSEO_PRESENT_SET = new Set(VOSEO_PRESENT_WORDS);
@@ -74,8 +68,6 @@ export const VOSEO_PRESENT_RE = new RegExp(
 
 export const VOSEO_PRONOUN_RE = /\bvos\b/giu;
 
-/** Palabra entera que termina en á, é o í (imperativo voseo habitual). */
-/** Imperativo voseo en á/í (evita subjuntivo «esté», «inválido», etc.). */
 export const VOSEO_STRESSED_FINAL_RE = /^[A-Za-zÁÉÍÓÚÜáéíóúüñÑ]{2,}[áí]$/u;
 
 export type VoseoHit = { match: string; index: number };
@@ -94,7 +86,6 @@ function wordIsVoseo(word: string): boolean {
   return false;
 }
 
-/** Returns voseo hits in `text`, excluding allowlisted words. */
 export function findVoseoInText(text: string): VoseoHit[] {
   const hits: VoseoHit[] = [];
   const seen = new Set<string>();

@@ -53,7 +53,6 @@ describe("unifiedLogin password mode lead and collapsed legacy details", () => {
 
   it("initializes directly in ?mode=password with password lead and collapsed #legacy-details", () => {
     window.history.replaceState({}, "", "/login?mode=password");
-    // Simulate a stale open attribute before boot to ensure boot removes it.
     document.querySelector("#legacy-details")?.setAttribute("open", "");
     initI18n({ stored: "en" });
 

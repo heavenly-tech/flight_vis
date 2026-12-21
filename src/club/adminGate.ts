@@ -1,10 +1,6 @@
-/**
- * Club-admin auth gate — await this before any admin UI logic.
- * PR #20 pages (matrix, import, audit) should call it the same way.
- */
+
 import { redirectToClubLogin } from "./safeNext";
 
-/** @returns false when the browser was sent to club login (stop rendering admin UI). */
 export async function ensureClubAdminOrRedirect(): Promise<boolean> {
   let me: { pilot?: { role?: string } | null };
   try {

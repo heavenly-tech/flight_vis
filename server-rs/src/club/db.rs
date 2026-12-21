@@ -15,20 +15,12 @@ pub type DbError = sqlx::Error;
 #[cfg(test)]
 use crate::club::database::TestPgLease;
 
-/// Dedicated IP rate-limit window for `POST /api/account/signup` (separate from device registration).
-/// Tightened from the previous shared 20/IP/60s cap to 10 requests per IP per 10 minutes
-/// (per-email / per-IP magic-link email caps remain enforced by `magic_send_allowed`:
-/// 5/email/hour and 20/IP/hour).
 pub const ACCOUNT_SIGNUP_MAX_PER_IP: usize = 10;
 pub const ACCOUNT_SIGNUP_WINDOW_SECS: u64 = 10 * 60;
 
-/// Free-text tail registration limits for club-less (public/personal) flights.
 pub const FREE_TAIL_MIN_LEN: usize = 1;
 pub const FREE_TAIL_MAX_LEN: usize = 16;
 
-/// Normalizes and validates a free-text aircraft registration for club-less flights.
-/// Trimmed, ASCII-uppercased, 1..=16 characters, only `A-Z`, `0-9`, `-`, with at least one
-/// alphanumeric character (matches DB `flights_tail_text_format_check`).
 pub fn normalize_free_tail(raw: &str) -> Result<String, &'static str> {
     let norm = raw.trim().to_ascii_uppercase();
     let len = norm.len();
@@ -47,10 +39,6 @@ pub fn normalize_free_tail(raw: &str) -> Result<String, &'static str> {
     Ok(norm)
 }
 
-/// Bounded sliding-window rate limiter with caller-supplied window length (seconds).
-/// Caps distinct tracked keys at [`crate::THROTTLE_MAX_KEYS`] and defaults to
-/// [`crate::OverflowPolicy::EvictSoonestExpiring`] (M-29) so a flood of spoofed IPs cannot lock
-/// out legitimate new signups.
 #[derive(Clone)]
 pub(crate) struct WindowThrottle {
     inner: crate::LoginThrottle,
@@ -280,7 +268,6 @@ impl ClubDb {
             account_signup_throttle: WindowThrottle::default(),
             _test_pg_lease: Some(lease),
         };
-        // Template is migrated empty; truncate keeps parity if migrations ever seed rows.
         db.truncate_all().await.map_err(DbConnectError::from)?;
         db.bootstrap().await?;
         let now = now_ms();
@@ -467,8 +454,6 @@ impl ClubDb {
         })
     }
 
-    /// Sliding renewal for active `pilot_sessions` (`fv_club_session`), keeping the same
-    /// session id and throttling DB writes to at most once every `SESSION_RENEW_THROTTLE_SEC`.
     pub async fn maybe_renew_pilot_session(
         &self,
         session_id: &str,
@@ -1106,8 +1091,6 @@ impl ClubDb {
             .await
     }
 
-    /// Rotate the bearer token for an existing device. Returns `None` when the device is gone.
-    /// The raw token is only returned to the caller that just minted it; never log it.
     pub async fn rotate_device_token(&self, device_id: &str) -> Option<String> {
         let token = new_device_token();
         let hash = digest_token(&token);
@@ -1129,7 +1112,6 @@ impl ClubDb {
         }
     }
 
-    /// Club where this device's pilot has a live (unexpired) check-in.
     pub async fn club_id_for_device_checkin(&self, device_id: &str, now: i64) -> Option<String> {
         sqlx::query_scalar(
             "SELECT c.club_id FROM checkins c
@@ -1169,7 +1151,6 @@ impl ClubDb {
         .flatten()
     }
 
-    /// Same club `start_flight_atomic` would use (check-in target club + tail in that club).
     pub async fn club_id_for_start_flight(
         &self,
         pilot_id: &str,
@@ -1248,7 +1229,6 @@ impl ClubDb {
         Ok(ended_at)
     }
 
-    /// Lightweight open-flight id lookup for ingest mismatch throttling (L-98).
     pub async fn open_flight_id_for_device(&self, device_id: &str) -> Option<String> {
         sqlx::query_scalar(
             "SELECT f.id
@@ -1278,9 +1258,6 @@ impl ClubDb {
         .flatten()
     }
 
-    /// Resolve the currently open active flight bound to `device_id`, enforcing that
-    /// the flight is still open (`status = 'active' AND ended_at IS NULL`) and owned
-    /// by the device's pilot/account (both club and club-less flights).
     pub async fn open_flight_context_for_device(
         &self,
         device_id: &str,
@@ -1373,8 +1350,6 @@ impl ClubDb {
         pilot_id: Option<&str>,
         fixes: &[LiveFix],
     ) -> Result<AppendFixesOutcome, DbError> {
-        // Sort by device timestamp ascending so out-of-order batches are inserted deterministically
-        // and the chronologically newest fix drives monotonic position updates.
         let mut ordered: Vec<&LiveFix> = fixes.iter().collect();
         ordered.sort_by_key(|f| f.t);
         let mut accepted = 0usize;
@@ -1407,7 +1382,6 @@ impl ClubDb {
             }
         }
         let max_fix = ordered[ordered.len() - 1];
-        // Monotonic: late or out-of-order batches must never move `last_fix_at` backwards.
         sqlx::query(
             "UPDATE flights SET last_fix_at = GREATEST(COALESCE(last_fix_at, $1), $1) WHERE id = $2",
         )
@@ -1425,7 +1399,6 @@ impl ClubDb {
                 .flatten(),
         };
         if let Some(pid) = owner_pilot_id {
-            // Monotonic: never move pilot's last known position backwards on late/out-of-order fixes.
             let _ = sqlx::query(
                 "UPDATE pilots
                  SET last_latitude = $1, last_longitude = $2, last_position_at = $3
@@ -1464,10 +1437,6 @@ impl ClubDb {
         Ok(outcome)
     }
 
-    /// Transactionally verify that `flight_id` is still open and owned by `device_id`'s
-    /// pilot/account (`FOR SHARE OF f`) before appending `fixes`, preventing races with
-    /// concurrent flight close or device/ownership changes. When `omit_flight_id` is true
-    /// (M-32), also enforces the fail-closed previous-flight lower bound inside the transaction.
     pub async fn append_fixes_for_open_flight(
         &self,
         flight_id: &str,
@@ -1613,14 +1582,6 @@ impl ClubDb {
         Ok(())
     }
 
-    /// Whether `pilot_id` is a non-guest pilot with a verified email.
-    ///
-    /// Returns `true` iff the pilot row exists, is not a guest (`pilots.status <> 'guest'`
-    /// and has no active unclaimed `guest_sessions` row), and:
-    /// - for personal (club-less) pilots (`pilots.club_id IS NULL`): its linked
-    ///   `accounts.email_verified_at` is non-NULL;
-    /// - for club pilots (`pilots.club_id IS NOT NULL`): either `pilots.email_verified_at`
-    ///   or its linked `accounts.email_verified_at` is non-NULL.
     pub async fn pilot_email_verified(&self, pilot_id: &str) -> bool {
         let now = now_ms();
         let row = sqlx::query(
@@ -1695,8 +1656,6 @@ impl ClubDb {
             .collect()
     }
 
-    /// SQL candidate query for anonymous `/api/club/map/public` (L-96): capped at
-    /// `PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT` (500), newest active public flights first.
     pub(crate) const LATEST_DEVICE_FIXES_PUBLIC_MAP_SQL: &'static str =
         "SELECT f.id,
                 COALESCE(a.tail, f.tail_text) AS tail,
@@ -1771,9 +1730,6 @@ impl ClubDb {
         })
     }
 
-    /// Bounded candidate loader for anonymous `/api/club/map/public` (L-96).
-    /// Applies SQL `LIMIT` (matching `PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT = 500`, ordered
-    /// newest first) so anonymous public map requests never perform an unbounded active-flight scan.
     pub(crate) async fn latest_device_fixes_for_public_map(
         &self,
         club_id: &str,
@@ -1791,9 +1747,6 @@ impl ClubDb {
             .collect()
     }
 
-    /// Unbounded active-flight loader retained for authenticated club/admin/display own-club readers
-    /// (`club_map_for_viewer_scoped`, `admin_map_scoped`, `display_map_scoped`); anonymous public
-    /// map uses [`Self::latest_device_fixes_for_public_map`] with SQL `LIMIT 500`.
     pub(crate) async fn latest_device_fixes(&self) -> Vec<DeviceFix> {
         let rows = sqlx::query(
             "SELECT f.id,
@@ -2317,7 +2270,6 @@ impl ClubDb {
         Ok(checkin::mint_checkin_token(&secret, club_id, step))
     }
 
-    /// True when the browser landing already consumed this QR token (single-use handoff).
     pub async fn qr_token_landing_consumed(&self, token_digest: &str) -> bool {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM checkins
@@ -2371,15 +2323,10 @@ impl ClubDb {
         if ident.account_suspended {
             return Err(CheckinReject::WrongClub);
         }
-        // Only unattached, club-scoped guest rows may be re-scoped across clubs;
-        // personal (club_id NULL) and account-bound pilots must never be mutated here.
         let is_unattached_guest =
             ident.status == "guest" && ident.account_id.is_none() && ident.club_id.is_some();
 
-        // Check if this is a handoff token
         if checkin::is_handoff_token(token) {
-            // Validate the handoff token without consuming it so a rejected cross-club
-            // check-in leaves the token unconsumed for a legitimate club user.
             let (club_id, _handoff_pilot_id, _) = self.validate_handoff_token(token, now).await?;
             let digest = checkin::token_digest(token);
 
@@ -2437,8 +2384,6 @@ impl ClubDb {
 
             let (club_id, _handoff_pilot_id, _) = self.consume_handoff_token(token, now).await?;
 
-            // If the pilot is an unattached guest and the handoff token is for a different club,
-            // reattach the guest row to the token's club.
             if is_unattached_guest && ident.club_id.as_deref() != Some(club_id.as_str()) {
                 let updated = sqlx::query(
                     "UPDATE pilots SET club_id = $1
@@ -2453,7 +2398,6 @@ impl ClubDb {
                     return Err(CheckinReject::WrongClub);
                 }
 
-                // Also update guest_sessions if they exist
                 let _ =
                     sqlx::query("UPDATE guest_sessions SET club_id = $1 WHERE guest_pilot_id = $2")
                         .bind(&club_id)
@@ -2462,7 +2406,6 @@ impl ClubDb {
                         .await;
             }
 
-            // Get the checkin settings for the token's club
             let (_, valid_min) = self
                 .club_checkin_settings(&club_id)
                 .await
@@ -2493,7 +2436,6 @@ impl ClubDb {
             });
         }
 
-        // Regular QR token flow
         let token_club = checkin::parse_checkin_token_club_id(token);
         let digest = checkin::token_digest(token);
         let (effective_pilot_id, effective_device_id, verify_club) = if is_unattached_guest {
@@ -2598,8 +2540,6 @@ impl ClubDb {
             Err(CheckinTokenError::OldStep) => fail_checkin!("old_step", CheckinReject::OldStep),
         };
 
-        // The browser landing consumes the QR token before handing off to the app.
-        // A later POST with that same q-token must be rejected as used.
         let landing_consumed: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM checkins
              WHERE token_digest = $1 AND outcome = 'ok' AND fail_reason = 'landing_claim'",
@@ -2612,7 +2552,6 @@ impl ClubDb {
             fail_checkin!("replay", CheckinReject::Replay);
         }
 
-        // For unattached guests, allow re-scoping to the QR club; non-guest rows must match.
         if club_id != verify_club
             || (is_unattached_guest && ident.club_id.as_deref() != Some(club_id.as_str()))
         {
@@ -2630,7 +2569,6 @@ impl ClubDb {
                     return Err(CheckinReject::WrongClub);
                 }
 
-                // Update guest_sessions if they exist
                 let _ =
                     sqlx::query("UPDATE guest_sessions SET club_id = $1 WHERE guest_pilot_id = $2")
                         .bind(&club_id)
@@ -2731,7 +2669,6 @@ impl ClubDb {
         Ok(())
     }
 
-    /// Mint a new handoff token for browser-to-app check-in handoff
     pub async fn mint_handoff_token(
         &self,
         club_id: &str,
@@ -2768,7 +2705,6 @@ impl ClubDb {
         Ok(token)
     }
 
-    /// Validate and consume a handoff token
     pub async fn consume_handoff_token(
         &self,
         token: &str,
@@ -2777,7 +2713,6 @@ impl ClubDb {
         let (club_id, pilot_id, device_id) = self.validate_handoff_token(token, now).await?;
         let hash = digest_token(token);
 
-        // Mark as consumed atomically
         let updated = sqlx::query(
             "UPDATE checkin_handoff_tokens
              SET consumed_at = $1, consumed_by_device_id = $2
@@ -2796,7 +2731,6 @@ impl ClubDb {
         Ok((club_id, pilot_id, device_id))
     }
 
-    /// Check if a handoff token exists and is valid (without consuming)
     pub async fn validate_handoff_token(
         &self,
         token: &str,
@@ -2872,7 +2806,6 @@ impl ClubDb {
                 .set_club_ops_contact_emails(&club_id, &["ops@demo.test".to_string()])
                 .await;
             self.ensure_e2e_join_club(t).await?;
-            // Ensure demo club has a base aerodrome
             let base = self.club_base_aerodrome(&club_id).await?;
             if base.icao.is_none() || base.lat.is_none() || base.lon.is_none() {
                 let (icao, lat, lon) = crate::club::db_kiosk_pg::validate_base_aerodrome(
@@ -2998,7 +2931,6 @@ impl ClubDb {
         Ok(())
     }
 
-    /// Extra live club for Playwright account-join (admin@demo is not a member).
     async fn ensure_e2e_join_club(&self, now: i64) -> Result<(), DbError> {
         let slug = "e2e-join";
         let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM clubs WHERE slug = $1")
@@ -3889,8 +3821,6 @@ mod tests {
         let w = ACCOUNT_SIGNUP_WINDOW_SECS;
         let t0 = 50_000_u64;
 
-        // Fill cap with under-limit keys (limit=3): ip-1 has oldest newest timestamp (t0 + 6),
-        // so it expires soonest and is evicted first (saturated keys are pinned by L-87).
         assert!(wt.allow("198.51.100.2", t0 + 1, 3, w));
         assert!(wt.allow("198.51.100.1", t0 + 5, 3, w));
         assert!(wt.allow("198.51.100.1", t0 + 6, 3, w));
@@ -3898,26 +3828,21 @@ mod tests {
         assert!(wt.allow("198.51.100.2", t0 + 50, 3, w));
         assert_eq!(wt.len(), cap);
 
-        // A new signup IP at cap is admitted; len stays == cap; soonest-expiring ip-1 is evicted.
         assert!(wt.allow("198.51.100.4", t0 + 60, 3, w));
         assert_eq!(wt.len(), cap);
 
-        // Surviving IPs keep their existing counts.
-        assert!(wt.allow("198.51.100.2", t0 + 61, 3, w)); // 3rd hit -> pinned
+        assert!(wt.allow("198.51.100.2", t0 + 61, 3, w));
         assert!(!wt.allow("198.51.100.2", t0 + 61, 3, w));
-        assert!(wt.allow("198.51.100.3", t0 + 61, 3, w)); // 2nd hit
-        assert!(wt.allow("198.51.100.3", t0 + 61, 3, w)); // 3rd hit -> pinned
+        assert!(wt.allow("198.51.100.3", t0 + 61, 3, w));
+        assert!(wt.allow("198.51.100.3", t0 + 61, 3, w));
         assert!(!wt.allow("198.51.100.3", t0 + 61, 3, w));
 
-        // Evicted ip-1 starts a fresh window on its next attempt (full 3 attempts, evicting
-        // under-limit 198.51.100.4 while preserving pinned .2 and .3).
         assert!(wt.allow("198.51.100.1", t0 + 62, 3, w));
         assert!(wt.allow("198.51.100.1", t0 + 62, 3, w));
         assert!(wt.allow("198.51.100.1", t0 + 62, 3, w));
         assert!(!wt.allow("198.51.100.1", t0 + 62, 3, w));
         assert_eq!(wt.len(), cap);
 
-        // After the 10-minute window passes, pruning clears expired keys cleanly.
         assert!(wt.allow("198.51.100.99", t0 + 62 + w, 3, w));
         assert_eq!(wt.len(), 1);
     }

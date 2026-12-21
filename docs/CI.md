@@ -7,9 +7,13 @@ Active workflows under `.woodpecker/`:
 | `ci.yml` | `ci/woodpecker/{pr\|push}/ci` | PRs, `main` push, manual |
 | `kiosk-artifacts.yml` | `ci/woodpecker/push/kiosk-artifacts` | `main` push, manual (`depends_on: [ci]`) |
 
-`ci` is unpinned and can run on **omarchibald (amd64)** or the **Mac mini (arm64)**. Cache volume `flight_vis-ci-cache` is per runner (name ends in `-ci-cache` so host cleanup keeps it). `CARGO_HOME` is shared per event slug (`cargo-pr` / `cargo-main`); `CARGO_TARGET_DIR` is **per-pipeline** (`target-<arch>-<slug>-p<CI_PIPELINE_NUMBER>/…`) so two workflows never share one target tree or delete each other's nextest binaries. Artifacts stay arch-split (`scripts/ci-cargo-env.sh`, `scripts/ci-artifact-dir.sh`).
+Local preflight: root `justfile` recipes `fmt`, `lint`, `test`, `check` (CI invokes the same cargo/npm commands; `just` is not in the base images).
+
+`ci` is unpinned and can run on **omarchibald (amd64)** or the **Mac mini (arm64)**. Cache volume `flight_vis-ci-cache` is per runner (name ends in `-ci-cache` so host cleanup keeps it). `CARGO_HOME` is shared per event slug (`cargo-pr` / `cargo-main`); `CARGO_TARGET_DIR` is **per-pipeline** (`target-<arch>-<slug>-p<CI_PIPELINE_NUMBER>/…`) with per-step suffixes (`fmt`/`lint`/`test`/`release-build`) so concurrent steps and workflows do not share one target tree or delete each other's nextest binaries. Artifacts stay arch-split (`scripts/ci-cargo-env.sh`, `scripts/ci-artifact-dir.sh`).
 
 `concurrency.limit: 1` / group **`flight_vis-ci`** serializes this workflow on the Woodpecker server (omarchibald capacity is 2, but overlapping `flight_vis` CI runs still contend for the 4 GiB Optane volume and Postgres I/O).
+
+Step timeouts (minutes): `fmt` 5, `lint` 10, `test` 15, plus bounds on frontend/e2e/docker so hung suites fail fast.
 
 `kiosk-artifacts` stays on `labels.host: omarchibald` (local Playwright image) with concurrency group **`flight_vis-kiosk`** (separate from `flight_vis-ci`) so a queued PR does not block main screenshots. If `ci` published artifacts on another agent, `scripts/ci-ensure-kiosk-artifacts.sh` rebuilds on omarchibald (arch-tagged cache miss).
 
@@ -37,8 +41,8 @@ The `ci-images` step (`scripts/ci-ensure-host-images.sh`) builds a tag on the ag
 ## Parallel Rust tests and release build
 
 - Integration tests clone a per-test DB from a migrated `TEMPLATE` (`ClubDb::open_test`); CI runs `cargo nextest` with `.config/nextest.toml` profile `ci` (`test-threads = 2`). Test pool `acquire_timeout` is 30s so brief Postgres stalls under host load do not surface as `PoolTimedOut`.
-- `release-build` is a separate step with `CI_CARGO_TARGET_SUFFIX=release-build` under the same per-pipeline target base so it can overlap `rust` fmt/clippy/nextest without sharing one target tree with another workflow.
-- `e2e` waits for `rust` so nextest and Playwright do not share the pipeline Postgres at once; `docker-image` waits for `ci-images` so two docker.sock clients are not baking at once.
+- `fmt`, `lint` (clippy), and `test` (nextest + owner migration smoke) are separate steps with isolated `CI_CARGO_TARGET_SUFFIX` values; `release-build` uses `release-build` under the same per-pipeline target base so it can overlap them without sharing one target tree with another workflow.
+- `e2e` waits for `test` so nextest and Playwright do not share the pipeline Postgres at once; `docker-image` waits for `ci-images` so two docker.sock clients are not baking at once. The docker-image step always runs (build or skip log) when path-filtered.
 
 ## Disabled: ion kiosk screenshots
 

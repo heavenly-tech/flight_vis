@@ -34,9 +34,6 @@ function staffRole(role: string | undefined): boolean {
 }
 
 export async function loadAppShellState(): Promise<AppShellState | null> {
-  // Catch at each fetch: under Vitest, mountAdminNav's dynamic import can settle
-  // after tests restore Node's fetch, and relative URLs then reject. Attaching
-  // .catch on the fetch promises avoids unhandledRejection noise that fails CI.
   try {
     const meFetch = fetch("/api/account/me", { credentials: "same-origin" }).catch(
       () => null,
@@ -77,7 +74,6 @@ export async function loadAppShellState(): Promise<AppShellState | null> {
           .catch(() => null)) as PendingCounts | null;
         if (counts) pendingRequests = pendingAccessRequestsCount(counts);
       } catch {
-        /* ignore */
       }
     }
 

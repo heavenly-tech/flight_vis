@@ -1,5 +1,3 @@
-//! Browser-only magic-link confirm + redeem (`/auth/web/*`). Avoids Android App Link path prefixes.
-
 use crate::club::{
     auth::{self, set_session_cookie},
     db::{now_ms, MagicConsumeError},
@@ -39,7 +37,6 @@ fn secret_valid(secret: &str) -> bool {
     secret.trim().len() >= MIN_MAGIC_WEB_SECRET_LEN
 }
 
-/// Startup decision for tests and `init_magic_web_startup` (browser enabled when secret is valid).
 pub(crate) fn magic_web_startup_plan(secret: &str, production_mail: bool) -> Result<bool, String> {
     let valid = secret_valid(secret);
     if production_mail && !valid {
@@ -50,7 +47,6 @@ pub(crate) fn magic_web_startup_plan(secret: &str, production_mail: bool) -> Res
     Ok(valid)
 }
 
-/// Call once from `main` before serving. Fails closed in production mail config.
 pub fn init_magic_web_startup() -> Result<(), String> {
     let raw = std::env::var("FLIGHT_MAGIC_WEB_SECRET").unwrap_or_default();
     let production = production_mail_configured();
@@ -83,7 +79,6 @@ pub fn magic_web_browser_enabled() -> bool {
         .unwrap_or(false)
 }
 
-/// Integration tests that exercise `/auth/web/*` must call this before building the router.
 #[cfg(test)]
 pub fn ensure_test_magic_web_secret() {
     if MAGIC_WEB_RUNTIME.get().is_some() {
@@ -415,8 +410,6 @@ async fn magic_web_get(
     render_presession_page(state, &headers, kind).await
 }
 
-/// GET with `?token=` stashes the bearer token in the presession and redirects
-/// to the same path with no query, so the address bar and history do not keep it.
 async fn stash_token_and_redirect(
     state: AppState,
     headers: &HeaderMap,
@@ -763,7 +756,6 @@ async fn post_club_web_magic(
     }
 }
 
-/// Friendly HTML pages for the legacy App Link path (`/api/account/auth/magic`).
 pub(crate) fn account_app_path_html_response(view: &MagicTokenView) -> Option<Response> {
     if view.app_bound {
         return Some(attach_headers(
@@ -784,8 +776,6 @@ pub(crate) fn account_magic_urls(public_url: &str, token: &str) -> (String, Stri
     account_magic_urls_next(public_url, token, "/")
 }
 
-/// Browser and app URLs for one account magic token. `next` is passed through
-/// `login_destination_after_account_auth` and omitted when it is `/`.
 pub(crate) fn account_magic_urls_next(
     public_url: &str,
     token: &str,

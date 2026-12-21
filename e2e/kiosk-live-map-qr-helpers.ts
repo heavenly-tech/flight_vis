@@ -24,7 +24,6 @@ function imageryZoomLevel(url: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** Refine Esri imagery before artifacts; hold 2s when `globe.tilesLoaded` is reported. */
 export async function waitForKioskGlobeTilesSettled(
   page: import("@playwright/test").Page,
   options?: { holdMs?: number; timeoutMs?: number; minZoom?: number },
@@ -76,7 +75,6 @@ export async function waitForKioskGlobeTilesSettled(
   return { maxImageryZoom };
 }
 
-/** Fixed 16:9 QR placement used by kiosk artifact specs (#63 parity). */
 export const KIOSK_ARTIFACT_QR_LAYOUT = {
   x: 0.76,
   y: 0.76,
@@ -126,7 +124,6 @@ export async function stubKioskDisplayApis(page: import("@playwright/test").Page
   });
 }
 
-/** Forces the kiosk 2D tile map (legacy DOM) for specs that assert tiles/markers/trails. */
 export async function installForceKiosk2d(page: import("@playwright/test").Page): Promise<void> {
   await page.addInitScript(() => {
     (window as unknown as { __fvForceKiosk2d?: boolean }).__fvForceKiosk2d = true;
@@ -158,7 +155,6 @@ export async function waitForKioskMapReady(
   return renderer as "cesium" | "2d";
 }
 
-/** Drags on the kiosk map until follow mode pauses (works for Cesium and 2D). */
 export async function dragKioskMapToPauseFollow(
   page: import("@playwright/test").Page,
   kioskMap: import("@playwright/test").Locator,
@@ -177,7 +173,6 @@ export async function dragKioskMapToPauseFollow(
   await expect(kioskMap).toHaveAttribute("data-follow-paused", "true", { timeout: pauseTimeout });
 }
 
-/** Scroll wheel on the map (reliable on SwiftShader Cesium after a recenter/flyTo). */
 export async function wheelKioskMapToPauseFollow(
   page: import("@playwright/test").Page,
   kioskMap: import("@playwright/test").Locator,

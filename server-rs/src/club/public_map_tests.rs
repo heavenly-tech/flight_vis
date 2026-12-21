@@ -1,4 +1,3 @@
-//! Public live map endpoint metadata & visibility tests.
 use crate::club::{api_tests::setup, auth::new_id, db::now_ms};
 use axum::{
     body::{to_bytes, Body},
@@ -87,7 +86,6 @@ async fn public_map_never_exposes_unverified_or_suspended_club_metadata() {
     let mut fx = setup().await;
     let now = now_ms();
 
-    // Pending / unverified club
     let pending_slug = format!("pending-club-{}", &new_id()[..8]);
     let pending_id = new_id();
     sqlx::query(
@@ -122,7 +120,6 @@ async fn public_map_never_exposes_unverified_or_suspended_club_metadata() {
     assert!(!pending_body.contains("Secret Pending Club"));
     assert!(!pending_body.contains("SCEL"));
 
-    // Suspended club
     let susp_slug = format!("susp-club-{}", &new_id()[..8]);
     let susp_id = new_id();
     sqlx::query(
@@ -157,7 +154,6 @@ async fn public_map_never_exposes_unverified_or_suspended_club_metadata() {
     assert!(!susp_body.contains("Suspended Secret Club"));
     assert!(!susp_body.contains("SCVM"));
 
-    // Unknown club
     let missing_res = fx
         .router
         .call(

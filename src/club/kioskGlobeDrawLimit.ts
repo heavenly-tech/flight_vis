@@ -13,10 +13,8 @@ import { drawDistanceKmToMeters } from "./kioskDrawDistance";
 
 export type DrawLimitCenter = { lat: number; lon: number };
 
-/** Below this LOD the globe needs world-spanning terrain pyramids; cull only finer tiles. */
 const TERRAIN_DRAW_CULL_MIN_LEVEL = 8;
 
-/** Overview / follow camera range (m); keep far plane beyond this plus draw window. */
 const KIOSK_OVERVIEW_CAMERA_ALTITUDE_M = 24_000;
 const FRUSTUM_FAR_MAX_M = 2_000_000;
 const FRUSTUM_FAR_SLACK_M = 8_000;
@@ -61,7 +59,6 @@ function pointWithinRadius(
   return Cartesian3.distance(c, p) <= radiusM;
 }
 
-/** True when every corner lies outside the draw circle (safe to skip terrain tile). */
 export function tileFullyOutsideRadius(
   level: number,
   x: number,
@@ -76,7 +73,6 @@ export function tileFullyOutsideRadius(
   });
 }
 
-/** Tile center within radius? (approximate for tests). */
 export function tileGeographicCenterInRadius(
   level: number,
   x: number,
@@ -215,7 +211,6 @@ export function attachKioskGlobeDrawLimit(
   };
 
   ensureTerrainWrapped();
-  // Fog/frustum only until the kiosk camera is anchored on the club base (no imagery cull yet).
   applyVisualCull(false);
 
   return {

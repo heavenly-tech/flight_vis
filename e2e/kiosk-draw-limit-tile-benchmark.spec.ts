@@ -1,8 +1,4 @@
-/**
- * Real-network tile budget benchmark for kiosk draw-distance culling.
- * Run: npm run benchmark:kiosk-draw-tiles
- * Not part of default CI (see playwright.config testIgnore).
- */
+
 import { expect, test } from "@playwright/test";
 import {
   dragKioskMapToPauseFollow,
@@ -58,7 +54,6 @@ async function attachTileCounters(page: import("@playwright/test").Page): Promis
     await cdp.send("Network.enable");
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
   } catch {
-    // CDP cache disable is best-effort; Playwright response events carry the counts.
   }
 
   let imageryRequests = 0;
@@ -164,7 +159,6 @@ async function runCameraScript(page: import("@playwright/test").Page): Promise<v
     })
     .toMatch(/^(arcgis|ellipsoid)$/);
 
-  // Overview settle.
   await page.waitForTimeout(4_000);
 
   const tailBtn = page.locator('#map button[data-tail="CC-BENCH"]');

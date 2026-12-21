@@ -1,5 +1,3 @@
-//! Normalized club membership role/status (single authority in `club_memberships`).
-
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MembershipStatus {

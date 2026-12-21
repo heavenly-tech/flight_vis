@@ -1,5 +1,3 @@
-//! Option A: dual browser/app magic links and `/auth/web/*` redeem path.
-
 use crate::club::auth;
 use crate::club::db::ClubDb;
 use crate::club::magic_web::{ACCOUNT_WEB_MAGIC_PATH, MAGIC_WEB_SESSION_COOKIE};
@@ -603,7 +601,6 @@ fn hidden_next(html: &str) -> String {
 }
 
 async fn wait_mail(mailer: &Mailer, email: &str) -> String {
-    // Magic link send runs in a spawned task; under CI agent load 1s is sometimes too short.
     let (attempts, delay_ms) = if std::env::var("CI").is_ok() {
         (500, 20)
     } else {

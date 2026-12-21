@@ -1,5 +1,3 @@
-//! Pilot distress alerts: POST /api/me/distress and club ops acknowledge/resolve.
-
 use super::auth;
 use super::csrf::{cookie_post_allowed, exact_json_content_type};
 use super::db::now_ms;
@@ -190,7 +188,6 @@ fn emergency_response(nums: &[EmergencyNumber]) -> serde_json::Value {
     })
 }
 
-/// True when the club has ops email contacts and/or Web Push subscribers for ops fan-out.
 async fn club_distress_has_recipients(
     db: &ClubDb,
     club_id: &str,
@@ -202,7 +199,6 @@ async fn club_distress_has_recipients(
     push.is_some() && !db.push_subscriptions_for_club_ops(club_id).await.is_empty()
 }
 
-/// New `raise` actions must target a club with configured delivery paths (H-11).
 async fn reject_new_raise_without_delivery(
     db: &ClubDb,
     state: &AppState,

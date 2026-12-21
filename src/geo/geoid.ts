@@ -92,7 +92,6 @@ async function fetchGeoidAssets(): Promise<void> {
   installGeoidGrid(nextMeta, new Float32Array(buffer));
 }
 
-/** @internal test hook — inject a grid without fetch. */
 export function installGeoidGrid(nextMeta: GeoidMeta, values: Float32Array): void {
   meta = nextMeta;
   undulation = values;
@@ -104,7 +103,6 @@ export function installGeoidGrid(nextMeta: GeoidMeta, values: Float32Array): voi
   notifyReady();
 }
 
-/** @internal reset module state for tests */
 export function resetGeoidForTests(): void {
   meta = null;
   undulation = null;
@@ -127,7 +125,6 @@ export function onGeoidReady(listener: () => void): () => void {
   return () => readyListeners.delete(listener);
 }
 
-/** Fire-and-forget load with background retries (never throws). */
 export function ensureGeoidLoading(): void {
   void ensureGeoidLoaded();
 }
@@ -137,7 +134,6 @@ export function whenGeoidReady(): Promise<void> {
   return ensureGeoidLoaded().then(() => undefined);
 }
 
-/** Attempt load; returns true when the grid is ready. Retries in the background on failure. */
 export async function ensureGeoidLoaded(): Promise<boolean> {
   if (isGeoidReady()) return true;
   if (retryTimer != null) return false;
@@ -156,18 +152,15 @@ export async function ensureGeoidLoaded(): Promise<boolean> {
   return loadPromise;
 }
 
-/** Geoid undulation N (m): ellipsoidal height = MSL + N. Requires loaded grid. */
 export function geoidUndulationM(lat: number, lon: number): number {
   if (!undulation || !meta) throw new Error("Geoid grid not loaded");
   return bilinear(meta, undulation, lat, lon);
 }
 
-/** Convert WGS84 ellipsoidal height to MSL (EGM96). Requires loaded grid. */
 export function ellipsoidToMsl(lat: number, lon: number, hEllipsoid: number): number {
   return hEllipsoid - geoidUndulationM(lat, lon);
 }
 
-/** Convert MSL (EGM96) height to WGS84 ellipsoidal height. Requires loaded grid. */
 export function mslToEllipsoid(lat: number, lon: number, hMsl: number): number {
   return hMsl + geoidUndulationM(lat, lon);
 }

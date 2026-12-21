@@ -72,12 +72,10 @@ describe("kioskSync cross-window signal helper", () => {
       { channel: KIOSK_SYNC_CHANNEL, data: { type: "refetch" } },
       { channel: KIOSK_SYNC_CHANNEL, data: { type: "logout" } },
     ]);
-    // Every posted payload must strictly have only the `type` key (no club/map/QR data).
     for (const entry of MockBroadcastChannel.posted) {
       expect(Object.keys(entry.data as Record<string, unknown>)).toEqual(["type"]);
     }
 
-    // Storage ping only holds "<signal>:<timestamp>:<nonce>".
     const stored = localStorage.getItem(KIOSK_SYNC_STORAGE_KEY) ?? "";
     expect(stored).toMatch(/^logout:\d+:\d+-[a-z0-9]+$/i);
 

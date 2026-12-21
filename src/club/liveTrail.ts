@@ -1,17 +1,12 @@
-/**
- * Live aircraft trail settings, pure windowing/fade math, and 2D canvas + metadata overlay.
- */
 
 export const TRAIL_OFF = 0 as const;
 export const TRAIL_ALL = -1 as const;
 export const DEFAULT_TRAIL_MINUTES = 5 as const;
 export const MAX_TRAIL_WINDOW_MIN = 120 as const;
 
-/** Canonical ordered allowed trail values (Off, 2..30 min, All). Must stay aligned with Rust trail.rs. */
 export const ALLOWED_TRAIL_MINUTES = [0, 2, 5, 10, 15, 30, -1] as const;
 export type TrailMinutes = (typeof ALLOWED_TRAIL_MINUTES)[number];
 
-/** `[t_ms, lat, lon]` tuple matching `/api/admin/map/trails` and `/api/display/map/trails`. */
 export type TrailPoint = readonly [number, number, number];
 
 export type FlightTrail = {
@@ -51,11 +46,8 @@ export type RenderTrailItem = {
   rgb: readonly [number, number, number];
 };
 
-/** Default aircraft marker colour (#ff5500). */
 export const DEFAULT_TRAIL_RGB: readonly [number, number, number] = [255, 85, 0];
-/** Focused kiosk aircraft marker colour (sky blue matching #0284c7 / #67e8f9). */
 export const FOCUSED_TRAIL_RGB: readonly [number, number, number] = [56, 189, 248];
-/** Desaturated slate-grey trail colour for nearby public flights from other clubs. */
 export const NON_CLUB_TRAIL_RGB: readonly [number, number, number] = [148, 163, 184];
 
 const ALLOWED_SET = new Set<number>(ALLOWED_TRAIL_MINUTES);
@@ -152,10 +144,6 @@ export function parseTrailsPayload(raw: unknown): FlightTrail[] {
   return out;
 }
 
-/**
- * Pure helper: appends the live marker position so the trail stays attached between polls,
- * then trims older points to the effective trail window relative to the newest point.
- */
 export function prepareTrailPoints(
   points: readonly TrailPoint[],
   trailMinutes: TrailMinutes,
@@ -196,10 +184,6 @@ export function prepareTrailPoints(
   return sorted.filter((p) => p[0] >= cutoff);
 }
 
-/**
- * Splits projected screen coordinates (oldest -> newest) into consecutive line segments
- * with an ascending alpha ramp from `minAlpha` (oldest) to `maxAlpha` (newest).
- */
 export function buildTrailSegments(
   projected: readonly ScreenPoint[],
   minAlpha = 0.22,
@@ -252,11 +236,6 @@ function getSafe2dContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D |
   }
 }
 
-/**
- * Renders live aircraft trails onto a DPR-scaled canvas layer plus a lightweight metadata overlay
- * exposing `data-testid="live-trail"` attributes for inspection and e2e assertions.
- * Uses CSS classes only (no inline style attributes) to keep strict CSP compliance.
- */
 export function renderTrailsOverlay(
   container: HTMLElement,
   opts: {
@@ -300,7 +279,6 @@ export function renderTrailsOverlay(
     ctx.lineJoin = "round";
   }
 
-  // Draw nearby non-club / other-club trails underneath own-club trails so club aircraft stay prominent.
   const isSecondaryTrail = (item: RenderTrailItem): boolean =>
     item.nonClub === true || item.otherClub === true;
   const ordered = [
@@ -326,7 +304,6 @@ export function renderTrailsOverlay(
         ? Math.max(1.5, opts.lineWidthPx * 0.65)
         : opts.lineWidthPx;
       ctx.setLineDash(isNonClub ? [6, 5] : []);
-      // High-contrast dark casing so trails stay legible over bright or dark map imagery.
       ctx.lineWidth = strokeWidth + (isNonClub ? 2 : 3.5);
       const casingFactor = isNonClub ? 0.45 : 0.78;
       for (const seg of segments) {
@@ -336,7 +313,6 @@ export function renderTrailsOverlay(
         ctx.lineTo(seg.x2, seg.y2);
         ctx.stroke();
       }
-      // Primary coloured trail fading oldest -> newest.
       ctx.lineWidth = strokeWidth;
       for (const seg of segments) {
         ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${seg.alpha.toFixed(3)})`;

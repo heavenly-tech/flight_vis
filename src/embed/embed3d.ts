@@ -80,7 +80,6 @@ async function boot(): Promise<void> {
   const creditsEl: HTMLElement = creditsNode;
   const statusEl: HTMLElement = statusNode;
 
-  // Initialize i18n strictly from in-memory locale (never localStorage, cookies, or /api/*).
   initI18n({ stored: initialLangFromDocument() });
   applyI18nDocument();
   setStatus(statusEl, t("embed3d.loading"));

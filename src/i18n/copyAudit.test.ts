@@ -57,7 +57,6 @@ describe("es.json and en.json copy quality audit", () => {
           violations.push(`${key}: contains "${bad}" -> ${text}`);
         }
       }
-      // Check whole-word anglicisms outside {slug} placeholders
       const withoutVars = text.replace(/\{[^}]+\}/g, "");
       if (/\btracks?\b/i.test(withoutVars)) {
         violations.push(`${key}: contains track(s) -> ${text}`);

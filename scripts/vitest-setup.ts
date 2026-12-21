@@ -1,7 +1,4 @@
-/**
- * Node 22.12 exposes an experimental global localStorage that is undefined
- * without --localstorage-file; Vitest/jsdom tests need a real Storage implementation.
- */
+
 import { JSDOM } from "jsdom";
 
 function needsPolyfill(): boolean {

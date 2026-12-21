@@ -5,7 +5,6 @@ export const LIVE_TAIL_PRESETS_MIN = [5, 10, 15, 20, 30] as const;
 
 export type LiveTailMinutes = (typeof LIVE_TAIL_PRESETS_MIN)[number];
 
-/** Keep only the last `tailMinutes` of the track (drop older points at the start). */
 export function trimTailEnd(flight: Flight, tailMinutes: number): Flight {
   if (tailMinutes <= 0 || flight.points.length < 2) return flight;
 

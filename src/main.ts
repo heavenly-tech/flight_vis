@@ -103,7 +103,6 @@ let homeFeedActive = false;
 let auth: AuthStatus = { authenticated: false, configured: true, canManageLibrary: false };
 let library: LibraryHandle | null = null;
 
-// Session state for account/club login
 let session: { loggedIn: boolean; clubAdmin: boolean } = { loggedIn: false, clubAdmin: false };
 
 function syncPlayLabel(): void {
@@ -125,10 +124,8 @@ function syncAuthUi(): void {
   loginLink.href = entrarUrl();
   const showAccount = session.loggedIn || auth.authenticated;
   loginLink.hidden = showAccount;
-  // Logout button only for legacy fv_session (POST /logout only clears that cookie)
   logoutButton.hidden = !auth.legacyAuthenticated;
 
-  // Update account link based on session state
   if (session.clubAdmin) {
     accountLink.href = "/club-admin-map.html";
     accountLink.dataset.i18n = "nav.clubAdmin";
@@ -138,7 +135,6 @@ function syncAuthUi(): void {
   }
   accountLink.hidden = !showAccount;
 
-  // Show/hide admin QR button based on club admin status
   if (adminQrButton) {
     adminQrButton.hidden = !session.clubAdmin;
     if (!session.clubAdmin) {
@@ -146,7 +142,6 @@ function syncAuthUi(): void {
     }
   }
 
-  // Apply i18n to the account link to update its text based on the new dataset.i18n
   if (showAccount) {
     accountLink.textContent = t(accountLink.dataset.i18n as string);
   }

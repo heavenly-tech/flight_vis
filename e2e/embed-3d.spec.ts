@@ -72,12 +72,10 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
     page.on("console", (msg) => {
       if (msg.type() !== "error") return;
       const text = msg.text();
-      // Exclude known ArcGIS imagery/terrain tile noise used by existing globe specs.
       if (/arcgisonline|elevation3d|ArcGISTiledElevationTerrainProvider/i.test(text)) return;
       allConsoleErrors.push(text);
     });
 
-    // Record all outbound events from both CustomEvent("fvbridge") and FvBridge.postMessage.
     await page.addInitScript(() => {
       const w = window as unknown as {
         __events: unknown[];
@@ -98,7 +96,6 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
 
     await page.goto(hooksUrl(EMBED_PATH));
 
-    // Wait for bridge ready event.
     await page.waitForFunction(
       () => {
         const events = (window as unknown as { __events?: BridgeEvent[] }).__events ?? [];
@@ -115,13 +112,11 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
     expect(readyEvent).toMatchObject({ type: "ready", protocol: 1 });
     expect(typeof (readyEvent as { version: string }).version).toBe("string");
 
-    // Verify FvBridge.postMessage received the exact JSON string too.
     const channelRaw = await page.evaluate(
       () => (window as unknown as { __channelMessages: string[] }).__channelMessages,
     );
     expect(channelRaw.some((s) => JSON.parse(s).type === "ready")).toBe(true);
 
-    // Assert zero desktop chrome elements exist.
     for (const sel of [
       "#ui",
       ".topbar",
@@ -136,14 +131,12 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
       await expect(page.locator(sel), `desktop chrome ${sel} must be absent`).toHaveCount(0);
     }
 
-    // Compact credits container visible and container has touch-action: none.
     await expect(page.locator("#credits")).toBeVisible();
     const touchAction = await page.evaluate(
       () => getComputedStyle(document.getElementById("cesiumContainer")!).touchAction,
     );
     expect(touchAction).toBe("none");
 
-    // Wrong protocol -> error event; valid init -> accepted.
     const badOk = await page.evaluate(() =>
       window.fvBridge!.receive({ type: "init", protocol: 99, lang: "es" }),
     );
@@ -163,7 +156,6 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
     expect(initOk).toBe(true);
     expect(await page.evaluate(() => document.documentElement.lang)).toBe("es-CL");
 
-    // Full snapshot with 3 aircraft (own, club, public/pilot-entered).
     const fullOk = await page.evaluate(() =>
       window.fvBridge!.receive({
         type: "flights",
@@ -212,7 +204,6 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
     }));
     expect(afterFull).toEqual({ flightCount: 3, ownPts: 2, clubPts: 2, pubPts: 2 });
 
-    // Delta appends points to f-own (including one out-of-range alt point that must be dropped).
     const deltaOk = await page.evaluate(() =>
       window.fvBridge!.receive({
         type: "flights",
@@ -225,7 +216,7 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
             layer: "own",
             points: [
               [1_700_000_010_000, -33.44, -70.65, 1250],
-              [1_700_000_012_000, -33.438, -70.648, 25_000], // dropped (> 20000m)
+              [1_700_000_012_000, -33.438, -70.648, 25_000],
               [1_700_000_015_000, -33.435, -70.645, 1300],
             ],
           },
@@ -235,7 +226,6 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
     expect(deltaOk).toBe(true);
     expect(await page.evaluate(() => window.__fvEmbed!.pointCount("f-own"))).toBe(4);
 
-    // Follow / recenter / overview state toggling.
     await page.evaluate(() => {
       window.fvBridge!.receive({ type: "follow", on: true, flightId: "f-own" });
     });
@@ -251,7 +241,6 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
     });
     expect(await page.evaluate(() => window.__fvEmbed!.following)).toBe(false);
 
-    // Re-enable follow, then simulate a drag gesture -> breaks follow & emits followChanged.
     await page.evaluate(() => {
       window.fvBridge!.receive({ type: "follow", on: true });
     });
@@ -278,16 +267,13 @@ test.describe("mobile 3D embed (/embed/3d)", () => {
       reason: "gesture",
     });
 
-    // Pause / resume works cleanly.
     await page.evaluate(() => {
       window.fvBridge!.receive({ type: "pause" });
       window.fvBridge!.receive({ type: "resume" });
     });
 
-    // Wait for at least one paint (in WebGL or stub).
     await page.waitForFunction(() => window.__fvEmbed?.painted === true, { timeout: 30_000 });
 
-    // Strict CSP, console/page errors, and zero API/cookie/foreign requests.
     const violations = await page.evaluate(() => {
       if (!window.__cspViolations) {
         throw new Error("missing window.__cspViolations (e2e-csp-hooks.js)");

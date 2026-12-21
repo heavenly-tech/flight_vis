@@ -1,4 +1,3 @@
-//! HTTP-level visibility tests.
 use crate::{
     auth::Auth,
     build_router,
@@ -1952,8 +1951,6 @@ fn android_fingerprint_env_validation() {
     std::env::remove_var("FLIGHT_ANDROID_CERT_SHA256");
 }
 
-// ---- Disk-library session policy -------------------------------------------
-
 const DISK_TRACK: &str = "<?xml version=\"1.0\"?>\n<gpx version=\"1.1\"><trk><name>Disk</name><trkseg>\n<trkpt lat=\"-33.4\" lon=\"-70.6\"><ele>800</ele><time>2024-01-01T12:00:00Z</time></trkpt>\n<trkpt lat=\"-33.41\" lon=\"-70.61\"><ele>820</ele><time>2024-01-01T12:01:00Z</time></trkpt>\n</trkseg></trk></gpx>";
 
 async fn call_json(
@@ -2096,14 +2093,12 @@ async fn account_session_is_signed_in_but_cannot_manage_disk_library() {
 async fn superadmin_sessions_can_manage_disk_library() {
     let mut fx = setup_with_superadmins(&["a@test"]).await;
 
-    // Seed one disk track through a legacy fv_session.
     let legacy = login_legacy(&mut fx.router).await;
     assert!(legacy.starts_with("fv_session="));
     let legacy = legacy.as_str();
     let (status, _) = put_disk_flight(&mut fx.router, Some(legacy), "seeded").await;
     assert_eq!(status, StatusCode::OK);
 
-    // Club pilot whose email is in the superadmin allowlist.
     let club_cookie = login_cookie(&mut fx.router, "a@test").await;
     let club_cookie = club_cookie.as_str();
     let (status, body) =
@@ -2126,7 +2121,6 @@ async fn superadmin_sessions_can_manage_disk_library() {
     let (status, _) = put_disk_flight(&mut fx.router, Some(club_cookie), "from-superadmin").await;
     assert_eq!(status, StatusCode::OK);
 
-    // Account session promoted through accounts.global_role.
     let now = now_ms();
     let account_id = fx
         .club
@@ -2168,14 +2162,12 @@ async fn anonymous_invalid_and_device_credentials_are_not_signed_in() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"], "unauthorized");
 
-    // Invalid account session id.
     let bogus = "fv_account_session=not-a-real-session";
     let (status, body) = call_json(&mut fx.router, "GET", "/api/auth/me", Some(bogus), "").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["authenticated"], false);
     assert_eq!(body["canManageLibrary"], false);
 
-    // Expired account session.
     let now = now_ms();
     let account_id = fx
         .club
@@ -2199,7 +2191,6 @@ async fn anonymous_invalid_and_device_credentials_are_not_signed_in() {
     assert_eq!(body["authenticated"], false);
     assert_eq!(body["canManageLibrary"], false);
 
-    // Device token / Authorization: Bearer alone never authenticates.
     let res = fx
         .router
         .call(
@@ -2237,7 +2228,6 @@ async fn admin_delete_checkout_enforces_scope_csrf_and_audit() {
     let club_a = fx.club.default_club_id().await.expect("club_a");
     let now = now_ms();
 
-    // Promote pilot_a to active admin of club_a.
     sqlx::query("UPDATE pilots SET role = 'admin' WHERE id = $1")
         .bind(&fx.pilot_a)
         .execute(&fx.club.pool)
@@ -2251,7 +2241,6 @@ async fn admin_delete_checkout_enforces_scope_csrf_and_audit() {
     let admin_a_cookie = login_cookie(&mut fx.router, "a@test").await;
     let pilot_b_cookie = login_cookie(&mut fx.router, "b@test").await;
 
-    // Create club_b and an active admin in club_b to test cross-club isolation.
     let club_b = crate::club::auth::new_id();
     sqlx::query(
         "INSERT INTO clubs (id, name, slug, created_at, status, email_verified_at, checkin_window_hours, latitude, longitude)
@@ -2291,7 +2280,6 @@ async fn admin_delete_checkout_enforces_scope_csrf_and_audit() {
         .expect("admin_b session");
     let admin_b_cookie = crate::club::auth::set_session_cookie(&admin_b_sess, false);
 
-    // Fetch club_a checkouts and pick pilot_b's checkout.
     let (status, list) = call_json(
         &mut fx.router,
         "GET",
@@ -2311,15 +2299,12 @@ async fn admin_delete_checkout_enforces_scope_csrf_and_audit() {
         .to_string();
     let uri = format!("/api/admin/checkouts/{target_id}");
 
-    // Anonymous -> 401.
     let (status, _) = call_json(&mut fx.router, "DELETE", &uri, None, "").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // Non-admin pilot -> 403.
     let (status, _) = call_json(&mut fx.router, "DELETE", &uri, Some(&pilot_b_cookie), "").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
-    // Cross-site CSRF -> 403.
     let csrf_res = fx
         .router
         .call(
@@ -2335,7 +2320,6 @@ async fn admin_delete_checkout_enforces_scope_csrf_and_audit() {
         .unwrap();
     assert_eq!(csrf_res.status(), StatusCode::FORBIDDEN);
 
-    // Cross-club admin -> 404 and checkout remains in club_a.
     let (status, _) = call_json(&mut fx.router, "DELETE", &uri, Some(&admin_b_cookie), "").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(fx
@@ -2345,7 +2329,6 @@ async fn admin_delete_checkout_enforces_scope_csrf_and_audit() {
         .iter()
         .any(|c| c.id == target_id));
 
-    // Same-club admin -> 200 and checkout removed + audited.
     let (status, body) = call_json(&mut fx.router, "DELETE", &uri, Some(&admin_a_cookie), "").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ok"], true);
@@ -2369,7 +2352,6 @@ async fn admin_delete_checkout_enforces_scope_csrf_and_audit() {
     .expect("audit query");
     assert_eq!(audit_count, 1);
 
-    // Deleting again -> 404.
     let (status, _) = call_json(&mut fx.router, "DELETE", &uri, Some(&admin_a_cookie), "").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
@@ -2522,7 +2504,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
     assert_eq!(st, StatusCode::OK);
     assert_eq!(counts_before["pilots"], 0);
 
-    // 1. Magic-link signup with optional clubSlug (no password).
     let email = "magic-club-join@test";
     let signup_body = serde_json::json!({ "email": email, "clubSlug": club_slug }).to_string();
     let signup_res = fx
@@ -2540,7 +2521,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
         .unwrap();
     assert_eq!(signup_res.status(), StatusCode::CREATED);
 
-    // Pending request must NOT exist before email verification.
     let (_, counts_unverified) = call_json(
         &mut fx.router,
         "GET",
@@ -2551,7 +2531,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
     .await;
     assert_eq!(counts_unverified["pilots"], 0);
 
-    // 2. Consume magic link (without nonce cookie -> works cross-device too).
     let token = extract_magic_token_from_mail(&fx.mailer, email);
     let verify_res = fx
         .router
@@ -2570,7 +2549,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
     let acct_cookie = extract_cookie_pair(verify_res.headers(), crate::club::auth::ACCOUNT_COOKIE)
         .expect("account session cookie");
 
-    // 3. Visible in admin pending pilots queue, admin memberships, and pending counts.
     let (st, counts_after) = call_json(
         &mut fx.router,
         "GET",
@@ -2618,7 +2596,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
         .expect("pending membership visible in admin memberships")
         .to_string();
 
-    // 4. Idempotent: re-submitting signup and consuming a second magic link creates no duplicates.
     let signup_res2 = fx
         .router
         .call(
@@ -2670,7 +2647,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
         "double signup must not duplicate pending request"
     );
 
-    // 5. NO club access before admin approves.
     let (st, _) = call_json(
         &mut fx.router,
         "POST",
@@ -2730,7 +2706,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
     let (st, _) = put_disk_flight(&mut fx.router, Some(&acct_cookie), "pending-denied").await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
-    // Legacy club magic login also rejects pending membership.
     let legacy_tok = fx
         .club
         .issue_magic_login(&club_id, email, now_ms())
@@ -2745,7 +2720,6 @@ async fn signup_with_club_magic_link_creates_pending_request_enforces_access_and
         "pending member must not mint legacy club session via magic login"
     );
 
-    // 6. Admin approves the pending pilot -> count drops and pilot gains club access.
     let (st, _) = call_json(
         &mut fx.router,
         "POST",
@@ -2862,7 +2836,6 @@ async fn signup_with_club_password_flow_creates_pending_request_and_enables_pass
         .unwrap();
     assert_eq!(verify_res.status(), StatusCode::FOUND);
 
-    // Password login succeeds after verification.
     let login_res = fx
         .router
         .call(
@@ -2883,7 +2856,6 @@ async fn signup_with_club_password_flow_creates_pending_request_and_enables_pass
     let acct_cookie = extract_cookie_pair(login_res.headers(), crate::club::auth::ACCOUNT_COOKIE)
         .expect("account session cookie from password login");
 
-    // Pending membership appears in admin pending queue and counts.
     let (st, counts) = call_json(
         &mut fx.router,
         "GET",
@@ -2913,7 +2885,6 @@ async fn signup_with_club_password_flow_creates_pending_request_and_enables_pass
         .expect("pending membership")
         .to_string();
 
-    // Blocked before approval; granted after approval via /api/account/memberships/{id}/approve.
     let (st, _) = call_json(
         &mut fx.router,
         "POST",
@@ -3016,7 +2987,6 @@ async fn signup_rejects_invalid_nonexistent_unverified_and_suspended_clubs() {
     assert_eq!(body["error"], "club suspended");
     assert!(fx.club.account_by_email("susp-join@test").await.is_none());
 
-    // Club suspended between signup and magic-link consume creates no membership.
     let race_slug = format!("race-susp-{}", &crate::club::auth::new_id()[..8]);
     let (race_club_id, race_tok) = fx
         .club
@@ -3074,7 +3044,6 @@ async fn signup_without_club_works_for_both_magic_and_password() {
     let pilot_a = fx.pilot_a.clone();
     let admin_cookie = make_admin(&mut fx, &pilot_a, &club_id, "a@test").await;
 
-    // 1. Magic-link signup without club.
     let email_magic = "noclub-magic@test";
     let res = fx
         .router
@@ -3121,7 +3090,6 @@ async fn signup_without_club_works_for_both_magic_and_password() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(me_magic["memberships"].as_array().map(Vec::len), Some(0));
 
-    // 2. Password signup without club.
     let email_pw = "noclub-pw@test";
     let pw = "password1234";
     let res_pw = fx
@@ -3210,13 +3178,11 @@ async fn club_me_includes_club_name_for_own_club() {
         .await
         .unwrap();
 
-    // Anonymous returns pilot: null with no clubName.
     let (st, anon) = call_json(&mut fx.router, "GET", "/api/club/me", None, "").await;
     assert_eq!(st, StatusCode::OK);
     assert!(anon["pilot"].is_null());
     assert!(anon.get("clubName").is_none());
 
-    // Signed-in member of club A gets Club Aéreo Alfa.
     let cookie_a = login_cookie(&mut fx.router, "a@test").await;
     let (st, me_a) = call_json(&mut fx.router, "GET", "/api/club/me", Some(&cookie_a), "").await;
     assert_eq!(st, StatusCode::OK);
@@ -3224,7 +3190,6 @@ async fn club_me_includes_club_name_for_own_club() {
     assert_eq!(me_a["clubName"], "Club Aéreo Alfa");
     assert!(me_a["clubSlug"].as_str().is_some_and(|s| !s.is_empty()));
 
-    // Create a second club and member; verify /api/club/me returns that member's own club name.
     let now = now_ms();
     let slug_b = format!("club-b-{}", &crate::club::auth::new_id()[..8]);
     let (club_b_id, tok_b) = fx
@@ -3251,7 +3216,6 @@ async fn club_me_includes_club_name_for_own_club() {
     assert_eq!(me_b["clubName"], "Club Aéreo Sur");
     assert_eq!(me_b["clubSlug"], slug_b);
 
-    // Suspended club revokes existing sessions and returns 403 for any session on that club.
     fx.club.set_club_suspended(&club_b_id, now).await.unwrap();
     let suspended_sess = fx.club.create_pilot_session(&pilot_b2, now).await.unwrap();
     let suspended_cookie = format!("{}={suspended_sess}", crate::club::auth::COOKIE);
@@ -3272,7 +3236,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
     let now = now_ms();
     fx.club.backfill_accounts_from_pilots().await.unwrap();
 
-    // Ensure a@test and b@test have verified accounts with password12.
     let acct_a = fx
         .club
         .account_id_for_email("a@test")
@@ -3371,8 +3334,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
         }
     }
 
-    // 1. Idempotent with no cookies -> 200 {"ok":true}, no Location, and clears account, club,
-    //    and legacy fv_session cookies with exact attribute parity to POST /logout.
     for forwarded_proto in ["https", "https, http"] {
         let expected_legacy_clear =
             legacy_logout_clear_cookie(&mut fx.router, Some(forwarded_proto)).await;
@@ -3430,7 +3391,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
         assert_eq!(empty_body, serde_json::json!({ "ok": true }));
     }
 
-    // 2. Create two sessions for account A (sess1 + sess2), switch sess1 into club, plus session for account B and a legacy fv_session.
     let acct_a_sess1 = login_account(&mut fx.router, "a@test").await;
     let acct_a_sess2 = login_account(&mut fx.router, "a@test").await;
     let acct_b_sess = login_account(&mut fx.router, "b@test").await;
@@ -3469,7 +3429,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
     let club_a_sess1 =
         extract_cookie_pair(sw.headers(), crate::club::auth::COOKIE).expect("club cookie");
 
-    // Legacy fv_session cookie (password is "x" in fixture).
     let legacy_res = fx
         .router
         .call(
@@ -3506,7 +3465,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
     assert_eq!(auth_before["authenticated"], true);
     assert_eq!(auth_before["legacyAuthenticated"], true);
 
-    // 3. CSRF rejection with a foreign Origin must return 403 and keep sessions alive.
     let csrf_res = fx
         .router
         .call(
@@ -3543,8 +3501,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
     assert_eq!(st, StatusCode::OK);
     assert!(!club_me_before["pilot"].is_null());
 
-    // 4. Legitimate logout revokes sess1 (account + club) and clears account, club, and legacy
-    //    fv_session cookies (matching POST /logout), leaving sess2 and account B untouched.
     let expected_legacy_clear_http = legacy_logout_clear_cookie(&mut fx.router, None).await;
     assert_eq!(
         expected_legacy_clear_http,
@@ -3588,8 +3544,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
             .unwrap();
     assert_eq!(logout_body, serde_json::json!({ "ok": true }));
 
-    // A client honoring Set-Cookie drops fv_account_session, fv_club_session, and fv_session,
-    // so /api/auth/me no longer authenticates (neither overall nor legacy).
     apply_set_cookies(&mut jar, &logout_cookies);
     assert!(!jar.contains_key("fv_session"));
     assert!(!jar.contains_key("fv_account_session"));
@@ -3608,7 +3562,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
     assert_eq!(auth_after["authenticated"], false);
     assert_eq!(auth_after["canManageLibrary"], false);
 
-    // sess1 account session is now 401 and club session is anonymous.
     let (st, _) = call_json(
         &mut fx.router,
         "GET",
@@ -3629,7 +3582,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
     assert_eq!(st, StatusCode::OK);
     assert!(club_me_after["pilot"].is_null());
 
-    // sess2 of the SAME account is still valid.
     let (st, me_a2) = call_json(
         &mut fx.router,
         "GET",
@@ -3641,7 +3593,6 @@ async fn account_logout_clears_both_cookies_revokes_only_current_session_and_enf
     assert_eq!(st, StatusCode::OK);
     assert_eq!(me_a2["account"]["email"], "a@test");
 
-    // Another account's session is still valid.
     let (st, me_b) = call_json(
         &mut fx.router,
         "GET",
@@ -3669,7 +3620,6 @@ async fn display_base_returns_club_name_scoped_to_display_cookie() {
         .await
         .unwrap();
 
-    // Create a second club so we verify scoping returns only the activated club's name.
     let now = now_ms();
     let other_slug = format!("other-club-{}", &crate::club::auth::new_id()[..8]);
     let (_, _) = fx
@@ -3678,7 +3628,6 @@ async fn display_base_returns_club_name_scoped_to_display_cookie() {
         .await
         .unwrap();
 
-    // Unauthenticated /api/display/base must still reject with 401.
     let (st_unauth, _) = call_json(&mut fx.router, "GET", "/api/display/base", None, "").await;
     assert_eq!(st_unauth, StatusCode::UNAUTHORIZED);
 

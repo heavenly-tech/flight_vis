@@ -1,7 +1,4 @@
-/**
- * Real Esri tiles over production Globe CSP (Rust :8080). No stubArcgisTiles.
- * Saves kiosk-3d-with-tiles.png / kiosk-2d-with-tiles.png when FV_KIOSK_ARTIFACT_DIR is set.
- */
+
 import { expect, test } from "@playwright/test";
 import {
   installForceKiosk2d,

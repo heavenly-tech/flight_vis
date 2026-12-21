@@ -7,7 +7,6 @@ export function trackPointGpxLines(p: {
   time: number;
   speedMps: number;
   altEllipsoid: number;
-  /** Omitted unless EGM96 was applied (never write ellipsoid into fv:msl). */
   altMsl?: number;
   accuracyM?: number;
 }): string {

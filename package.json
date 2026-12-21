@@ -26,6 +26,7 @@
     "lint:woodpecker": "woodpecker-cli lint",
     "lint:woodpecker-secrets": "node scripts/check-woodpecker-secrets.mjs",
     "lint:woodpecker-triggers": "sh scripts/check-woodpecker-triggers.sh",
+    "lint:comments": "node scripts/check-url-only-comments.mjs",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "capture:kiosk-cesium": "playwright test --config playwright.kiosk-artifacts.config.ts",

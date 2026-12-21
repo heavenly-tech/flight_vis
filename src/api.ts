@@ -50,21 +50,17 @@ export function shareUrl(slug: string): string {
   return `${window.location.origin}/${slug}`;
 }
 
-/** Legacy disk library / flight save session (`POST /login`, `FLIGHT_VIS_PASSWORD`). */
 export function loginUrl(next = window.location.pathname || "/"): string {
   const dest = safeNextPath(next);
   return `/login?mode=password&next=${encodeURIComponent(dest)}`;
 }
 
-/** Public chooser (club vs pilot paths). */
 export function entrarUrl(next = window.location.pathname || "/"): string {
   const dest = safeNextPath(next);
   return `/login?next=${encodeURIComponent(dest)}`;
 }
 
 export async function getAuth(): Promise<AuthStatus> {
-  // .catch on fetch itself: Node rejects relative /api URLs; avoid unhandledRejection
-  // when Vitest restores real fetch before a late mountAdminNav shell load settles.
   const res = await fetch("/api/auth/me", { credentials: "same-origin" }).catch(() => null);
   if (!res || !res.ok) return { authenticated: false, configured: true, canManageLibrary: false };
   try {

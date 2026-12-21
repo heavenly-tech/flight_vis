@@ -186,7 +186,6 @@ async function refreshLivePanel(shell: AppShellState, me: AccountMeResponse): Pr
     }));
     renderFlightRows(list, rows);
   } catch {
-    /* ignore */
   }
 
   const mapEl = document.getElementById("home-map-tile");
@@ -229,7 +228,6 @@ async function refreshLivePanel(shell: AppShellState, me: AccountMeResponse): Pr
       }
     }
   } catch {
-    /* ignore */
   }
 }
 
@@ -385,7 +383,6 @@ async function boot(): Promise<void> {
         const items = await listFlights();
         if (items[0]) await loadGlobeSlug(items[0].slug);
       } catch {
-        /* ignore */
       }
     }
   };

@@ -1,5 +1,3 @@
-//! Live aircraft trail settings, windowing/downsampling, nearby-public settings, and bounded DB queries.
-
 use crate::club::{
     db::{ClubDb, DbError},
     map::TailLivePosition,
@@ -8,34 +6,21 @@ use serde::Serialize;
 use sqlx::Row;
 use std::collections::HashMap;
 
-/// Wire/DB value meaning "no trail rendered".
 pub const TRAIL_OFF: i16 = 0;
-/// Wire/DB value meaning "all recent fixes" (server-capped at `MAX_TRAIL_WINDOW_MIN`).
 pub const TRAIL_ALL: i16 = -1;
-/// Default club trail window in minutes when not customized.
 pub const DEFAULT_TRAIL_MINUTES: i16 = 5;
-/// Canonical ordered list of allowed trail values (Off, 2..30 min, All).
 #[allow(dead_code)]
 pub const ALLOWED_TRAIL_MINUTES: [i16; 7] = [TRAIL_OFF, 2, 5, 10, 15, 30, TRAIL_ALL];
 
-/// Maximum lookback window (minutes back from a flight's latest fix) when effective value is All (-1).
 pub const MAX_TRAIL_WINDOW_MIN: i64 = 120;
-/// Maximum points returned per flight after even-by-time downsampling (preserving first and last).
 pub const MAX_TRAIL_POINTS: usize = 300;
-/// Maximum number of live flights returned in a single `/trails` or `/api/me/live-trails` response.
 pub const MAX_TRAIL_FLIGHTS: usize = 50;
-/// Maximum age of a flight's latest fix to count as live for pilot live trails and nearby public flights (10 min).
 pub const LIVE_FIX_MAX_AGE_MS: i64 = 10 * 60 * 1000;
 
-/// Default toggle for showing nearby public flights from other clubs on the club view.
 pub const DEFAULT_SHOW_NEARBY_PUBLIC: bool = true;
-/// Default search radius (km) around the club's base aerodrome for nearby public flights.
 pub const DEFAULT_NEARBY_PUBLIC_RADIUS_KM: i16 = 50;
-/// Minimum allowed nearby public search radius (km).
 pub const MIN_NEARBY_PUBLIC_RADIUS_KM: i16 = 5;
-/// Maximum allowed nearby public search radius (km).
 pub const MAX_NEARBY_PUBLIC_RADIUS_KM: i16 = 500;
-/// Maximum number of nearby public flights from other clubs included on the club view (nearest first).
 pub const MAX_NEARBY_PUBLIC_FLIGHTS: usize = 30;
 
 const MS_PER_MIN: i64 = 60_000;
@@ -70,7 +55,6 @@ impl TrailMinutes {
         i16::try_from(value).ok().and_then(Self::from_i16)
     }
 
-    /// Strictly parses a JSON number into `TrailMinutes` (rejects floats, strings, booleans, null).
     pub fn from_json_value(value: &serde_json::Value) -> Result<Self, &'static str> {
         let Some(n) = value.as_i64() else {
             return Err("invalid trailMinutes");
@@ -78,7 +62,6 @@ impl TrailMinutes {
         Self::from_i64(n).ok_or("invalid trailMinutes")
     }
 
-    /// Parses an optional JSON value: `null` -> `Ok(None)` (inherit club default), valid int -> `Ok(Some(_))`.
     pub fn from_optional_json_value(
         value: &serde_json::Value,
     ) -> Result<Option<Self>, &'static str> {
@@ -92,7 +75,6 @@ impl TrailMinutes {
         self as i16
     }
 
-    /// Resolves a flight's effective trail setting: flight override if present, otherwise club default.
     pub fn effective(flight_override: Option<i16>, club_default: i16) -> Self {
         if let Some(raw) = flight_override {
             if let Some(parsed) = Self::from_i16(raw) {
@@ -102,7 +84,6 @@ impl TrailMinutes {
         Self::from_i16(club_default).unwrap_or(Self::Min5)
     }
 
-    /// Lookback window in milliseconds (`None` for `Off`, capped at `MAX_TRAIL_WINDOW_MIN` for `All`).
     pub const fn window_ms(self) -> Option<i64> {
         match self {
             Self::Off => None,
@@ -132,7 +113,6 @@ impl Default for ClubNearbyPublicSettings {
     }
 }
 
-/// Strictly validates a JSON integer for `nearbyPublicRadiusKm` (5..=500).
 pub fn parse_nearby_public_radius_km(value: &serde_json::Value) -> Result<i16, &'static str> {
     let Some(n) = value.as_i64() else {
         return Err("invalid nearbyPublicRadiusKm");
@@ -168,15 +148,8 @@ pub struct FlightTrail {
     pub points: Vec<(i64, f64, f64)>,
 }
 
-/// `(t_ms, lat, lon, alt_m)` point tuple used for live pilot trail responses.
 pub type TrailPointWithAlt = (i64, f64, f64, Option<f64>);
 
-/// Shared core windowing & even-by-time downsampling for `(t_ms, lat, lon, alt)` points.
-///
-/// - `TrailMinutes::Off` always returns an empty vector.
-/// - `TrailMinutes::All` caps the lookback window at `MAX_TRAIL_WINDOW_MIN` (120 min) from the latest fix.
-/// - Sanitizes non-finite altitudes to `None` and drops non-finite or out-of-range coordinates.
-/// - Preserves the first and last points in the window when downsampling to `max_points`.
 pub fn window_and_downsample_trail_with_alt(
     raw_points: &[TrailPointWithAlt],
     trail_minutes: TrailMinutes,
@@ -206,7 +179,6 @@ pub fn window_and_downsample_trail_with_alt(
 
     clean.sort_by_key(|p| p.0);
 
-    // Deduplicate identical timestamps, keeping the latest record for a given t_ms.
     let mut deduped: Vec<(i64, f64, f64, Option<f64>)> = Vec::with_capacity(clean.len());
     for pt in clean {
         if let Some(last) = deduped.last_mut() {
@@ -266,7 +238,6 @@ pub fn window_and_downsample_trail_with_alt(
     out
 }
 
-/// Filters, time-windows, and evenly downsamples `(t_ms, lat, lon)` fixes to at most `max_points`.
 pub fn window_and_downsample_trail(
     raw_points: &[(i64, f64, f64)],
     trail_minutes: TrailMinutes,
@@ -396,8 +367,6 @@ impl ClubDb {
         Ok((value, effective))
     }
 
-    /// Queries bounded recent fixes for the exact server-scoped `positions` list
-    /// (own-club flights capped at `MAX_TRAIL_FLIGHTS`, nearby non-club flights capped at `MAX_NEARBY_PUBLIC_FLIGHTS`).
     pub async fn trails_for_positions(&self, positions: &[TailLivePosition]) -> Vec<FlightTrail> {
         if positions.is_empty() {
             return Vec::new();

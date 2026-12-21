@@ -225,7 +225,6 @@ impl ClubDb {
         })
     }
 
-    /// Map a share URL token to a flight id when active (tests + diagnostics).
     pub async fn share_flight_id(&self, token: &str) -> Option<String> {
         self.resolve_share_token(token).await.map(|r| r.flight_id)
     }

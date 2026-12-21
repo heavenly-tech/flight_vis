@@ -461,7 +461,6 @@ function bootAdminMap(): void {
     );
   }
 
-  /** Loads tail filter checkboxes on page load and after Save only (never from the 5s poll). */
   async function loadTails(): Promise<void> {
     const [aircraft, selected] = await Promise.all([
       api<{ aircraft: { tail: string }[] }>("/api/admin/aircraft"),
@@ -488,7 +487,6 @@ function bootAdminMap(): void {
     );
   }
 
-  /** Polled every 5 seconds: refreshes live aircraft list, 2D map markers, and live trails. */
   async function refreshLiveMap(): Promise<void> {
     const [live, trailsRes] = await Promise.all([
       api<{ aircraft: unknown }>("/api/admin/map"),

@@ -76,10 +76,8 @@ describe("adminCommon header and navigation helpers", () => {
     const nav = document.querySelector<HTMLElement>("nav.admin-nav")!;
     expect(headerBar).not.toBeNull();
     expect(nav).not.toBeNull();
-    // Header bar is rendered above nav inside #admin-nav.
     expect(headerBar.nextElementSibling).toBe(nav);
 
-    // Header links and logout button.
     const myClubs = headerBar.querySelector<HTMLAnchorElement>('a[href="/account-clubs.html"]')!;
     const myAccount = headerBar.querySelector<HTMLAnchorElement>('a[href="/account.html"]')!;
     const logoutBtn = headerBar.querySelector<HTMLButtonElement>("#admin-header-logout")!;
@@ -87,18 +85,15 @@ describe("adminCommon header and navigation helpers", () => {
     expect(myAccount.textContent).toBe("Mi cuenta");
     expect(logoutBtn.textContent).toBe("Cerrar sesión");
 
-    // No "Iniciar sesión" / login?mode=club in admin nav.
     const navLinks = [...nav.querySelectorAll<HTMLAnchorElement>("a")];
     expect(navLinks).toHaveLength(7);
     expect(navLinks.some((a) => a.getAttribute("href")?.includes("login"))).toBe(false);
     expect(nav.textContent).not.toContain("Iniciar sesión");
 
-    // Only the matching pathname link gets aria-current="page".
     const activeLinks = nav.querySelectorAll<HTMLAnchorElement>('a[aria-current="page"]');
     expect(activeLinks).toHaveLength(1);
     expect(activeLinks[0].getAttribute("href")).toBe("/club-admin-pilots.html");
 
-    // Active club name populated safely via textContent (no HTML injection).
     const clubEl = document.querySelector<HTMLSpanElement>("#admin-header-club")!;
     await vi.waitFor(() => {
       expect(clubEl.hidden).toBe(false);
@@ -107,7 +102,6 @@ describe("adminCommon header and navigation helpers", () => {
     expect(clubEl.children).toHaveLength(0);
     expect(clubMeCalls).toBe(1);
 
-    // Locale switch re-renders labels using cached club info without re-fetching /api/club/me.
     await setLocale("en", { persistUser: false });
     expect(clubMeCalls).toBe(1);
     expect(document.querySelector("#admin-header-club")?.textContent).toBe(
@@ -124,7 +118,6 @@ describe("adminCommon header and navigation helpers", () => {
       document.querySelector('nav.admin-nav a[aria-current="page"]')?.getAttribute("href"),
     ).toBe("/club-admin-pilots.html");
 
-    // Calling mountAdminNav again does not duplicate the /api/club/me request.
     mountAdminNav();
     expect(clubMeCalls).toBe(1);
   });

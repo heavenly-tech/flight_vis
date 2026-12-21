@@ -121,8 +121,6 @@ fn config_from_env() -> ServerConfig {
     let raw_dist = std::env::var("FLIGHT_VIS_DIST")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("dist"));
-    // Normalize so prefix checks behave; fall back to the raw path when the
-    // directory does not exist yet (all reads then 404/500).
     let dist_dir = std::fs::canonicalize(&raw_dist).unwrap_or(raw_dist);
     ServerConfig {
         dist_dir,
@@ -161,15 +159,12 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({ "ok": true }))
 }
 
-// Policy helpers
 async fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
-    // Legacy valid fv_session
     if let Some(token) = session_token(headers) {
         if state.auth.verify(&token, now_secs()) {
             return true;
         }
     }
-    // Valid fv_account_session
     if let Some(db) = state.club.as_ref() {
         if let Some(sess) = club::parse_account_session_cookie(headers) {
             let now = club::now_ms();
@@ -178,7 +173,6 @@ async fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
             }
         }
     }
-    // Valid fv_club_session yielding a pilot
     if let Some(db) = state.club.as_ref() {
         if let Some(sess) = club::parse_session_cookie(headers) {
             let now = club::now_ms();
@@ -192,18 +186,15 @@ async fn signed_in(state: &AppState, headers: &HeaderMap) -> bool {
 }
 
 async fn can_manage_library(state: &AppState, headers: &HeaderMap) -> bool {
-    // Legacy valid fv_session -> signed in AND can manage
     if let Some(token) = session_token(headers) {
         if state.auth.verify(&token, now_secs()) {
             return true;
         }
     }
-    // Valid fv_account_session
     if let Some(db) = state.club.as_ref() {
         if let Some(sess) = club::parse_account_session_cookie(headers) {
             let now = club::now_ms();
             if let Some((account, _)) = db.account_from_session(&sess, now).await {
-                // Can manage if account is platform superadmin OR email in superadmin allowlist
                 if db.account_is_platform_superadmin(&account.id).await {
                     return true;
                 }
@@ -214,7 +205,6 @@ async fn can_manage_library(state: &AppState, headers: &HeaderMap) -> bool {
             }
         }
     }
-    // Valid fv_club_session with pilot
     if let Some(db) = state.club.as_ref() {
         if let Some(sess) = club::parse_session_cookie(headers) {
             let now = club::now_ms();
@@ -232,7 +222,6 @@ async fn can_manage_library(state: &AppState, headers: &HeaderMap) -> bool {
 async fn auth_me(State(state): State<AppState>, headers: HeaderMap) -> Json<serde_json::Value> {
     let authenticated = signed_in(&state, &headers).await;
     let can_manage = can_manage_library(&state, &headers).await;
-    // Legacy session (fv_session) is the only one that POST /logout clears.
     let legacy_authenticated = session_token(&headers)
         .map(|token| state.auth.verify(&token, now_secs()))
         .unwrap_or(false);
@@ -658,42 +647,18 @@ fn login_fields(headers: &HeaderMap, body: &[u8]) -> LoginFields {
     }
 }
 
-/// Failed and successful `POST /login` attempts share one sliding window per
-/// client address. Forwarding headers are trusted only when the socket peer is
-/// inside `TRUSTED_PROXY_CIDRS`; otherwise the socket address is used. When the
-/// peer is trusted, `X-Real-IP` wins, then the last `X-Forwarded-For` entry
-/// (the one appended by our own proxy).
 pub(crate) const LOGIN_MAX_ATTEMPTS: usize = 8;
 pub(crate) const SHARE_LOOKUP_MAX_ATTEMPTS: usize = 60;
 pub(crate) const ACCOUNT_PASSWORD_MAX_ATTEMPTS: usize = 10;
 pub(crate) const ACCOUNT_PASSWORD_PER_ACCOUNT_MAX_ATTEMPTS: usize = 5;
-/// L-102: magic-link redeem attempts per IP and per token hash (60s window).
 pub(crate) const MAGIC_REDEEM_MAX_ATTEMPTS: usize = 8;
 pub(crate) const PUBLIC_LIVE_TRAILS_MAX_REQUESTS: usize = 30;
-/// Hard cap on distinct active keys tracked simultaneously by a [`LoginThrottle`] or
-/// [`club::db::WindowThrottle`] window. Protects against memory exhaustion from spoofed or
-/// distributed key floods. Once at the cap (after pruning expired entries), arrival of a new
-/// unknown key follows the throttle's [`OverflowPolicy`]:
-/// - [`OverflowPolicy::EvictSoonestExpiring`] (default for login-adjacent throttles): evicts the
-///   single soonest-to-expire key and admits the new key so a spoofed-key flood cannot lock out
-///   legitimate new clients (M-29).
-/// - [`OverflowPolicy::RejectNew`] (used for anonymous `public_live_trails_throttle`): rejects
-///   the new key with `Retry-After` without inserting so a flood cannot evict and reset per-IP
-///   limits (L-79).
 pub(crate) const THROTTLE_MAX_KEYS: usize = 10_000;
 pub(crate) const LOGIN_WINDOW_SECS: u64 = 60;
 
-/// Behavior when a bounded throttle map is still at `max_keys` after pruning expired entries
-/// and a new unknown key arrives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OverflowPolicy {
-    /// Evict the single soonest-to-expire key (the key whose newest timestamp is oldest, i.e.
-    /// whose window ends first, with deterministic lexicographical key tie-breaking) and admit
-    /// the new key. Default for login-adjacent throttles (M-29).
     EvictSoonestExpiring,
-    /// Reject the new unknown key with `Retry-After` without inserting it. Used for anonymous
-    /// public endpoints (`public_live_trails_throttle`) where eviction would let a flood reset
-    /// per-IP limits (L-79).
     RejectNew,
 }
 
@@ -727,14 +692,6 @@ impl LoginThrottle {
         }
     }
 
-    /// Sliding-window check with caller-supplied `window_secs`, returning `Ok(())` if allowed or
-    /// `Err(retry_after_secs)` (`>= 1`) when `max_attempts` requests have already been recorded
-    /// within the last `window_secs`, or when at `max_keys` capacity (after pruning expired
-    /// entries) under [`OverflowPolicy::RejectNew`]. Under
-    /// [`OverflowPolicy::EvictSoonestExpiring`], saturated keys (`len >= max_attempts`) are pinned
-    /// until their window expires (L-87); a new unknown key evicts only the single soonest-to-expire
-    /// UNDER-limit key, and if every key is pinned it is rejected with `Retry-After` without
-    /// growing the map past `max_keys`.
     pub(crate) fn check_up_to_window(
         &self,
         key: &str,
@@ -802,8 +759,6 @@ impl LoginThrottle {
                         {
                             hits.remove(&victim);
                         } else {
-                            // Every active key is pinned at or above `max_attempts` (L-87):
-                            // never evict a saturated counter; reject new key with Retry-After.
                             return Err(reject_retry_after());
                         }
                     }
@@ -821,13 +776,10 @@ impl LoginThrottle {
         result
     }
 
-    /// Sliding-window check using `LOGIN_WINDOW_SECS` (60s). See [`Self::check_up_to_window`].
     pub(crate) fn check_up_to(&self, ip: &str, now: u64, max_attempts: usize) -> Result<(), u64> {
         self.check_up_to_window(ip, now, max_attempts, LOGIN_WINDOW_SECS)
     }
 
-    /// Returns `Err(retry_after)` when the key is already at `max_attempts` in the window,
-    /// without recording a new hit (L-98).
     pub(crate) fn peek_up_to_window(
         &self,
         key: &str,
@@ -916,9 +868,6 @@ fn client_ip(parts: &Parts) -> String {
     client_ip_with(peer, &parts.headers, trusted_proxy_cidrs())
 }
 
-/// Resolve the throttle key from a socket peer and forwarding headers. A client
-/// that connects directly (peer outside every trusted network) cannot influence
-/// the result with spoofed `X-Forwarded-For` / `X-Real-IP` headers.
 fn client_ip_with(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &[Cidr]) -> String {
     let peer_trusted = peer.is_some_and(|ip| trusted.iter().any(|cidr| cidr.contains(&ip)));
     if peer_trusted {
@@ -935,9 +884,6 @@ fn client_ip_with(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &[Cidr]) -
     }
 }
 
-/// Parse a single IP out of a forwarding header. `last_hop` selects the final
-/// comma-separated `X-Forwarded-For` entry (the nearest proxy to us). Values
-/// that do not parse as an `IpAddr` are ignored.
 fn parse_ip_header(value: Option<&axum::http::HeaderValue>, last_hop: bool) -> Option<String> {
     let raw = value?.to_str().ok()?;
     let token = if last_hop {
@@ -948,7 +894,6 @@ fn parse_ip_header(value: Option<&axum::http::HeaderValue>, last_hop: bool) -> O
     token.parse::<IpAddr>().ok().map(|ip| ip.to_string())
 }
 
-/// Default expands to the docker `proxy_network` plus loopback.
 const DEFAULT_TRUSTED_PROXY_CIDRS: &str = "172.18.0.0/16,127.0.0.1/32,::1/128";
 
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
@@ -1014,8 +959,6 @@ fn parse_trusted_cidrs(raw: &str) -> Vec<Cidr> {
     raw.split(',').filter_map(Cidr::parse).collect()
 }
 
-/// Parse `TRUSTED_PROXY_CIDRS` once. A missing, empty, or unparseable value
-/// falls back to [`DEFAULT_TRUSTED_PROXY_CIDRS`].
 fn trusted_proxy_cidrs() -> &'static [Cidr] {
     static CIDRS: OnceLock<Vec<Cidr>> = OnceLock::new();
     CIDRS.get_or_init(|| {
@@ -1118,7 +1061,6 @@ async fn require_auth(
     Err(Box::new(auth_denied(state)))
 }
 
-/// Unauthorized/locked body shared by every disk-library write and the list.
 fn auth_denied(state: &AppState) -> axum::response::Response {
     let error = if state.auth.configured() {
         "unauthorized"
@@ -1129,8 +1071,6 @@ fn auth_denied(state: &AppState) -> axum::response::Response {
 }
 
 fn build_router(state: AppState) -> Router {
-    // nextest runs each test in its own process; mail/i18n helpers need catalogs without
-    // relying on another test having called init_global first (serial cargo test did).
     #[cfg(test)]
     {
         let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../locales");
@@ -1177,9 +1117,6 @@ fn build_router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// Container healthcheck. The runtime image is `FROM scratch`, so there is no
-/// wget/curl/busybox to probe `/api/health`; the binary does it itself over
-/// loopback, honouring the same `PORT` as the server.
 const HEALTHCHECK_ARG: &str = "healthcheck";
 const CHECK_I18N_ARG: &str = "check-i18n";
 const SEED_ACCOUNT_ARG: &str = "seed-account";
@@ -1290,8 +1227,6 @@ fn run_check_i18n() -> bool {
 }
 
 fn main() {
-    // Any other argument (or none) still starts the server, as before.
-    // `args_os` so a non-UTF-8 argument cannot panic the process.
     let arg = std::env::args_os().nth(1);
     if arg.as_deref() == Some(std::ffi::OsStr::new(HEALTHCHECK_ARG)) {
         std::process::exit(if run_healthcheck() { 0 } else { 1 });
@@ -1497,7 +1432,6 @@ mod tests {
         assert!(v6net.contains(&ip("2001:db8::1")));
         assert!(!v6net.contains(&ip("2001:db9::1")));
 
-        // Families never cross-match.
         assert!(!net.contains(&ip("::1")));
     }
 
@@ -1508,7 +1442,6 @@ mod tests {
         assert_eq!(Cidr::parse("172.18.0.0/33"), None);
         assert_eq!(Cidr::parse("::1/129"), None);
         assert_eq!(Cidr::parse("172.18.0.0/abc"), None);
-        // A bare address is a host route.
         assert_eq!(
             cidr("10.0.0.1"),
             Cidr {
@@ -1561,7 +1494,6 @@ mod tests {
     fn missing_connect_info_is_unknown() {
         let trusted = [cidr("127.0.0.1/32")];
         assert_eq!(client_ip_with(None, &HeaderMap::new(), &trusted), "unknown");
-        // A spoofed header cannot rescue a missing peer.
         let hdrs = headers(&[("x-forwarded-for", "1.2.3.4")]);
         assert_eq!(client_ip_with(None, &hdrs, &trusted), "unknown");
     }
@@ -1584,7 +1516,6 @@ mod tests {
     #[test]
     fn healthcheck_rejects_unhealthy_responses() {
         assert!(!health_response_ok(b""));
-        // No header terminator: the response is incomplete.
         assert!(!health_response_ok(b"HTTP/1.1 200 OK\r\n{\"ok\":true}"));
         assert!(!health_response_ok(
             b"HTTP/1.1 503 Service Unavailable\r\n\r\n{\"ok\":false}"
@@ -1615,7 +1546,6 @@ mod tests {
         assert!(healthcheck_at(addr));
         server.join().expect("server thread");
 
-        // A listener that was dropped refuses connections.
         let gone = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let gone_addr = gone.local_addr().expect("addr");
         drop(gone);
@@ -1628,7 +1558,6 @@ mod tests {
         let _ = crate::i18n::init_global(&locales);
         let raw = include_str!("../../login.html");
 
-        // Default magic-link mode: magic lead intact, legacy details hidden, secondary pilot CTA.
         let default_html = apply_login_mode_html(raw, &HashMap::new());
         assert!(default_html
             .contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.magicLead""#));
@@ -1650,7 +1579,6 @@ mod tests {
         assert!(default_en.contains("Enter your email and we will send you a sign-in link."));
         assert!(default_en.contains("Forgot your password?"));
 
-        // Password mode: password lead swapped, legacy details un-hidden WITHOUT open attribute.
         let mut pw_query = HashMap::new();
         pw_query.insert("mode".to_string(), "password".to_string());
         let pw_html = apply_login_mode_html(raw, &pw_query);
@@ -1679,13 +1607,11 @@ mod tests {
         let throttle = LoginThrottle::with_max_keys_and_policy(cap, OverflowPolicy::RejectNew);
         let t0 = 10_000_u64;
 
-        // Fill cap with N distinct keys.
         for i in 0..cap {
             assert_eq!(throttle.check_up_to(&format!("ip-{i}"), t0, 2), Ok(()));
         }
         assert_eq!(throttle.len(), cap);
 
-        // N+1th unknown key is rejected with Retry-After and NOT inserted.
         let err = throttle
             .check_up_to("ip-overflow", t0 + 10, 2)
             .expect_err("unknown key at cap must be rejected");
@@ -1693,24 +1619,19 @@ mod tests {
         assert!(!throttle.allow("ip-overflow-2", t0 + 10));
         assert_eq!(throttle.len(), cap);
 
-        // Existing keys keep normal per-key behavior (still allowed until max_attempts, then limited).
         assert_eq!(throttle.check_up_to("ip-0", t0 + 10, 2), Ok(()));
         assert!(throttle.check_up_to("ip-0", t0 + 10, 2).is_err());
         assert_eq!(throttle.len(), cap);
 
-        // After the window expires for ip-1 and ip-2 (last hit at t0), pruning frees slots
-        // while keeping ip-0 (last hit at t0 + 10), so new unknown keys are accepted again.
         let t_expire = t0 + LOGIN_WINDOW_SECS;
         assert_eq!(throttle.check_up_to("ip-new-1", t_expire, 2), Ok(()));
-        assert_eq!(throttle.len(), 2); // ip-0 + ip-new-1
+        assert_eq!(throttle.len(), 2);
         assert_eq!(throttle.check_up_to("ip-new-2", t_expire, 2), Ok(()));
         assert_eq!(throttle.len(), cap);
 
-        // Once full again, another unknown key is rejected without growing the map.
         assert!(throttle.check_up_to("ip-overflow-3", t_expire, 2).is_err());
         assert_eq!(throttle.len(), cap);
 
-        // After all keys expire, fresh keys are accepted again.
         let t_all_expired = t_expire + LOGIN_WINDOW_SECS;
         assert_eq!(throttle.check_up_to("ip-fresh", t_all_expired, 2), Ok(()));
         assert_eq!(throttle.len(), 1);
@@ -1730,9 +1651,6 @@ mod tests {
         assert_eq!(throttle.policy(), OverflowPolicy::EvictSoonestExpiring);
         let t0 = 20_000_u64;
 
-        // ip-early-then-fresh has the earliest FIRST hit (t0 + 1) but a newer LATEST hit (t0 + 20),
-        // so its window ends LAST. ip-soonest has the oldest NEWEST timestamp (t0 + 6), so its
-        // window ends FIRST and it must be chosen for eviction.
         assert_eq!(
             throttle.check_up_to("ip-early-then-fresh", t0 + 1, 3),
             Ok(())
@@ -1746,39 +1664,32 @@ mod tests {
         );
         assert_eq!(throttle.len(), cap);
 
-        // A new unknown key arrives at cap -> admitted, map stays at cap, ip-soonest is evicted.
         assert_eq!(throttle.check_up_to("ip-new", t0 + 25, 3), Ok(()));
         assert_eq!(throttle.len(), cap);
 
-        // Surviving keys retain their exact counters (never reset by another key's eviction).
         assert_eq!(
             throttle.check_up_to("ip-early-then-fresh", t0 + 26, 3),
             Ok(())
-        ); // 3rd hit
+        );
         assert!(throttle
             .check_up_to("ip-early-then-fresh", t0 + 26, 3)
             .is_err());
-        assert_eq!(throttle.check_up_to("ip-mid", t0 + 26, 3), Ok(())); // 2nd hit
-        assert_eq!(throttle.check_up_to("ip-mid", t0 + 26, 3), Ok(())); // 3rd hit
+        assert_eq!(throttle.check_up_to("ip-mid", t0 + 26, 3), Ok(()));
+        assert_eq!(throttle.check_up_to("ip-mid", t0 + 26, 3), Ok(()));
         assert!(throttle.check_up_to("ip-mid", t0 + 26, 3).is_err());
         assert_eq!(throttle.len(), cap);
 
-        // Evicted key ip-soonest starts a fresh window (full 3 attempts, not 1 remaining),
-        // and admitting it evicts the current soonest-expiring key (ip-new, newest t0 + 25).
         assert_eq!(throttle.check_up_to("ip-soonest", t0 + 27, 3), Ok(()));
         assert_eq!(throttle.check_up_to("ip-soonest", t0 + 27, 3), Ok(()));
         assert_eq!(throttle.check_up_to("ip-soonest", t0 + 27, 3), Ok(()));
         assert!(throttle.check_up_to("ip-soonest", t0 + 27, 3).is_err());
         assert_eq!(throttle.len(), cap);
 
-        // ip-early-then-fresh and ip-mid (newest t0 + 26) still retain their saturated counts.
         assert!(throttle
             .check_up_to("ip-early-then-fresh", t0 + 27, 3)
             .is_err());
         assert!(throttle.check_up_to("ip-mid", t0 + 27, 3).is_err());
 
-        // Deterministic tie-breaking: identical newest timestamps among under-limit keys evict
-        // lexicographically smallest key (saturated keys are pinned by L-87).
         let tie = LoginThrottle::with_max_keys(2);
         let t1 = 30_000_u64;
         assert_eq!(tie.check_up_to("ip-z", t1, 3), Ok(()));
@@ -1789,7 +1700,6 @@ mod tests {
 
         assert_eq!(tie.check_up_to("ip-m", t1 + 5, 3), Ok(()));
         assert_eq!(tie.len(), 2);
-        // ip-z must have survived with count=2 (1 remaining); ip-a was evicted and starts fresh.
         assert_eq!(tie.check_up_to("ip-z", t1 + 6, 3), Ok(()));
         assert!(tie.check_up_to("ip-z", t1 + 6, 3).is_err());
         assert_eq!(tie.check_up_to("ip-a", t1 + 7, 3), Ok(()));
@@ -1798,7 +1708,6 @@ mod tests {
         assert!(tie.check_up_to("ip-a", t1 + 7, 3).is_err());
         assert_eq!(tie.len(), 2);
 
-        // Expired entries are pruned before evicting any active entry.
         let prune = LoginThrottle::with_max_keys(2);
         assert_eq!(prune.check_up_to("ip-expired", t0, 2), Ok(()));
         assert_eq!(prune.check_up_to("ip-active", t0 + 30, 2), Ok(()));
@@ -1812,7 +1721,6 @@ mod tests {
             .check_up_to("ip-active", t0 + LOGIN_WINDOW_SECS, 2)
             .is_err());
 
-        // Zero-attempt checks must not evict active keys; zero-cap map never grows.
         assert!(prune
             .check_up_to("ip-zero", t0 + LOGIN_WINDOW_SECS + 1, 0)
             .is_err());
@@ -1873,13 +1781,11 @@ mod tests {
         assert_eq!(throttle.policy(), OverflowPolicy::EvictSoonestExpiring);
         let t0 = 40_000_u64;
 
-        // Saturate "ip-limited" FIRST (earliest timestamp t0) so old EvictSoonest would evict it first.
         for _ in 0..limit {
             assert_eq!(throttle.check_up_to("ip-limited", t0, limit), Ok(()));
         }
         assert!(throttle.check_up_to("ip-limited", t0, limit).is_err());
 
-        // Fill remaining cap slots with under-limit keys at newer timestamps.
         for i in 1..cap {
             assert_eq!(
                 throttle.check_up_to(&format!("ip-under-{i}"), t0 + i as u64, limit),
@@ -1888,8 +1794,6 @@ mod tests {
         }
         assert_eq!(throttle.len(), cap);
 
-        // Flood 2*cap brand-new keys: under-limit keys rotate out, memory stays bounded at cap,
-        // and the pinned saturated key "ip-limited" MUST NEVER be evicted or reset!
         for j in 0..(2 * cap) {
             assert_eq!(
                 throttle.check_up_to(&format!("ip-flood-{j}"), t0 + 10 + j as u64, limit),
@@ -1903,7 +1807,6 @@ mod tests {
             "L-87: saturated key must stay pinned through 2x-cap flood"
         );
 
-        // Now saturate EVERY slot in the map so all `cap` keys are pinned.
         let all_pinned = LoginThrottle::with_max_keys(cap);
         for i in 0..cap {
             let k = format!("ip-pin-{i}");
@@ -1914,27 +1817,23 @@ mod tests {
         }
         assert_eq!(all_pinned.len(), cap);
 
-        // With every key pinned, a new unknown key MUST be rejected with Retry-After and NOT inserted.
         let retry = all_pinned
             .check_up_to("ip-new-while-all-pinned", t0 + 10, limit)
             .expect_err("L-87: all-pinned map must reject new keys");
         assert_eq!(retry, LOGIN_WINDOW_SECS - 10);
         assert_eq!(all_pinned.len(), cap);
 
-        // All originally pinned keys remain saturated.
         for i in 0..cap {
             assert!(all_pinned
                 .check_up_to(&format!("ip-pin-{i}"), t0 + 10, limit)
                 .is_err());
         }
 
-        // Once the earliest pinned key's window expires, stale pruning frees a slot cleanly.
         assert_eq!(
             all_pinned.check_up_to("ip-after-expiry", t0 + LOGIN_WINDOW_SECS, limit),
             Ok(())
         );
         assert_eq!(all_pinned.len(), cap);
-        // Newer pinned keys (t0 + 1..cap) are still within window and still limited.
         assert!(all_pinned
             .check_up_to("ip-pin-1", t0 + LOGIN_WINDOW_SECS, limit)
             .is_err());

@@ -1,5 +1,3 @@
-//! Multi-admin membership integration tests (serial DB).
-
 use crate::club::{
     auth::hash_password,
     db::{now_ms, ClubDb},
@@ -307,7 +305,6 @@ async fn pilot_invite_and_accept_creates_active_pilot_and_audit() {
     .unwrap();
     assert_eq!(invite_audit_count, 1);
 
-    // Even if invoked through the legacy accept_admin_invite wrapper, role stays pilot.
     let accept = db.accept_admin_invite(&raw, now).await.unwrap();
     assert_eq!(accept.club_id, club);
     assert_eq!(accept.purpose, PILOT_INVITE_PURPOSE);
@@ -350,7 +347,6 @@ async fn pilot_invite_approves_pending_pilot_and_preserves_existing_admin() {
     let (inviter, _) = insert_admin(&db, &club, "inv-pres@test", "Inv").await;
     let now = now_ms();
 
-    // 1) Pending pilot linked to account -> approved as pilot (not admin).
     let pending_email = "pending-pilot-inv@test";
     let pending_acct = db
         .ensure_account_for_email(pending_email, None, now)
@@ -384,7 +380,6 @@ async fn pilot_invite_approves_pending_pilot_and_preserves_existing_admin() {
     assert_eq!(m_status, "active");
     assert_eq!(p_status, "approved");
 
-    // 2) Existing approved admin invited as pilot -> stays admin.
     let existing_admin = "already-admin-inv@test";
     let raw_adm = db
         .invite_membership(&club, existing_admin, &inviter, "admin", now)

@@ -1,5 +1,3 @@
-//! Import `FLIGHT_VIS_DEVICE_TOKENS_FILE` into club `devices` for matching pilots (idempotent).
-
 use crate::club::{
     auth::{digest_token, new_id},
     db::{now_ms, ClubDb, DbError},
@@ -7,7 +5,6 @@ use crate::club::{
 
 const IMPORT_LABEL: &str = "imported";
 
-/// Lines: `token=pilot_email` (same shape as live ingest token files; value is pilot email).
 pub(crate) fn parse_import_lines(raw: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for line in raw.lines() {

@@ -107,7 +107,6 @@ test.describe("kiosk account session and two-window admin sync", () => {
     screenPage.on("pageerror", (err) => screenErrors.push(String(err)));
 
     try {
-      // 1. Open admin page and kiosk screen in two pages sharing one browser context.
       await adminPage.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       await screenPage.goto("/club-screen.html", { waitUntil: "networkidle" });
 
@@ -115,7 +114,6 @@ test.describe("kiosk account session and two-window admin sync", () => {
       await expect(screenPage.locator('[data-testid="kiosk-map"]')).toBeVisible({ timeout: 15_000 });
       await expect(screenPage.locator("#btn-local-qr")).toBeVisible({ timeout: 10_000 });
 
-      // Both stay authenticated across multiple navigations and reloads.
       await adminPage.reload({ waitUntil: "networkidle" });
       await expect(adminPage).toHaveURL(/\/club-admin-map\.html/);
       await adminPage.goto("/club-admin-types.html", { waitUntil: "networkidle" });
@@ -125,7 +123,6 @@ test.describe("kiosk account session and two-window admin sync", () => {
       await expect(screenPage).toHaveURL(/\/club-screen\.html/);
       await expect(screenPage.locator('[data-testid="kiosk-map"]')).toBeVisible({ timeout: 15_000 });
 
-      // 2. Live screen layout save -> screen refetches promptly (< 2s) via BroadcastChannel/storage.
       await adminPage.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
       const layoutRefetchPromise = screenPage.waitForRequest(
         (req) => req.url().includes("/api/display/kiosk-layout") && !req.url().includes("/stream"),
@@ -139,7 +136,6 @@ test.describe("kiosk account session and two-window admin sync", () => {
       await adminPage.mouse.up();
       await layoutRefetchPromise;
 
-      // Also verify tail filter save on admin map triggers prompt /api/display/map refetch on screen.
       await adminPage.goto("/club-admin-map.html", { waitUntil: "networkidle" });
       const mapRefetchPromise = screenPage.waitForRequest(
         (req) => req.url().includes("/api/display/map"),
@@ -151,7 +147,6 @@ test.describe("kiosk account session and two-window admin sync", () => {
       });
       await mapRefetchPromise;
 
-      // 3. Logout in the admin window cleanly redirects the screen to /login?next=/club-screen.html with no error loop.
       let loginNavigations = 0;
       screenPage.on("framenavigated", (frame) => {
         if (frame === screenPage.mainFrame() && frame.url().includes("/login")) {
@@ -168,7 +163,6 @@ test.describe("kiosk account session and two-window admin sync", () => {
         timeout: process.env.CI ? 90_000 : 45_000,
       });
 
-      // Wait briefly to confirm no redirect/error loop occurs after reaching /login.
       await screenPage.waitForTimeout(800);
       expect(loginNavigations).toBe(1);
       expect(screenErrors).toEqual([]);

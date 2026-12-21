@@ -7,7 +7,6 @@ describe("loadAppShellState", () => {
   });
 
   it("returns null when Node fetch rejects relative /api URLs (no throw)", async () => {
-    // Match CI: real undici fetch cannot parse "/api/account/me" without a base URL.
     vi.stubGlobal("fetch", (input: RequestInfo | URL) =>
       Promise.reject(new TypeError(`Failed to parse URL from ${String(input)}`)),
     );
@@ -57,7 +56,6 @@ describe("loadAppShellState", () => {
     expect(shell).not.toBeNull();
     expect(shell?.email).toBe("pilot@club.cl");
     expect(shell?.role).toBe("admin");
-    // Shell badge uses access-request count only (not pilots).
     expect(shell?.pendingRequests).toBe(2);
   });
 });

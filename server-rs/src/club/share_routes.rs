@@ -1,4 +1,3 @@
-//! Direct pilot flight share links (`/s/{token}`) — separate from public map tracks.
 use crate::club::{
     db::{ShareCreateError, ShareRevokeError},
     qr,

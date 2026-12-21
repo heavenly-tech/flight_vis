@@ -245,7 +245,6 @@ test("draw window loads stubbed imagery and terrain tiles (20 km and 80 km)", as
       });
       terrain += 1;
     } catch {
-      // counted via onReq if tile traffic already happened
     }
     await page.waitForTimeout(4_000);
     page.off("request", onReq);

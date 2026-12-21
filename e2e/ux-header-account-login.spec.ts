@@ -49,12 +49,10 @@ test("admin header shows active club, active tab pill, Mis clubes + Mi cuenta li
   await expect(headerBar.locator('a[href="/account.html"]')).toHaveText("Mi cuenta");
   await expect(page.locator("#admin-header-logout")).toHaveText("Cerrar sesión");
 
-  // Nav must not contain the old "Iniciar sesión" link.
   const nav = page.locator("nav.admin-nav");
   await expect(nav.locator('a[href*="login"]')).toHaveCount(0);
   await expect(nav).not.toContainText("Iniciar sesión");
 
-  // Active tab has aria-current="page" and solid pill styling.
   const activeTab = nav.locator('a[aria-current="page"]');
   await expect(activeTab).toHaveCount(1);
   await expect(activeTab).toHaveAttribute("href", "/club-admin-types.html");
@@ -65,7 +63,6 @@ test("admin header shows active club, active tab pill, Mis clubes + Mi cuenta li
   expect(pillColors.bg).toBe("rgb(236, 235, 255)");
   expect(pillColors.fg).toBe("rgb(21, 19, 42)");
 
-  // Navigating to another admin tab updates aria-current="page" and keeps the club header.
   await Promise.all([
     page.waitForURL(/\/club-admin-tails\.html/),
     nav.locator('a[href="/club-admin-tails.html"]').click(),
@@ -76,7 +73,6 @@ test("admin header shows active club, active tab pill, Mis clubes + Mi cuenta li
   );
   await expect(page.locator("#admin-header-club")).toHaveText(`Club: ${clubName}`);
 
-  // Clicking Cerrar sesión POSTs /api/account/logout, returns to /login, and clears both sessions.
   await Promise.all([
     page.waitForURL(/\/login/),
     page.locator("#admin-header-logout").click(),
@@ -88,7 +84,6 @@ test("admin header shows active club, active tab pill, Mis clubes + Mi cuenta li
   expect(clubAfter.ok()).toBeTruthy();
   expect((await clubAfter.json()).pilot).toBeNull();
 
-  // Visiting an admin page after logout redirects to /login.
   await page.goto("/club-admin-types.html", { waitUntil: "load" });
   await expect(page).toHaveURL(/\/login\?/);
   expect(new URL(page.url()).searchParams.get("next")).toBe("/club-admin-types.html");
@@ -108,7 +103,6 @@ test("Mi cuenta opens /account.html and saving password shows Contraseña guarda
   await expect(page.locator("#email-line")).toHaveText("admin@demo.test");
   await expect(page.locator('a[href="/account-clubs.html"]')).toHaveText("Mis clubes");
 
-  // Intercept password mutation so parallel --repeat-each workers never revoke each other's sessions.
   let postedBody: { current_password?: string; password?: string } | null = null;
   await page.route("**/api/account/password", async (route) => {
     expect(route.request().method()).toBe("POST");
@@ -182,7 +176,6 @@ test("at 390px admin nav is a single horizontally scrollable row with no page ov
 test("Cerrar sesión from admin header also clears legacy fv_session cookie", async ({ page }) => {
   await loginAdminWithAccountSession(page);
 
-  // Capture the exact Set-Cookie emitted by legacy POST /logout for attribute parity.
   const legacyLogoutProbe = await page.request.post("/logout", {
     headers: { Accept: "application/json" },
   });
@@ -196,11 +189,6 @@ test("Cerrar sesión from admin header also clears legacy fv_session cookie", as
 
   await page.goto("/club-admin-types.html", { waitUntil: "networkidle" });
 
-  // Obtain a real legacy fv_session when FLIGHT_VIS_PASSWORD is configured on the server;
-  // otherwise (default dev-ui/CI server where FLIGHT_VIS_PASSWORD is unset), seed a browser
-  // fv_session cookie so Set-Cookie parity and browser cookie eviction are still verified.
-  // The full signed POST /login -> legacyAuthenticated=true -> logout -> false flow is also
-  // covered unconditionally by cargo test in server-rs/src/club/api_tests.rs.
   const authBefore = (await (await page.request.get("/api/auth/me")).json()) as {
     configured?: boolean;
     legacyAuthenticated?: boolean;

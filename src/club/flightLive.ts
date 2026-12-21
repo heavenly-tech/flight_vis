@@ -84,7 +84,6 @@ async function run(): Promise<void> {
         const flight = await fixesToFlight(chunk, { name: t("flight.liveTitle") });
         await viewer.setFlight(flight, "altitude", undefined, true);
       } catch {
-        /* keepalive */
       }
     })();
   });

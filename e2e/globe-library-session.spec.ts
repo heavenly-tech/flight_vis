@@ -13,7 +13,6 @@ test("globe library panel opens for a signed-in club session", async ({ page }) 
   const authBody = await authMe.json();
   expect(authBody.authenticated).toBe(true);
 
-  // Disk library list answers JSON (not the SPA HTML, no redirect).
   const flights = await page.request.get("/api/flights");
   expect(flights.ok()).toBeTruthy();
   expect(flights.headers()["content-type"] ?? "").toContain("application/json");
@@ -21,10 +20,7 @@ test("globe library panel opens for a signed-in club session", async ({ page }) 
   expect(Array.isArray(flightsBody)).toBe(true);
 
   await page.goto("/");
-  // Auth is resolved during boot before the library panel is interactive.
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
-  // Boot auto-opens the library for a signed-in pilot, and #btn-library toggles,
-  // so wait for the auto-open and only click when the panel stayed closed.
   const panel = page.locator("#library-panel");
   try {
     await panel.waitFor({ state: "visible", timeout: 5_000 });
@@ -77,8 +73,6 @@ test("library hides remote delete button when canManageLibrary is false", async 
 
   await page.goto("/");
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
-  // Boot auto-opens the library for a signed-in pilot, and #btn-library toggles,
-  // so wait for the auto-open and only click when the panel stayed closed.
   const panel = page.locator("#library-panel");
   try {
     await panel.waitFor({ state: "visible", timeout: 5_000 });
@@ -148,8 +142,6 @@ test("library delete dialog updates #delete-title and deletes when canManageLibr
 
   await page.goto("/");
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
-  // Boot auto-opens the library for a signed-in pilot, and #btn-library toggles,
-  // so wait for the auto-open and only click when the panel stayed closed.
   const panel = page.locator("#library-panel");
   try {
     await panel.waitFor({ state: "visible", timeout: 5_000 });

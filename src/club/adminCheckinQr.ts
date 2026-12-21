@@ -90,7 +90,6 @@ export function mountAdminCheckinQrPhonePanel(): AdminCheckinQrPhoneMount | null
         setVisible(false, "consumed");
       }
     } catch {
-      /* ignore */
     }
   }
 

@@ -85,7 +85,6 @@ describe("globeScene pure options & quality governor", () => {
     expect(gov.step(40)).toBe(true);
     expect(gov.getLevel()).toBe(1);
 
-    // Streak resets on neutral fps
     expect(gov.step(40)).toBe(false);
     expect(gov.step(55)).toBe(false);
     expect(gov.step(40)).toBe(false);
@@ -93,12 +92,10 @@ describe("globeScene pure options & quality governor", () => {
     expect(gov.step(40)).toBe(true);
     expect(gov.getLevel()).toBe(QUALITY_LEVELS.length - 1);
 
-    // Already at lowest quality
     expect(gov.step(20)).toBe(false);
     expect(gov.step(20)).toBe(false);
     expect(gov.getLevel()).toBe(QUALITY_LEVELS.length - 1);
 
-    // 5 consecutive ticks > 57 fps step back up
     for (let i = 0; i < 4; i += 1) {
       expect(gov.step(60)).toBe(false);
     }

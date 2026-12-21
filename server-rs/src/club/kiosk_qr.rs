@@ -1,5 +1,3 @@
-//! Viewport-relative check-in QR placement for club kiosk screens.
-
 pub const KIOSK_QR_MIN: f64 = 0.18;
 pub const KIOSK_QR_MAX: f64 = 0.50;
 pub const KIOSK_QR_MARGIN: f64 = 0.02;
@@ -10,7 +8,6 @@ pub const KIOSK_DRAW_DISTANCE_KM_MAX: i32 = 80;
 pub const KIOSK_DRAW_DISTANCE_KM_DEFAULT: i32 = 20;
 pub const KIOSK_DRAW_DISTANCE_KM_STEP: i32 = 5;
 
-/// Snap to 5 km steps and clamp 5..80 (invalid/absent values map to default).
 pub fn clamp_kiosk_draw_distance_km(km: Option<i32>) -> i32 {
     let raw = km.unwrap_or(KIOSK_DRAW_DISTANCE_KM_DEFAULT);
     if raw < KIOSK_DRAW_DISTANCE_KM_MIN {
@@ -29,7 +26,6 @@ pub struct KioskQrLayout {
     pub size: f64,
 }
 
-/// Width/height of the square QR in normalized viewport fractions.
 pub fn qr_footprint_fractions(aspect: f64, size: f64) -> (f64, f64) {
     let aspect = aspect.max(0.05);
     let (w, h) = if aspect >= 1.0 {
@@ -41,7 +37,6 @@ pub fn qr_footprint_fractions(aspect: f64, size: f64) -> (f64, f64) {
     (size * short / w, size * short / h)
 }
 
-/// Clamp x/y/size so the square stays inside the viewport (PATCH policy: clamp, never 400).
 pub fn clamp_kiosk_qr_layout(x: f64, y: f64, size: f64, aspect: f64) -> KioskQrLayout {
     let size = size.clamp(KIOSK_QR_MIN, KIOSK_QR_MAX);
     let (sw, sh) = qr_footprint_fractions(aspect, size);

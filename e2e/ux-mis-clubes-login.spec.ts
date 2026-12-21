@@ -20,7 +20,6 @@ test("Mis clubes auto-activates sole active club, hides Continuar without next, 
   await stubArcgisTiles(page);
   await loginAccount(page, "admin@demo.test");
 
-  // Confirm activeMembershipId starts null right after password login.
   const beforeMe = await (await page.request.get("/api/account/me")).json();
   expect(beforeMe.activeMembershipId).toBeNull();
 
@@ -30,25 +29,21 @@ test("Mis clubes auto-activates sole active club, hides Continuar without next, 
       try {
         switchBodies.push(req.postDataJSON() as { membershipId?: string });
       } catch {
-        /* ignore */
       }
     }
   });
 
   await page.goto("/account-clubs.html", { waitUntil: "networkidle" });
 
-  // Signed-in email shown at top; manual-slug form and button removed.
   await expect(page.locator("#account-email")).toHaveText("admin@demo.test");
   await expect(page.locator("#admin-panel")).toHaveCount(0);
   await expect(page.locator("#admin-open")).toHaveCount(0);
 
-  // Continuar is hidden without ?next= (Visor global link stays).
   await expect(page.locator("#continue-globe")).toBeHidden();
   await expect(page.locator('.auth-card-actions a[href="/"]')).toBeVisible();
   await expect(page.locator('.auth-card-actions a[href="/account.html"]')).toHaveText("Contraseña de cuenta");
   await expect(page.locator("#logout-btn")).toHaveText("Cerrar sesión");
 
-  // Sole active membership was auto-activated and visibly marked with Club actual badge.
   const activeAdminCard = page.locator("li.club-card.is-current").first();
   await expect(activeAdminCard).toBeVisible();
   await expect(activeAdminCard.locator(".club-current-badge")).toHaveText("Club actual");
@@ -57,18 +52,15 @@ test("Mis clubes auto-activates sole active club, hides Continuar without next, 
   await expect(activeAdminCard).not.toContainText("(activo)");
   expect(switchBodies.length).toBeGreaterThanOrEqual(1);
 
-  // Continuar also stays hidden when ?next=/ (default).
   await page.goto("/account-clubs.html?next=%2F", { waitUntil: "networkidle" });
   await expect(page.locator("#continue-globe")).toBeHidden();
 
-  // Clicking Contraseña de cuenta opens /account.html.
   await Promise.all([
     page.waitForURL(/\/account\.html/),
     page.locator('.auth-card-actions a[href="/account.html"]').click(),
   ]);
   await expect(page.locator("#email-line")).toHaveText("admin@demo.test");
 
-  // Go back to Mis clubes and click Administrar -> enters /club-admin-map.html without typing a slug.
   await Promise.all([
     page.waitForURL(/\/account-clubs\.html/),
     page.locator('a[href="/account-clubs.html"]').click(),
@@ -89,8 +81,6 @@ test("Mis clubes shows Continuar for explicit non-default ?next=, handles multi-
 }) => {
   await loginAccount(page, "admin@demo.test");
 
-  // Mock multi-club /api/account/me (two active clubs + one pending, none active yet) so we can test
-  // no auto-activate, pilot selection, admin switch with membershipId, and Continuar.
   let activeId: string | null = null;
   const switchCalls: string[] = [];
   await page.route("**/api/account/me", async (route) => {
@@ -126,19 +116,16 @@ test("Mis clubes shows Continuar for explicit non-default ?next=, handles multi-
   expect(switchCalls).toEqual([]);
   await expect(page.locator(".club-current-badge")).toHaveCount(0);
 
-  // Pilot card shows Piloto role + Usar este club; clicking activates it and marks Club actual.
   const pilotCard = page.locator('li.club-card[data-membership-id="mem-pilot-1"]');
   await expect(pilotCard.locator(".club-card-meta")).toHaveText("Piloto · activo");
   await pilotCard.locator(".club-card-select").click();
   await expect(pilotCard.locator(".club-current-badge")).toHaveText("Club actual");
   expect(switchCalls).toEqual(["mem-pilot-1"]);
 
-  // Pending card shows status with no action buttons.
   const pendCard = page.locator('li.club-card[data-membership-id="mem-pend-3"]');
   await expect(pendCard.locator(".club-card-meta")).toHaveText("Piloto · pendiente");
   await expect(pendCard.locator("button")).toHaveCount(0);
 
-  // Clicking Continuar when none is active activates first active membership and goes to ?next=.
   activeId = null;
   switchCalls.length = 0;
   await page.reload({ waitUntil: "networkidle" });
@@ -149,7 +136,6 @@ test("Mis clubes shows Continuar for explicit non-default ?next=, handles multi-
   ]);
   expect(switchCalls).toEqual(["mem-pilot-1"]);
 
-  // Return to Mis clubes and test real Cerrar sesión against the backend.
   await page.unroute("**/api/account/me");
   await page.unroute("**/api/account/switch-club");
   await page.goto("/account-clubs.html", { waitUntil: "networkidle" });
@@ -167,7 +153,6 @@ test("password-mode login shows password lead (SSR and JS), collapsed Android pa
   page,
   browser,
 }) => {
-  // 1. Direct SSR load without JS (es-CL).
   const noJsCtx = await browser.newContext({
     javaScriptEnabled: false,
     locale: "es-CL",
@@ -184,7 +169,6 @@ test("password-mode login shows password lead (SSR and JS), collapsed Android pa
   await expect(noJsPage.locator("#register-pilot")).not.toHaveClass(/\bprimary\b/);
   await noJsCtx.close();
 
-  // 2. Direct SSR load without JS (en-US) also localizes password lead with no flash.
   const enNoJsCtx = await browser.newContext({
     javaScriptEnabled: false,
     locale: "en-US",
@@ -197,7 +181,6 @@ test("password-mode login shows password lead (SSR and JS), collapsed Android pa
   await expect(enNoJsPage.locator("#legacy-details")).not.toHaveAttribute("open", /.*/);
   await enNoJsCtx.close();
 
-  // 3. Interactive toggle on /login with JS: magic -> password -> magic.
   await page.goto("/login", { waitUntil: "networkidle" });
   await expect(page.locator("#login-lead")).toHaveText(
     "Ingresa tu correo y te enviaremos un enlace para iniciar sesión.",
@@ -212,7 +195,6 @@ test("password-mode login shows password lead (SSR and JS), collapsed Android pa
   await expect(page.locator("#legacy-details")).not.toHaveAttribute("open", /.*/);
   await expect(page.locator("#legacy-submit")).toBeHidden();
 
-  // Expanding summary reveals the legacy submit button.
   await page.locator("#legacy-details summary").click();
   await expect(page.locator("#legacy-submit")).toBeVisible();
 

@@ -1,11 +1,7 @@
-//! GPX serialization for club flights and account-library globe export.
-
 use crate::live::{LiveFix, ALT_REF_WGS84_ELLIPSOID};
 use time::{Duration, OffsetDateTime};
 
-/// Namespace written by FlightVis clients (canonical).
 pub const FV_GPX_NS: &str = "https://flight.heavenly.cl/xmlns/gpx/1";
-/// Legacy namespace still accepted on import and older exports.
 pub const FV_GPX_NS_LEGACY: &str = "http://flight_vis.local/gpx/1";
 
 pub fn cap_library_title(raw: &str) -> String {

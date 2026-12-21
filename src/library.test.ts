@@ -190,7 +190,6 @@ describe("library delete modal ID alignment and canManageLibrary gating", () => 
     expect(document.querySelectorAll("#library-list .library-item-actions")).toHaveLength(0);
     expect(document.querySelectorAll("#library-list .chip.danger")).toHaveLength(0);
 
-    // Even if a dialog was opened while permitted and rights are then revoked, submit must no-op.
     auth = { authenticated: true, configured: true, canManageLibrary: true };
     lib.setAuth(auth);
     await vi.waitFor(() => expect(document.querySelectorAll("#library-list .chip.danger")).toHaveLength(1));
@@ -199,7 +198,6 @@ describe("library delete modal ID alignment and canManageLibrary gating", () => 
     const deleteDialog = document.querySelector<HTMLDialogElement>("#delete-dialog")!;
     expect(deleteDialog.hasAttribute("open")).toBe(true);
 
-    // Revoke permission without closing the dialog first: submit handler must be a strict no-op.
     auth = { authenticated: true, configured: true, canManageLibrary: false };
     const deleteForm = document.querySelector<HTMLFormElement>("#delete-form")!;
     const okBtn = deleteForm.querySelector<HTMLButtonElement>('button[value="ok"]')!;
@@ -209,7 +207,6 @@ describe("library delete modal ID alignment and canManageLibrary gating", () => 
     expect(deleteRequests).toEqual([]);
     expect(onDeleted).not.toHaveBeenCalled();
 
-    // Calling setAuth with canManageLibrary=false closes any open remote delete dialog and hides buttons.
     auth = { authenticated: true, configured: true, canManageLibrary: true };
     lib.setAuth(auth);
     await vi.waitFor(() => expect(document.querySelectorAll("#library-list .chip.danger")).toHaveLength(1));

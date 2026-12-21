@@ -1,5 +1,3 @@
-//! Distress alerts: isolation, emergency copy, kiosk feed, ops auth.
-
 use crate::club::auth::{self, ACCOUNT_COOKIE};
 use crate::club::emergency_numbers::{
     default_emergency_numbers, distress_backup_disclaimer_es, parse_emergency_numbers_json,
@@ -127,7 +125,6 @@ async fn kiosk_sees_club_distress_public_map_does_not() {
 
     let alert_uuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
 
-    // Pilot bearer would need account; use direct db insert for map feed isolation
     sqlx::query(
         "INSERT INTO distress_alerts (id, account_id, club_id, alert_uuid, status, last_t_ms,
          last_lat, last_lon, app_version, created_at, updated_at)
@@ -258,7 +255,6 @@ fn cookie_pair_from_set_cookie(headers: &axum::http::HeaderMap, cookie_name: &st
         .unwrap_or_else(|| panic!("missing {cookie_name} Set-Cookie"))
 }
 
-/// `/api/me/distress` resolves the caller by account id (session or linked pilot), not club cookie alone.
 async fn link_pilot_to_verified_account(db: &ClubDb, pilot_id: &str, email: &str) {
     let now = now_ms();
     let acct_id = db

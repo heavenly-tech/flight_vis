@@ -1,8 +1,4 @@
-/**
- * Manual / agent artifact capture with REAL Cesium (no VITE_E2E_SKIP_GLOBE).
- * Run: FV_KIOSK_ARTIFACT_DIR=artifacts/kiosk npm run capture:kiosk-cesium
- * Split into independent tests so Playwright workers can capture in parallel.
- */
+
 import { expect, test } from "@playwright/test";
 import {
   KIOSK_ARTIFACT_DIR,

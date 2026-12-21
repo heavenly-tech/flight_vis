@@ -1,7 +1,6 @@
 import { KIOSK_MAP_FOLLOW_IDLE_MS } from "./kioskMapPan";
 import type { KioskViewResult } from "./kioskMapView";
 
-/** Re-export kiosk idle constant for globe follow reset (named in specs). */
 export const KIOSK_GLOBE_FOLLOW_IDLE_MS = KIOSK_MAP_FOLLOW_IDLE_MS;
 
 export type KioskGlobeInitFailureReason = "webgl_unavailable" | "cesium_init_failed";
@@ -26,10 +25,6 @@ export type KioskGlobeCameraTarget =
   | { kind: "aircraft"; focusKey: string; lat: number; lon: number }
   | { kind: "overview" };
 
-/**
- * Picks the camera rig target from focus state and aircraft count.
- * When follow is paused (manual orbit), the caller keeps the current rig.
- */
 export function resolveKioskGlobeCameraTarget(opts: {
   focusedKey: string | null;
   base: { lat: number; lon: number } | null;
@@ -55,7 +50,6 @@ export function resolveKioskGlobeCameraTarget(opts: {
   return null;
 }
 
-/** Mirrors 2D `data-view` for tests and accessibility hooks. */
 export function kioskGlobeDataView(
   view: Pick<KioskViewResult, "viewType"> | null,
 ): KioskViewResult["viewType"] | "unknown" {

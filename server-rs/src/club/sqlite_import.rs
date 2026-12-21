@@ -1,4 +1,3 @@
-//! One-shot import of legacy `{FLIGHT_DATA}/club.sqlite` into Postgres.
 use crate::club::database::{self, DbConnectError};
 use rusqlite::{Connection, OpenFlags};
 use sqlx::PgPool;

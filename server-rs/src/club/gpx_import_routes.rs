@@ -1,5 +1,3 @@
-//! `POST /api/me/flights/import` — account-scoped GPX import into the pilot flight library.
-
 use super::db::{normalize_free_tail, now_ms};
 use super::db_gpx_import::{GpxImportCommit, GpxImportError, GpxImportResult};
 use super::gpx_parse::{
@@ -63,9 +61,6 @@ pub(crate) fn normalize_client_uuid(raw: &str) -> Option<String> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/me/flights/import", post(import_my_flight_gpx))
-        // Same 10 MiB cap as `to_bytes` below. The handler applies this limit
-        // only after auth, the flight uuid, and the rate limits; `disable()`
-        // would leave the framework limit unbounded.
         .layer(DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES))
 }
 
@@ -83,7 +78,6 @@ fn too_large() -> (StatusCode, Json<serde_json::Value>) {
     )
 }
 
-/// `Content-Length` above [`GPX_IMPORT_MAX_BYTES`], including a digit string that does not fit in `u64`.
 fn content_length_over_cap(headers: &HeaderMap) -> bool {
     headers.get_all(header::CONTENT_LENGTH).iter().any(|value| {
         let Ok(text) = value.to_str() else {
@@ -175,8 +169,6 @@ async fn import_my_flight_gpx(
     client_ip: ClientIp,
     request: Request<Body>,
 ) -> impl IntoResponse {
-    // Header checks and throttles run before any body poll. `Content-Length` and a
-    // known exact size are rejected here; chunked bodies are capped while streaming.
     let headers = request.headers().clone();
     let Some(db) = club_db(&state) else {
         return (
@@ -252,9 +244,6 @@ async fn import_my_flight_gpx(
         return too_large().into_response();
     }
 
-    // `DefaultBodyLimit::max(GPX_IMPORT_MAX_BYTES)` on this route. `to_bytes`
-    // applies the same cap again so a chunked body with no `Content-Length`
-    // still stops at 10 MiB.
     let body = request.into_limited_body();
     let body = match to_bytes(body, GPX_IMPORT_MAX_BYTES).await {
         Ok(b) => b,

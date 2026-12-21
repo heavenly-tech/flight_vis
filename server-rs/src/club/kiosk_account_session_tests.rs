@@ -1,6 +1,3 @@
-//! Integration tests for account-session kiosk auth, role/club scoping,
-//! removed display-token endpoints (404), sliding session renewal, and migration 000028.
-
 use crate::club::auth::{
     digest_token, hash_password, new_id, ACCOUNT_COOKIE, COOKIE, SESSION_RENEW_THROTTLE_SEC,
     SESSION_TTL_SEC,
@@ -363,7 +360,6 @@ async fn signed_out_kiosk_pages_redirect_safely_and_apis_return_401() {
         Some(format!("/login?next=%2Fc%2F{slug_a}%2Fscreen").as_str())
     );
 
-    // Open redirect / CRLF / backslash in query must be rejected by safe_next.
     for bad_uri in [
         "/club-screen.html?x=%0d%0aSet-Cookie:evil=1",
         "/club-screen.html?x=\\evil.com",
@@ -441,7 +437,6 @@ async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
     let admin_b = fx.admin_b_account_cookie.clone();
     let admin_a = fx.admin_a_account_cookie.clone();
 
-    // Seed an active club-visibility flight in Club A to verify Club B never sees Club A's aircraft.
     let now = now_ms();
     let type_id = fx.club.upsert_type(&fx.club_a_id, "C172").await.unwrap();
     let _ = type_id;
@@ -491,7 +486,6 @@ async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
     .await
     .unwrap();
 
-    // Admin B visiting /c/{club_a}/screen -> 403 Forbidden, no screen HTML.
     let (st, _, body) = send(
         &mut fx.router,
         "GET",
@@ -504,7 +498,6 @@ async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
     assert!(!body.contains("kiosk-screen"));
     assert!(!body.contains("Club Alfa"));
 
-    // Admin B visiting /c/missing-club-xyz/screen -> 404 Not Found.
     let (st, _, _) = send(
         &mut fx.router,
         "GET",
@@ -515,7 +508,6 @@ async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
-    // Admin B visiting own /c/{club_b}/screen -> 200 OK.
     let (st, _, _) = send(
         &mut fx.router,
         "GET",
@@ -526,7 +518,6 @@ async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // Admin B APIs return ONLY Club B data, never Club A's name/ICAO/aircraft.
     let (st, _, base_body) = send(
         &mut fx.router,
         "GET",
@@ -553,7 +544,6 @@ async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
         "Club B admin saw Club A aircraft: {map_body}"
     );
 
-    // Sanity check: Admin A DOES see CC-ALFA.
     let (st, _, map_a) = send(
         &mut fx.router,
         "GET",
@@ -570,7 +560,6 @@ async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
 async fn old_display_token_endpoints_return_404() {
     let mut fx = setup_kiosk_fx().await;
     let admin_cookie = fx.admin_a_account_cookie.clone();
-    // Ensure dist/index.html exists (SPA fallback must NOT swallow removed /api/* endpoints!).
     assert!(fx.dist_dir.join("index.html").is_file());
 
     let cases = [
@@ -599,7 +588,6 @@ async fn sliding_session_renewal_extends_expires_at_without_rotating_session_id_
     let acct_cookie = fx.admin_a_account_cookie.clone();
     let acct_db_id = digest_token(&acct_raw);
 
-    // 1. Fresh session (< throttle window): no renewal write and no Set-Cookie.
     let (exp_initial, created_initial): (i64, i64) =
         sqlx::query_as("SELECT expires_at, created_at FROM account_sessions WHERE id = $1")
             .bind(&acct_db_id)
@@ -627,7 +615,6 @@ async fn sliding_session_renewal_extends_expires_at_without_rotating_session_id_
             .unwrap();
     assert_eq!(exp_after_fresh, exp_initial);
 
-    // 2. Backdate expires_at past the 5-minute throttle threshold (by 10 minutes) while still valid.
     let backdated_exp = now_ms() + (SESSION_TTL_SEC - SESSION_RENEW_THROTTLE_SEC - 300) * 1000;
     sqlx::query("UPDATE account_sessions SET expires_at = $1 WHERE id = $2")
         .bind(backdated_exp)
@@ -674,7 +661,6 @@ async fn sliding_session_renewal_extends_expires_at_without_rotating_session_id_
         "sliding renewal must never modify created_at"
     );
 
-    // 3. Immediate follow-up request with the SAME cookie succeeds and is throttled (no Set-Cookie).
     let (st2, hdrs2, _) = send(
         &mut fx.router,
         "GET",
@@ -689,7 +675,6 @@ async fn sliding_session_renewal_extends_expires_at_without_rotating_session_id_
         "second immediate request must be throttled"
     );
 
-    // 4. Same sliding renewal works for fv_club_session too, without rotating session id.
     let club_raw = fx.admin_a_club_sess_raw.clone();
     let club_cookie = fx.admin_a_club_cookie.clone();
     let club_db_id = digest_token(&club_raw);
@@ -730,7 +715,6 @@ async fn sliding_session_renewal_extends_expires_at_without_rotating_session_id_
 async fn migration_000028_drops_display_sessions_on_fresh_and_populated_db() {
     let db = ClubDb::open_test().await.unwrap();
 
-    // 1. Fresh DB after sqlx migrations must NOT have display_sessions table.
     let exists_after_fresh: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM information_schema.tables
@@ -745,7 +729,6 @@ async fn migration_000028_drops_display_sessions_on_fresh_and_populated_db() {
         "display_sessions must be dropped by migration 000028"
     );
 
-    // 2. Simulate an existing DB that still had display_sessions with rows, then run 000028 SQL.
     let club_id = db.default_club_id().await.unwrap();
     let pilot_id = new_id();
     let now = now_ms();
@@ -790,7 +773,6 @@ async fn migration_000028_drops_display_sessions_on_fresh_and_populated_db() {
 
     let migration_sql = include_str!("../../migrations/000028_drop_display_sessions.sql");
     sqlx::query(migration_sql).execute(&db.pool).await.unwrap();
-    // Idempotent if re-executed.
     sqlx::query(migration_sql).execute(&db.pool).await.unwrap();
 
     let exists_after_drop: bool = sqlx::query_scalar(

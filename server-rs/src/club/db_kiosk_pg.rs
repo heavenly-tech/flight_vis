@@ -9,8 +9,6 @@ use crate::club::{
 use serde::Serialize;
 use sqlx::Row;
 
-/// Validates and normalizes base aerodrome data.
-/// Returns (icao, lat, lon) on success, or an error string.
 pub fn validate_base_aerodrome(
     icao: Option<&str>,
     lat: Option<f64>,
@@ -18,7 +16,6 @@ pub fn validate_base_aerodrome(
 ) -> Result<(String, f64, f64), &'static str> {
     let icao = icao.map(|s| s.trim().to_ascii_uppercase());
 
-    // Validate ICAO
     let icao_str = match icao {
         Some(ref s) if !s.is_empty() => {
             if !validate_icao(s) {
@@ -30,13 +27,11 @@ pub fn validate_base_aerodrome(
         None => return Err("invalid icao"),
     };
 
-    // Validate lat
     let lat_val = match lat {
         Some(l) if l.is_finite() && (-90.0..=90.0).contains(&l) => l,
         _ => return Err("invalid lat"),
     };
 
-    // Validate lon
     let lon_val = match lon {
         Some(l) if l.is_finite() && (-180.0..=180.0).contains(&l) => l,
         _ => return Err("invalid lon"),
@@ -220,8 +215,6 @@ impl ClubDb {
         Ok(())
     }
 
-    /// Get the club's base aerodrome (icao, lat, lon).
-    /// Returns null values when missing or out of range.
     pub async fn club_base_aerodrome(&self, club_id: &str) -> Result<ClubBaseAerodrome, DbError> {
         let row =
             sqlx::query("SELECT aerodrome_icao, latitude, longitude FROM clubs WHERE id = $1")
@@ -233,7 +226,6 @@ impl ClubDb {
         let lat: Option<f64> = row.try_get(1).ok().flatten();
         let lon: Option<f64> = row.try_get(2).ok().flatten();
 
-        // Return null if coords are out of range
         let lat_valid = lat.is_some_and(|l| l.is_finite() && (-90.0..=90.0).contains(&l));
         let lon_valid = lon.is_some_and(|l| l.is_finite() && (-180.0..=180.0).contains(&l));
 
@@ -250,8 +242,6 @@ impl ClubDb {
         })
     }
 
-    /// Set the club's base aerodrome. Validates inputs.
-    /// Returns the updated base on success.
     pub async fn set_club_base_aerodrome(
         &self,
         club_id: &str,
@@ -259,7 +249,6 @@ impl ClubDb {
         lat: f64,
         lon: f64,
     ) -> Result<ClubBaseAerodrome, DbError> {
-        // Validate inputs
         let (icao_upper, lat_upper, lon_upper) =
             validate_base_aerodrome(Some(icao), Some(lat), Some(lon)).map_err(DbError::protocol)?;
 

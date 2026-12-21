@@ -47,14 +47,12 @@ test.describe("live aircraft trails on admin map and club screen", () => {
     page,
     baseURL,
   }) => {
-    // Sign in as demo admin in the primary browser context.
     const adminLogin = await page.request.post("/api/club/login", {
       data: { email: "admin@demo.test", password: "password12" },
     });
     expect(adminLogin.ok()).toBeTruthy();
     await stubClubLocaleEs(page);
 
-    // Sign in as demo pilot in a separate API context to own and override N101's flight.
     const pilotCtx = await browser.newContext({ baseURL });
 
     let n101FlightId: string | null = null;
@@ -66,7 +64,6 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       });
       expect(pilotLogin.ok()).toBeTruthy();
 
-      // Ensure admin sees all tails and club default starts at 5 min.
       const clearTails = await page.request.post("/api/admin/map/tails", {
         data: { tails: [] },
       });
@@ -77,7 +74,6 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       });
       expect(resetDefault.ok()).toBeTruthy();
 
-      // Locate the two active demo flights (N101 owned by pilot, N202 owned by admin).
       const pilotFlightsRes = await pilotCtx.request.get("/api/me/flights");
       expect(pilotFlightsRes.ok()).toBeTruthy();
       const pilotFlights = (await pilotFlightsRes.json()) as {
@@ -97,7 +93,6 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       expect(n101FlightId, "expected active demo flight for N101").toBeTruthy();
       expect(n202FlightId, "expected active demo flight for N202").toBeTruthy();
 
-      // Set pilot override 2 min on N101, and NULL (use club default = 5 min) on N202.
       const patchN101 = await pilotCtx.request.patch(`/api/flights/${n101FlightId}/trail`, {
         data: { trailMinutes: 2 },
       });
@@ -142,14 +137,12 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       expect(n101LenInitial).toBeGreaterThan(0);
       expect(n202LenInitial).toBeGreaterThan(n101LenInitial);
 
-      // Verify trails canvas actually painted visible stroke pixels on the admin map.
       const adminPainted = await countPaintedCanvasPixels(
         page,
         '[data-testid="admin-map"] [data-trails-canvas]',
       );
       expect(adminPainted).toBeGreaterThan(20);
 
-      // Open club-screen.html in a second page of the same browser context.
       const screenPage = await context.newPage();
       await stubArcgisTiles(screenPage);
       await installForceKiosk2d(screenPage);
@@ -176,7 +169,6 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       );
       expect(screenPainted).toBeGreaterThan(40);
 
-      // Club default trail lives on the settings tab (phase 4 hub).
       await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
       await expect(page.locator("html")).toHaveClass(/fv-i18n-painted/, { timeout: 15_000 });
       await expect(page.locator('#club-trail [data-i18n="admin.trailTitle"]')).toHaveText("Estela");
@@ -198,7 +190,6 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       );
 
       await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
-      // Admin map: N202 (non-override) grows to 15 min with more points; N101 (override 2 min) is unchanged!
       await expect(adminTrailN202).toHaveAttribute("data-trail-minutes", "15", { timeout: 10_000 });
       await expect(adminTrailN101).toHaveAttribute("data-trail-minutes", "2");
       const n202PtsAfter15 = Number(await adminTrailN202.getAttribute("data-trail-points"));
@@ -206,7 +197,6 @@ test.describe("live aircraft trails on admin map and club screen", () => {
       expect(n202PtsAfter15).toBeGreaterThan(n202PtsInitial);
       expect(n101PtsAfter15).toBe(n101PtsInitial);
 
-      // Club screen (second page): picks up the change automatically via notifyKioskRefetch().
       await expect(screenTrailN202).toHaveAttribute("data-trail-minutes", "15", {
         timeout: 10_000,
       });
@@ -236,7 +226,6 @@ test.describe("live aircraft trails on admin map and club screen", () => {
         });
       }
 
-      // Setting club default to Off (0) hides N202's trail while keeping N101's 2-min override.
       await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
       await expect(chipRow.locator("button")).toHaveCount(7);
       await chipRow.locator('button[data-trail-value="0"]').click();
@@ -253,7 +242,6 @@ test.describe("live aircraft trails on admin map and club screen", () => {
 
       await screenPage.close();
     } finally {
-      // Restore demo defaults so repeated runs and other specs stay clean.
       await page.request.patch("/api/admin/club/trail", { data: { trailMinutes: 5 } }).catch(() => {});
       if (n101FlightId) {
         await pilotCtx.request

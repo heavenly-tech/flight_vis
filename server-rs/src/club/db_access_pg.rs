@@ -1,5 +1,3 @@
-//! Access requests and audit — async Postgres (`sqlx`).
-
 use crate::club::access_request::{
     normalize_tail, AccessRequestError, AccessRequestView, AdminAccessRequestView,
 };

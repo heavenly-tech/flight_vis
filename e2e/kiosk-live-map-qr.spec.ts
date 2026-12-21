@@ -73,7 +73,6 @@ test("kiosk map pan pauses follow with QR visible, recenters via button, and res
 
   await wheelKioskMapToPauseFollow(page, kioskMap);
 
-  // Fake clock + Cesium idle timers are flaky on SwiftShader CI; cover idle resume locally only.
   if (process.env.CI) return;
 
   await page.clock.fastForward(followIdleMs - 1_000);

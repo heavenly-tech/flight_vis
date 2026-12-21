@@ -1,5 +1,3 @@
-//! Integration tests for `DELETE /api/admin/club` (hard delete, auth, CSRF, slug confirm, active-club switch).
-
 use crate::club::auth::{self, hash_password, new_id};
 use crate::club::db::now_ms;
 use crate::club::db_club_lifecycle::{ClubDeleteError, ClubSignupError, PENDING_CLUB_TTL_MS};
@@ -412,7 +410,6 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
     let (club_id, orig_slug) = create_live_club(&db, "del-a", owner_email).await;
     let (admin_pid, account_id, admin_mid) = club_admin_ids(&db, &club_id).await;
 
-    // Rename once so club_slug_history + club_slug_registry both hold rows for this club.
     let new_slug = format!("del-a-renamed-{}", &new_id()[..6]);
     db.rename_club_slug(&club_id, &new_slug, Some(&admin_pid), now)
         .await
@@ -421,7 +418,6 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
     let seeded = seed_rich_club_rows(&db, &club_id, &admin_pid, "dela").await;
     let _extra_pilot = seed_member_with_session(&db, &club_id, "member-a@test", "pilot").await;
 
-    // Seed global/email-scoped rows that must NOT be deleted.
     sqlx::query(
         "INSERT INTO email_suppressions (email, reason, created_at) VALUES ($1, 'bounce', $2)",
     )
@@ -483,7 +479,6 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
         "must preserve fv_account_session: {cookies:?}"
     );
 
-    // Club and all club-scoped rows are gone.
     let count = |q: &'static str, id: String| {
         let pool = db.pool.clone();
         async move {
@@ -670,10 +665,8 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
         .await,
         0
     );
-    // Pilot session is invalidated server-side.
     assert!(db.pilot_from_session(&pilot_sess, now).await.is_none());
 
-    // Account, account session (with NULL active_membership_id), and email-scoped tables are preserved.
     let acct_after = db.account_from_session(&acct_sess, now).await;
     assert!(acct_after.is_some(), "account session should survive");
     assert_eq!(acct_after.unwrap().1, None);
@@ -710,7 +703,6 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
         1
     );
 
-    // Tombstone records club id, name, actor account, timestamp, and both current + historical slugs.
     let tombstones = db.list_club_delete_tombstones().await.unwrap();
     assert_eq!(tombstones.len(), 1);
     let tomb = &tombstones[0];
@@ -722,7 +714,6 @@ async fn admin_delete_club_cascades_all_scoped_rows_and_clears_cookies() {
     expected_slugs.sort();
     assert_eq!(tomb.slugs, expected_slugs);
 
-    // Deleted current and historical slugs stay blocked during the cooldown window.
     assert!(db
         .club_slug_globally_taken_at(&new_slug, None, tomb.deleted_at)
         .await
@@ -793,7 +784,6 @@ async fn admin_of_club_b_cannot_delete_club_a() {
         .unwrap();
     let (mut router, db) = http_stack(db).await;
 
-    // Even if caller supplies club A's slug and an extraneous clubId, endpoint only targets active club B.
     let (status, _, _body) = send(
         &mut router,
         Request::builder()
@@ -823,7 +813,6 @@ async fn cross_origin_and_cross_site_csrf_rejected() {
     let cookie = format!("fv_club_session={admin_sess}");
     let (mut router, db) = http_stack(db).await;
 
-    // 1. Mismatched Origin vs Host.
     let (st1, _, body1) = send(
         &mut router,
         Request::builder()
@@ -840,7 +829,6 @@ async fn cross_origin_and_cross_site_csrf_rejected() {
     assert_eq!(st1, StatusCode::FORBIDDEN);
     assert_eq!(body1["error"], "csrf");
 
-    // 2. sec-fetch-site: cross-site.
     let (st2, _, body2) = send(
         &mut router,
         Request::builder()
@@ -856,7 +844,6 @@ async fn cross_origin_and_cross_site_csrf_rejected() {
     assert_eq!(st2, StatusCode::FORBIDDEN);
     assert_eq!(body2["error"], "csrf");
 
-    // 3. sec-fetch-site: none (e.g. non-same-origin request rejected by cookie_post_allowed).
     let (st3, _, body3) = send(
         &mut router,
         Request::builder()
@@ -884,7 +871,6 @@ async fn wrong_slug_bad_json_wrong_content_type_and_unauthenticated_rejected() {
     let cookie = format!("fv_club_session={admin_sess}");
     let (mut router, db) = http_stack(db).await;
 
-    // Unauthenticated -> 401.
     let (st_unauth, _, _) = send(
         &mut router,
         Request::builder()
@@ -898,7 +884,6 @@ async fn wrong_slug_bad_json_wrong_content_type_and_unauthenticated_rejected() {
     .await;
     assert_eq!(st_unauth, StatusCode::UNAUTHORIZED);
 
-    // Wrong Content-Type -> 415.
     let (st_ct, _, _) = send(
         &mut router,
         Request::builder()
@@ -913,7 +898,6 @@ async fn wrong_slug_bad_json_wrong_content_type_and_unauthenticated_rejected() {
     .await;
     assert_eq!(st_ct, StatusCode::UNSUPPORTED_MEDIA_TYPE);
 
-    // Invalid JSON -> 400.
     let (st_bad_json, _, _) = send(
         &mut router,
         Request::builder()
@@ -928,7 +912,6 @@ async fn wrong_slug_bad_json_wrong_content_type_and_unauthenticated_rejected() {
     .await;
     assert_eq!(st_bad_json, StatusCode::BAD_REQUEST);
 
-    // Missing slug field -> 400.
     let (st_missing, _, _) = send(
         &mut router,
         Request::builder()
@@ -943,7 +926,6 @@ async fn wrong_slug_bad_json_wrong_content_type_and_unauthenticated_rejected() {
     .await;
     assert_eq!(st_missing, StatusCode::BAD_REQUEST);
 
-    // Wrong slug -> 400.
     let (st_wrong, _, body_wrong) = send(
         &mut router,
         Request::builder()
@@ -968,7 +950,6 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
     let now = now_ms();
     let shared_email = "multi-club-admin@test";
 
-    // Same account owns both Club A and Club B.
     let (club_a, slug_a) = create_live_club(&db, "multi-a", shared_email).await;
     let (club_b, slug_b) = create_live_club(&db, "multi-b", shared_email).await;
     let (admin_a_pid, account_id, mem_a) = club_admin_ids(&db, &club_a).await;
@@ -979,7 +960,6 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
     let seeded_b = seed_rich_club_rows(&db, &club_b, &admin_b_pid, "multib").await;
     let (pilot_b2, _, _) = seed_member_with_session(&db, &club_b, "pilot-b@test", "pilot").await;
 
-    // Cross-club audit_log entry on Club B referencing Club A's pilot must stay (actor nulled, not deleted).
     let cross_audit_id = new_id();
     sqlx::query(
         "INSERT INTO audit_log (id, club_id, actor_pilot_id, action, entity_type, entity_id, created_at)
@@ -993,7 +973,6 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
     .await
     .unwrap();
 
-    // Active account session currently points to Club A.
     let acct_sess = db
         .create_account_session(&account_id, Some(&mem_a), now)
         .await
@@ -1024,11 +1003,9 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
     assert_eq!(body["clubId"], club_b);
     assert_eq!(body["slug"], slug_b);
 
-    // Account session switched to Club B's membership in Postgres.
     let (_, active_mem_after) = db.account_from_session(&acct_sess, now).await.unwrap();
     assert_eq!(active_mem_after.as_deref(), Some(mem_b.as_str()));
 
-    // New fv_club_session cookie minted with Secure flag and resolves to Club B's admin pilot.
     let cookies = set_cookies(&headers);
     let new_club_cookie = cookies
         .iter()
@@ -1048,10 +1025,8 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
     assert_eq!(resolved_pilot.id, admin_b_pid);
     assert_eq!(resolved_pilot.club_id, club_b);
 
-    // Old Club A pilot session is gone.
     assert!(db.pilot_from_session(&old_club_sess, now).await.is_none());
 
-    // Club A is deleted, while ALL of Club B's rows remain untouched.
     assert!(db.club_public_row(&club_a).await.is_none());
     assert!(db.club_public_row(&club_b).await.is_some());
     assert_eq!(
@@ -1060,7 +1035,7 @@ async fn post_delete_switches_active_club_and_leaves_other_club_untouched() {
             .fetch_one(&db.pool)
             .await
             .unwrap(),
-        3 // admin_b + pilot_b2 + guest_b
+        3
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM pilots WHERE id = $1")
@@ -1155,7 +1130,6 @@ async fn delete_club_tombstone_atomic_write_and_rollback() {
         .await
         .unwrap();
 
-    // Install a temporary BEFORE DELETE trigger on `clubs` (runs after the tombstone INSERT).
     sqlx::query("DROP TRIGGER IF EXISTS trg_test_fail_club_delete ON clubs")
         .execute(&db.pool)
         .await
@@ -1184,7 +1158,6 @@ async fn delete_club_tombstone_atomic_write_and_rollback() {
         .delete_club(&club_id, &final_slug, Some(&account_id), deleted_at)
         .await;
 
-    // Always clean up the trigger and helper function before asserting.
     sqlx::query("DROP TRIGGER IF EXISTS trg_test_fail_club_delete ON clubs")
         .execute(&db.pool)
         .await
@@ -1195,7 +1168,6 @@ async fn delete_club_tombstone_atomic_write_and_rollback() {
         .unwrap();
 
     assert_eq!(failed, Err(ClubDeleteError::Db));
-    // Rollback must preserve the club + slug history and commit zero tombstone rows.
     assert!(db.club_public_row(&club_id).await.is_some());
     let hist_count: i64 =
         sqlx::query_scalar("SELECT COUNT(*)::bigint FROM club_slug_history WHERE club_id = $1")
@@ -1216,7 +1188,6 @@ async fn delete_club_tombstone_atomic_write_and_rollback() {
             .unwrap();
     assert_eq!(tomb_slug_count, 0);
 
-    // Without the failing trigger, delete succeeds and atomically records all current + historical slugs.
     db.delete_club(&club_id, &final_slug, Some(&account_id), deleted_at)
         .await
         .unwrap();
@@ -1233,7 +1204,6 @@ async fn delete_club_tombstone_atomic_write_and_rollback() {
     expected_slugs.sort();
     assert_eq!(tomb.slugs, expected_slugs);
 
-    // Passing actor_account_id = None is permitted and stores NULL.
     let (club2, slug2) = create_live_club(&db, "nullactor", "nullactor@test").await;
     db.delete_club(&club2, &slug2, None, deleted_at + 10)
         .await
@@ -1272,7 +1242,6 @@ async fn deleted_slugs_and_confusables_blocked_during_cooldown() {
         db.create_pilot_session(&admin_b_pid, t0).await.unwrap()
     );
 
-    // Verified allowlisted superadmin for HTTP superadmin rename check.
     let default_id = db.default_club_id().await.unwrap();
     let super_email = "super-cool@test".to_string();
     let super_pid = new_id();
@@ -1292,13 +1261,11 @@ async fn deleted_slugs_and_confusables_blocked_during_cooldown() {
         db.create_pilot_session(&super_pid, t0).await.unwrap()
     );
 
-    // Delete club A at t0 + 100.
     let del_at = t0 + 100;
     db.delete_club(&club_a, &curr_slug, Some(&account_a_id), del_at)
         .await
         .unwrap();
 
-    // Still inside cooldown (1 second before expiry).
     let t_within = del_at + CLUB_SLUG_DELETE_COOLDOWN_MS - 1_000;
     for candidate in [&curr_slug, &orig_slug, &curr_confusable, &orig_confusable] {
         assert!(
@@ -1321,7 +1288,6 @@ async fn deleted_slugs_and_confusables_blocked_during_cooldown() {
         );
     }
 
-    // HTTP club-admin and superadmin rename return identical 409 + {"error":"slug taken"}.
     let mut allow = HashSet::new();
     allow.insert(super_email);
     let (mut router, _db) = http_stack_with_superadmins(db, allow).await;
@@ -1385,13 +1351,11 @@ async fn deleted_slug_reusable_after_cooldown_and_re_tombstoned_on_second_delete
 
     let (club_b, _slug_b) = create_live_club(&db, "reuse-b", "reuse-b@test").await;
 
-    // Delete club A at t0 + 100.
     let del1_at = t0 + 100;
     db.delete_club(&club_a, &curr_slug, Some(&account_a_id), del1_at)
         .await
         .unwrap();
 
-    // Right at cooldown expiry: deleted_at > now - cooldown is false -> reusable.
     let t_after = del1_at + CLUB_SLUG_DELETE_COOLDOWN_MS;
     assert!(!db
         .club_slug_globally_taken_at(&curr_slug, None, t_after)
@@ -1402,7 +1366,6 @@ async fn deleted_slug_reusable_after_cooldown_and_re_tombstoned_on_second_delete
         .await
         .unwrap());
 
-    // Self-serve signup reuses the previously deleted current slug.
     let (club_c, tok_c) = db
         .signup_club("Reuse C", &curr_slug, "reuse-c@test", None, t_after)
         .await
@@ -1412,7 +1375,6 @@ async fn deleted_slug_reusable_after_cooldown_and_re_tombstoned_on_second_delete
         .unwrap();
     let (_, account_c_id, _) = club_admin_ids(&db, &club_c).await;
 
-    // Another live club renames into the previously deleted historical slug.
     db.rename_club_slug(&club_b, &orig_slug, None, t_after)
         .await
         .unwrap();
@@ -1421,7 +1383,6 @@ async fn deleted_slug_reusable_after_cooldown_and_re_tombstoned_on_second_delete
         Some(orig_slug.as_str())
     );
 
-    // Deleting the reused club writes a second tombstone for the same slug and starts a fresh cooldown.
     let del2_at = t_after + 10_000;
     db.delete_club(&club_c, &curr_slug, Some(&account_c_id), del2_at)
         .await
@@ -1455,7 +1416,6 @@ async fn deleted_slug_reusable_after_cooldown_and_re_tombstoned_on_second_delete
         .await
         .unwrap());
 
-    // Unverified stale pending club purge must NOT write a tombstone and frees its slug immediately.
     let pending_slug = format!("pend-{}", &new_id()[..8]);
     let (pending_id, _) = db
         .signup_club("Pending Only", &pending_slug, "pend@test", None, t0)
@@ -1491,7 +1451,6 @@ async fn superadmin_club_tombstones_authz_and_payload() {
         .await
         .unwrap();
 
-    // Non-superadmin identities on another live club.
     let (club_b, _) = create_live_club(&db, "tomb-b", "tomb-b@test").await;
     let (admin_b_pid, admin_b_acct, admin_b_mem) = club_admin_ids(&db, &club_b).await;
     let admin_b_cookie = format!(
@@ -1506,7 +1465,6 @@ async fn superadmin_club_tombstones_authz_and_payload() {
     let (_, _, staff_cookie) =
         seed_member_with_session(&db, &club_b, "tomb-staff@test", "staff").await;
 
-    // Verified allowlisted superadmin (matches verified_allowlisted_superadmin_lists_clubs).
     let default_id = db.default_club_id().await.unwrap();
     let super_email = "super-tomb@test".to_string();
     let super_pid = new_id();
@@ -1526,7 +1484,6 @@ async fn superadmin_club_tombstones_authz_and_payload() {
         db.create_pilot_session(&super_pid, now).await.unwrap()
     );
 
-    // Account platform superadmin (`accounts.global_role = 'superadmin'`).
     let acct_super_id = new_id();
     sqlx::query(
         "INSERT INTO accounts (id, email, global_role, email_verified_at, created_at)
@@ -1548,7 +1505,6 @@ async fn superadmin_club_tombstones_authz_and_payload() {
     emails.insert(super_email);
     let (mut router, _db) = http_stack_with_superadmins(db, emails).await;
 
-    // Anonymous, club admin, staff, and ordinary pilot are all forbidden.
     for (label, cookie) in [
         ("anonymous", None),
         ("club_admin", Some(admin_b_cookie.as_str())),
@@ -1566,7 +1522,6 @@ async fn superadmin_club_tombstones_authz_and_payload() {
         assert_eq!(body["error"], "forbidden");
     }
 
-    // Both allowlisted superadmin and account platform superadmin get 200 and see the tombstone.
     let mut expected_slugs = vec![orig_slug, renamed_slug];
     expected_slugs.sort();
     let expected_keys: BTreeSet<&str> = [
@@ -1613,7 +1568,6 @@ async fn superadmin_club_tombstones_authz_and_payload() {
         assert_eq!(got_slugs, expected_slugs);
     }
 
-    // Public club listing does not expose tombstones or deleted clubs.
     let (pub_st, _, pub_body) = send(
         &mut router,
         Request::builder()

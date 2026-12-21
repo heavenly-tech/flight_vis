@@ -1,4 +1,3 @@
-//! Android App Links: `/.well-known/assetlinks.json` (cacheable, no auth).
 #![allow(dead_code)]
 use axum::{
     extract::State,
@@ -13,7 +12,6 @@ use std::sync::Mutex;
 
 static ANDROID_TEST_ENV_LOCK: Mutex<()> = Mutex::new(());
 
-/// Serializes tests that mutate Android deep-link environment variables.
 #[cfg(test)]
 pub(crate) fn android_test_env_lock() -> std::sync::MutexGuard<'static, ()> {
     ANDROID_TEST_ENV_LOCK
@@ -23,7 +21,6 @@ pub(crate) fn android_test_env_lock() -> std::sync::MutexGuard<'static, ()> {
 
 pub const DEFAULT_ANDROID_PACKAGE: &str = "cl.heavenly.flightvis";
 
-/// `FLIGHT_ANDROID_APP_PACKAGE` overrides the default `cl.heavenly.flightvis`.
 pub fn android_package_name() -> String {
     android_package_name_from_env().unwrap_or_else(|| DEFAULT_ANDROID_PACKAGE.to_string())
 }
@@ -71,7 +68,6 @@ fn is_valid_java_identifier(segment: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// SHA-256 cert fingerprints (`FLIGHT_ANDROID_CERT_SHA256` / file, or legacy `ANDROID_*`).
 pub fn android_cert_sha256_list() -> Vec<String> {
     if let Some(list) = certs_from_env("FLIGHT_ANDROID_CERT_SHA256") {
         return list;
@@ -175,7 +171,6 @@ pub fn assetlinks_json(package: &str, certs: &[String]) -> Value {
     }])
 }
 
-/// Placeholder for future iOS Universal Links (not required for this phase).
 pub fn apple_app_site_association_placeholder() -> Value {
     json!({
         "applinks": {
@@ -290,7 +285,6 @@ pub fn absolute_https_url(headers: &HeaderMap, path: &str) -> String {
     format!("{proto}://{host}{path}")
 }
 
-/// Prefer `FLIGHT_CLUB_PUBLIC_URL` (via mailer) over the request `Host` header.
 pub fn club_public_https_url(state: &crate::AppState, headers: &HeaderMap, path: &str) -> String {
     let base = state.mailer.public_url.trim_end_matches('/');
     if base.starts_with("http://") || base.starts_with("https://") {
@@ -317,7 +311,6 @@ fn pct_encode(s: &str) -> String {
     out
 }
 
-/// Chrome custom-tab intent: launch the installed APK, else download via `browser_fallback_url`.
 pub fn launcher_intent_url(package: &str, browser_fallback_url: &str) -> String {
     let package_enc = pct_encode(package);
     let fallback = pct_encode(browser_fallback_url);
@@ -326,7 +319,6 @@ pub fn launcher_intent_url(package: &str, browser_fallback_url: &str) -> String 
     )
 }
 
-/// Payload encoded in club check-in QR symbols: always a plain HTTPS App Link URL (never `intent://`).
 pub fn checkin_qr_https_payload(
     state: &crate::AppState,
     headers: &HeaderMap,

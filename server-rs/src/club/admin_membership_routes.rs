@@ -1,5 +1,3 @@
-//! Club-scoped admin membership management (multi-admin).
-
 use crate::club::{
     auth,
     db::now_ms,

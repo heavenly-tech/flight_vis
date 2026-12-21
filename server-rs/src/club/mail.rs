@@ -138,7 +138,6 @@ impl Mailer {
         true
     }
 
-    /// Plain-text transactional send (capture when SMTP is unset).
     pub async fn send_plain(
         &self,
         to: &str,
@@ -163,7 +162,6 @@ impl Mailer {
         }
     }
 
-    /// Send (capture) an email using locale catalogs (`mail.{stem}.*` keys).
     pub fn capture_localized(&self, to: &str, locale: &str, stem: &str, vars: &[(&str, &str)]) {
         let Some((subject, plain, _html)) = self.localized_parts(locale, stem, vars) else {
             return;
@@ -198,7 +196,6 @@ impl Mailer {
             .replace('\'', "&#39;")
     }
 
-    /// `verifyClub` uses HTML-escaped `{name}` in HTML and CRLF-stripped copy in plain/subject.
     pub async fn send_verify_club(
         &self,
         to: &str,
@@ -241,7 +238,6 @@ impl Mailer {
         }
     }
 
-    /// Account or club magic link: dual browser+app URLs for web requests, app-only when nonce-bound.
     pub async fn send_magic_link_email(
         &self,
         to: &str,
@@ -268,7 +264,6 @@ impl Mailer {
         self.send_localized(to, locale, stem, vars).await;
     }
 
-    /// Capture when SMTP is unset; send plain+html when `SMTP_HOST` is configured.
     pub async fn send_localized(&self, to: &str, locale: &str, stem: &str, vars: &[(&str, &str)]) {
         let Some((subject, plain, html)) = self.localized_parts(locale, stem, vars) else {
             return;
@@ -346,7 +341,6 @@ impl Mailer {
             .to(to_mail)
             .subject(subject)
             .multipart(body)?;
-        // Postal on the internal network: port 25, AUTH password = server credential key (username ignored).
         let mut builder = if self.smtp_port == 25 {
             AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
         } else {
@@ -361,7 +355,6 @@ impl Mailer {
         Ok(())
     }
 
-    /// Verify Postal webhook RSA signature (`X-Postal-Signature-256`, base64 PKCS#1 v1.5 over SHA-256(body)).
     pub fn verify_postal_signature(&self, body: &[u8], signature_b64: &str) -> bool {
         let Some(pem) = &self.postal_public_key_pem else {
             return false;
@@ -369,7 +362,6 @@ impl Mailer {
         verify_postal_rsa(pem, body, signature_b64)
     }
 
-    /// Live Postal needs `SMTP_HOST`, `SMTP_PASS`, and `POSTAL_WEBHOOK_PUBLIC_KEY_FILE`.
     pub fn postal_live_configured(&self) -> bool {
         self.postal_public_key_pem.is_some()
             && self.smtp_host.is_some()
@@ -418,7 +410,6 @@ impl Mailer {
 mod tests {
     use super::*;
 
-    /// Postal production RSA public key (parse-only; no secrets).
     const POSTAL_PROD_PUBLIC_KEY_PEM: &str = "-----BEGIN PUBLIC KEY-----
 MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC7bC011pQQFvlLR8gby2vfJWhj
 Lv3DKNlKI7q+nRGJyJNHApi1ahe9zJ0dUWbx64jWzOPnAW5WC+cSmsbvyy7qgeXv

@@ -1,5 +1,3 @@
-//! Locale catalogs (`locales/*.json`) loaded at startup; no per-string code changes when adding a language.
-
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -156,7 +154,6 @@ impl Catalogs {
         if in_dist.join("manifest.json").is_file() {
             return in_dist;
         }
-        // Legacy vite-plugin-static-copy nested `locales/` under `dist/locales/`.
         let nested = in_dist.join("locales");
         if nested.join("manifest.json").is_file() {
             return nested;

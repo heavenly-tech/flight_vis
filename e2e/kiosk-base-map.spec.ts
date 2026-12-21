@@ -65,7 +65,6 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
   await loginDemoAdmin(page);
   await stubArcgisTiles(page);
 
-  // Stub wide 16:9 default layout to verify 390px clamping does not clip QR off the right edge.
   await page.route("**/api/display/kiosk-layout", async (route) => {
     await route.fulfill({
       status: 200,
@@ -116,7 +115,6 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
   await expect(page.locator("#club-name")).toHaveText("Club Aéreo de Santiago");
   await expect(page.locator("#map-empty")).toBeHidden();
 
-  // QR bounding box must stay completely inside the 390x844 viewport.
   const qrWrap = page.locator("#qr-wrap");
   await expect(qrWrap).toBeVisible({ timeout: 10_000 });
   const qrBox = (await qrWrap.boundingBox())!;
@@ -134,14 +132,12 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
   expect(listBarBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
   expect(listBarBox.y).toBeGreaterThanOrEqual(qrBtnBox.y + qrBtnBox.height - 1);
 
-  // Each live aircraft list item is a >=44px touch-target button.
   const chipA = page.locator('#map li button[data-tail="CC-AAA"]');
   await expect(chipA).toBeVisible();
   await expect(chipA).toHaveAttribute("aria-pressed", "false");
   const chipABox = (await chipA.boundingBox())!;
   expect(chipABox.height).toBeGreaterThanOrEqual(44);
 
-  // Tap tail chip -> focuses map, highlights chip, displays detail strip and Ver todas.
   await chipA.click();
   const kioskMap = page.locator('[data-testid="kiosk-map"]');
   await expect(kioskMap).toHaveAttribute("data-view", "focus");
@@ -157,7 +153,6 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
   await expect(viewAllBtn).toBeVisible();
   await expect(viewAllBtn).toHaveText("Ver todas");
 
-  // Click Ver todas -> resets back to fit-all view.
   await viewAllBtn.click();
   await expect(kioskMap).toHaveAttribute("data-view", "flights");
   await expect(chipA).toHaveAttribute("aria-pressed", "false");
@@ -170,7 +165,6 @@ test("kiosk at 390x844 clamps QR inside viewport, focuses tail on tap, shows det
   await expect(page.locator("#focus-detail")).toContainText("CC-BBB");
   await expect(page.locator("#focus-detail")).toContainText("Piloto Dos");
 
-  // When aircraft disappear on next poll, focus clears and empty state appears.
   emptyMode = true;
   await expect(page.locator("#map-empty")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("#map-empty")).toHaveText("No hay aeronaves en vuelo.");

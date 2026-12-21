@@ -123,7 +123,6 @@ export function formatNumber(n: number, opts?: Intl.NumberFormatOptions): string
   return new Intl.NumberFormat(localeBcp47(state.locale), opts).format(n);
 }
 
-/** When a signed-in club user picks a locale, persist it to the account (shared-browser case). */
 export async function setLocale(
   locale: string,
   opts?: { persistUser?: boolean },
@@ -144,7 +143,6 @@ export async function setLocale(
         body: JSON.stringify({ locale }),
       });
     } catch {
-      /* best-effort */
     }
     if (state.userLocale !== null) {
       state.userLocale = locale;
@@ -320,7 +318,6 @@ export async function bootI18n(opts?: {
       serverResolved = ctx.resolvedLocale ?? null;
     }
   } catch {
-    /* anonymous pages */
   }
   initI18n({
     userLocale: dbUserLocale,
@@ -338,7 +335,6 @@ export async function bootI18n(opts?: {
     document.documentElement.lang = localeBcp47(serverResolved);
   }
   applyI18nDocument();
-  // Browser-stored locale overrides DB on boot; sync back when the viewer has a club session.
   if (dbUserLocale !== null && state.locale !== dbUserLocale) {
     void setLocale(state.locale);
   }

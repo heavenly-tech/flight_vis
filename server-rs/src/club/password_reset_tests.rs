@@ -1,5 +1,3 @@
-//! Forgotten-password recovery: generic responses, limits, hashed tokens, redemption.
-
 use crate::club::auth::{self, new_id};
 use crate::club::db::{now_ms, ClubDb, LoginError};
 use crate::club::db_account::{
@@ -66,7 +64,6 @@ async fn test_router(db: ClubDb, mailer: Mailer) -> Router {
         distress_throttle: LoginThrottle::with_max_keys(4096),
         web_push: None,
     };
-    // Keep the temp dir alive for the router.
     std::mem::forget(dir);
     build_router(state)
 }

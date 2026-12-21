@@ -62,7 +62,6 @@ function mountKioskCheckinVisibleControl(): void {
         toggle.checked = layout.checkinQrVisible;
       }
     } catch {
-      /* admin gate handles redirect */
     }
   })();
 }

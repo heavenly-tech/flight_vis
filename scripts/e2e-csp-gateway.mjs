@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-/**
- * Serves the production build with prod HTML CSP headers, proxies API routes to the Rust API,
- * and injects e2e-only scripts that are not shipped in dist/.
- */
+
 import http from "node:http";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";

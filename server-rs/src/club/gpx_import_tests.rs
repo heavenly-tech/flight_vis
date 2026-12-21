@@ -1,5 +1,3 @@
-//! Security and contract tests for `POST /api/me/flights/import`.
-
 use crate::{
     auth::Auth,
     build_router,

@@ -144,7 +144,6 @@ describe("misClubs DOM flow", () => {
       replace: (u) => replaced.push(u),
     });
 
-    // Sole active membership was auto-activated on load.
     expect(switchCalls).toEqual(["m-admin"]);
     expect(document.querySelector("#account-email")?.textContent).toBe("admin@demo.test");
     expect((document.querySelector("#account-email") as HTMLElement).hidden).toBe(false);
@@ -169,7 +168,6 @@ describe("misClubs DOM flow", () => {
     });
     expect(switchCalls).toEqual(["m-admin", "m-admin"]);
 
-    // Logout button calls POST /api/account/logout and replaces to /login.
     document.querySelector<HTMLButtonElement>("#logout-btn")!.click();
     await vi.waitFor(() => {
       expect(replaced).toEqual(["/login"]);
@@ -219,17 +217,14 @@ describe("misClubs DOM flow", () => {
     const navigated: string[] = [];
     await bootMisClubs({ navigate: (u) => navigated.push(u), replace: () => {} });
 
-    // Two active memberships: must NOT auto-activate.
     expect(switchCalls).toEqual([]);
     expect((document.querySelector("#continue-globe") as HTMLButtonElement).hidden).toBe(false);
     expect(document.querySelectorAll(".club-current-badge")).toHaveLength(0);
 
-    // Pending card has no action buttons.
     const pendCard = document.querySelector('li[data-membership-id="m-pend"]')!;
     expect(pendCard.querySelector(".club-card-meta")?.textContent).toBe("Piloto · pendiente");
     expect(pendCard.querySelectorAll("button")).toHaveLength(0);
 
-    // Clicking Usar este club on pilot switches, re-renders badge, and follows next because auto=1.
     const pilotSelect = document.querySelector<HTMLButtonElement>(
       'li[data-membership-id="m-pilot"] .club-card-select',
     )!;
@@ -243,7 +238,6 @@ describe("misClubs DOM flow", () => {
       document.querySelector('li[data-membership-id="m-pilot"] .club-current-badge')?.textContent,
     ).toBe("Club actual");
 
-    // Clicking Administrar on Club Beta switches to m-admin and honours adminNext.
     document
       .querySelector<HTMLButtonElement>('li[data-membership-id="m-admin"] .club-card-admin')!
       .click();

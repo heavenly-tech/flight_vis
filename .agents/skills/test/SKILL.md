@@ -1,22 +1,22 @@
 ---
 name: test
-description: Test flight_vis. Use when running cargo test, clippy, or the frontend build.
+description: Test flight_vis. Use when running tests, clippy, or the frontend build.
 ---
 
 # Test
 
-From the repo root:
+From the repo root, prefer the justfile:
 
 ```bash
-cargo test --manifest-path server-rs/Cargo.toml
-cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
-npm ci && npm run build
+just test    # Rust + frontend unit tests
+just lint    # clippy, frontend lint, policy lints
+just check   # fmt + lint + test
 ```
 
-`npm test` is the cargo test command. CI (`.github/workflows/ci.yml`) always runs `check` (cargo, frontend build, CSP scripts, amd64 `docker build`) and `docker-arm64`. The `e2e` job (Playwright) runs on pushes to `main` and on pull requests that are not drafts or carry the `ready` label.
+Set `DATABASE_URL` to a throwaway Postgres database for Rust integration tests. CI runs on Woodpecker (`.woodpecker/ci.yml`, `docs/CI.md`) — not `.github/workflows`.
 
-Video round-trip tests spawn ffmpeg. If `ffmpeg` is missing they print `skipping video integration` and return. Slug, video-id, and body-limit tests do not need ffmpeg.
+**ffmpeg:** Video round-trip tests spawn ffmpeg. If ffmpeg is missing they print `skipping video integration` and return. Slug, video-id, and body-limit tests do not need ffmpeg.
 
-Flight route tests put bodies over 2 MB through `PUT /api/flights/{slug}`. That must stay 200. Axum's default 2 MB cap is raised to 64 MB on the flight router. `POST /api/me/flights/import` uses a 10 MiB `DefaultBodyLimit`, applied only after the account session, `X-Flight-Uuid`, and the import rate limits.
+**Body limits:** Flight route tests send bodies over 2 MB via `PUT /api/flights/{slug}` — that must stay **200** (flight router raises Axum’s default 2 MB cap to **64 MB**). `POST /api/me/flights/import` uses a **10 MiB** `DefaultBodyLimit` only after account session, `X-Flight-Uuid`, and import rate limits.
 
-`static_files::tests::join_resolves_subpaths` builds its own temp directory. Do not point it at a built `dist/`.
+**Pitfall:** `static_files::tests::join_resolves_subpaths` builds its own temp directory — do not point it at a built `dist/`.

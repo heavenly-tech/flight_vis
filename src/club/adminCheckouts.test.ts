@@ -58,7 +58,6 @@ describe("adminCheckouts", () => {
         pilot_email: "ana@club.cl",
         type_code: "C152",
         tail: "CC-AAA",
-        // 2026-12-31T01:30:00Z -> 30/12/2026 in America/Santiago
         expires_at: Date.UTC(2026, 11, 31, 1, 30, 0),
       },
       {
@@ -137,12 +136,10 @@ describe("adminCheckouts", () => {
     expect([...typeSelect.options].map((o) => o.value)).toEqual(["", "C152", "DA20"]);
     expect([...tailSelect.options].map((o) => o.value)).toEqual(["", "CC-AAA", "CC-BBB"]);
 
-    // Selecting type filters tail options to matching type.
     typeSelect.value = "C152";
     typeSelect.dispatchEvent(new Event("change"));
     expect([...tailSelect.options].map((o) => o.value)).toEqual(["", "CC-AAA"]);
 
-    // Existing rows show Santiago date (30/12/2026) and localized labels, not ISO/English.
     const rows = document.querySelectorAll<HTMLLIElement>("#list li");
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("30/12/2026");
@@ -150,7 +147,6 @@ describe("adminCheckouts", () => {
     expect(rows[1].textContent).toContain(t("admin.checkouts.allTails"));
     expect(rows[1].textContent).toContain(t("admin.checkouts.noExpiry"));
 
-    // Submitting parses date input as end-of-day in America/Santiago.
     const pilotSelect = document.querySelector<HTMLSelectElement>("#pilot")!;
     const expiresInput = document.querySelector<HTMLInputElement>("#expires_at")!;
     pilotSelect.value = "p-1";
@@ -167,7 +163,6 @@ describe("adminCheckouts", () => {
       expires_at: Date.UTC(2026, 6, 16, 3, 59, 59, 999),
     });
 
-    // Revoke flow: open dialog -> cancel keeps row -> open again -> confirm removes row.
     const dialog = document.querySelector<HTMLDialogElement>("#revoke-dialog")!;
     const firstRevoke = document.querySelector<HTMLButtonElement>('#list li[data-checkout-id="co-1"] .btn-revoke')!;
     firstRevoke.click();
@@ -227,12 +222,10 @@ describe("adminCheckouts", () => {
     const warning = document.querySelector<HTMLParagraphElement>("#pending-pilot-warning")!;
     const submitBtn = document.querySelector<HTMLButtonElement>('#form button[type="submit"]')!;
 
-    // Pending option has " · pendiente" suffix, approved option does not.
     const optionTexts = [...pilotSelect.options].map((o) => o.textContent);
     expect(optionTexts[1]).toBe("Ana Pérez (ana@club.cl)");
     expect(optionTexts[2]).toBe("Luis Vega (luis@club.cl) · pendiente");
 
-    // Preselected via ?pilot=p-pend -> warning is visible immediately; submit stays enabled.
     expect(pilotSelect.value).toBe("p-pend");
     expect(warning.hidden).toBe(false);
     expect(warning.getAttribute("role")).toBe("alert");
@@ -242,7 +235,6 @@ describe("adminCheckouts", () => {
     expect(warning.querySelector("a")?.getAttribute("href")).toBe("/club-admin-requests.html");
     expect(submitBtn.disabled).toBe(false);
 
-    // Switching to an approved pilot hides the warning.
     pilotSelect.value = "p-ok";
     pilotSelect.dispatchEvent(new Event("change"));
     expect(warning.hidden).toBe(true);

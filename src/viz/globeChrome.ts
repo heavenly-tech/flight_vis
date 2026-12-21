@@ -20,7 +20,6 @@ export function shouldToggleChrome(
   return dt <= CHROME_TAP_MAX_MS && dx * dx + dy * dy <= CHROME_TAP_MOVE_PX * CHROME_TAP_MOVE_PX;
 }
 
-/** Start a tap only for the first globe pointer; cancel if a second pointer is already down (pinch). */
 export function nextChromeTap(
   priorTap: ChromeTap | null,
   activeGlobePointers: number,
