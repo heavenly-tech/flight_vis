@@ -61,7 +61,6 @@ mod tests {
                 crate::OverflowPolicy::RejectNew,
             ),
             mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-            webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: Default::default(),
             distress_throttle: crate::LoginThrottle::with_max_keys(4096),

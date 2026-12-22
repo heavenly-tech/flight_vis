@@ -5,6 +5,7 @@ import {
   isEditableTarget,
   loadTelemetryVisible,
   saveTelemetryVisible,
+  shouldHandlePlaybackShortcut,
   shouldHandleShortcut,
 } from "./telemetryVisibility";
 
@@ -141,6 +142,28 @@ describe("shouldHandleShortcut", () => {
 
     expect(isEditableTarget(nonEditable)).toBe(false);
     expect(shouldHandleShortcut({ key: "h", target: nonEditable })).toBe(true);
+  });
+});
+
+describe("shouldHandlePlaybackShortcut", () => {
+  it("matches Space and T on body but not on buttons or selects", () => {
+    const button = document.createElement("button");
+    const select = document.createElement("select");
+    expect(shouldHandlePlaybackShortcut({ key: " ", code: "Space", target: document.body })).toBe(
+      true,
+    );
+    expect(shouldHandlePlaybackShortcut({ key: "t", target: document.body })).toBe(true);
+    expect(shouldHandlePlaybackShortcut({ key: " ", code: "Space", target: button })).toBe(false);
+    expect(shouldHandlePlaybackShortcut({ key: "t", target: button })).toBe(false);
+    expect(shouldHandlePlaybackShortcut({ key: "t", target: select })).toBe(false);
+  });
+
+  it("ignores editable fields and modifier keys", () => {
+    const input = document.createElement("input");
+    expect(shouldHandlePlaybackShortcut({ key: " ", code: "Space", target: input })).toBe(false);
+    expect(shouldHandlePlaybackShortcut({ key: "t", ctrlKey: true, target: document.body })).toBe(
+      false,
+    );
   });
 });
 

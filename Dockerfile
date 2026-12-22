@@ -34,6 +34,7 @@ COPY server-rs/ ./
 # stage only copies server-rs, so the grid has to be placed where that path
 # resolves (/app/public/geoid/...).
 COPY public/geoid/egm96-025deg.bin /app/public/geoid/egm96-025deg.bin
+COPY public/samples/vuelo5.gpx /app/public/samples/vuelo5.gpx
 RUN cargo build --release
 
 # Runtime dependencies staged from Alpine. The final stage is `scratch`, so

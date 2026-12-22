@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es-CL">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="admin.kioskAdminTitle">flight_vis</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="fv-page">
+    <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <main id="main-content" class="admin-shell fv-shell__main">
+      <div id="lang-slot" class="lang-bar"></div>
+      <h1 data-i18n="admin.kioskAdminTitle"></h1>
+      <p class="muted" data-i18n="admin.kioskAdminLead"></p>
+      <div id="admin-nav"></div>
+      <div id="admin-club-tabs"></div>
+      <div id="open-kiosk-slot" class="kiosk-link-bar"></div>
+
+      <section id="kiosk-layout-editor-section" class="admin-kiosk-card">
+        <h2 class="section-heading" data-i18n="nav.kioskQr"></h2>
+        <p class="muted" data-i18n="admin.kioskLayoutEditorLead"></p>
+        <a
+          class="btn-primary"
+          id="kiosk-layout-editor-link"
+          href="/club-admin-kiosk-layout.html"
+          data-i18n="admin.kioskLayoutEditorOpen"
+        ></a>
+      </section>
+
+      <section id="kiosk-checkin-visible-section" class="admin-kiosk-card">
+        <h2 class="section-heading" data-i18n="admin.kioskScreenQrTitle"></h2>
+        <p class="muted" data-i18n="admin.kioskScreenQrLead"></p>
+        <label class="nearby-public-toggle-label" for="kiosk-checkin-visible-toggle">
+          <input id="kiosk-checkin-visible-toggle" type="checkbox" data-testid="kiosk-checkin-visible-toggle" />
+          <span data-i18n="admin.kioskCheckinQrVisible"></span>
+        </label>
+        <button type="button" id="kiosk-checkin-visible-save" class="btn-primary" data-i18n="admin.kioskCheckinQrVisibleSave"></button>
+        <p id="kiosk-checkin-visible-msg" class="status-msg" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="kiosk-phone-qr-section" class="admin-kiosk-card">
+        <h2 class="section-heading" data-i18n="admin.checkinQrTitle"></h2>
+        <p class="muted" data-i18n="admin.checkinQrLead"></p>
+        <div class="toolbar">
+          <button type="button" id="btn-show-qr" class="btn-primary" data-i18n="admin.checkinQrShow" disabled></button>
+          <button type="button" id="btn-hide-qr" class="btn-secondary" data-i18n="admin.checkinQrHide" hidden></button>
+        </div>
+        <div id="qr-panel" hidden>
+          <img id="qr-img" alt="Código QR de registro" data-i18n-alt="kiosk.qrAlt" width="280" height="280" />
+        </div>
+        <p id="status" class="status-msg" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+    <script type="module" src="/src/club/adminKiosk.ts"></script>
+  </body>
+</html>

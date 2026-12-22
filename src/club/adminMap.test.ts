@@ -30,11 +30,11 @@ describe("club danger zone (delete club)", () => {
 
   function mountDangerZoneHtml(): void {
     initI18n({ stored: "es" });
-    const html = fs.readFileSync(path.join(root, "club-admin-map.html"), "utf8");
+    const html = fs.readFileSync(path.join(root, "club-admin-settings.html"), "utf8");
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const details = doc.querySelector("#club-settings");
-    expect(details).not.toBeNull();
-    document.body.appendChild(document.importNode(details!, true));
+    const danger = doc.querySelector("#club-danger-zone");
+    expect(danger).not.toBeNull();
+    document.body.appendChild(document.importNode(danger!, true));
   }
 
   it("canConfirmClubDelete enforces exact trimmed case-sensitive match", () => {
@@ -95,12 +95,12 @@ describe("club danger zone (delete club)", () => {
 
     const fetchMock = vi.fn(async () => ({
       ok: true,
-      json: async () => ({ ok: true, redirect: "/account-clubs.html" }),
+      json: async () => ({ ok: true, redirect: "/home.html" }),
     }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     btn.click();
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/account-clubs.html"));
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("/home.html"));
 
     expect(fetchMock).toHaveBeenCalledWith("/api/admin/club", {
       method: "DELETE",
