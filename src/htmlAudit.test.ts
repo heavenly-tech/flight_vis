@@ -140,7 +140,14 @@ describe("root HTML accessibility and shared styling audit", () => {
 
   it("status and error elements declare live-region roles", () => {
     const statusSelectorsByFile: Record<string, string[]> = {
-      "index.html": ["#status", "#live-status", "#rename-warn", "#admin-qr-status"],
+      "index.html": [
+        "#status",
+        "#live-status",
+        "#globe-loading",
+        "#demo-banner",
+        "#rename-warn",
+        "#admin-qr-status",
+      ],
       "login.html": ["#form-msg"],
       "login-legacy.html": ["#err", "#locked"],
       "signup.html": ["#msg"],
@@ -148,15 +155,18 @@ describe("root HTML accessibility and shared styling audit", () => {
       "club-signup.html": ["#msg"],
       "account.html": ["#msg"],
       "account-clubs.html": ["#join-msg", "#clubs-msg"],
+      "home.html": ["#home-join-msg", "#home-panel-status"],
       "app.html": ["#status"],
-      "club-admin-map.html": [
+      "club-admin-map.html": ["#tails-msg", "#live-empty"],
+      "club-admin-settings.html": [
         "#club-locale-msg",
         "#club-slug-msg",
         "#club-base-msg",
+        "#club-trail-msg",
+        "#club-nearby-public-msg",
         "#club-delete-msg",
-        "#tails-msg",
-        "#live-empty",
       ],
+      "club-admin-kiosk.html": ["#kiosk-checkin-visible-msg", "#status"],
       "club-admin-checkin-qr.html": ["#status"],
       "club-admin-pilots.html": ["#invite-status"],
       "club-screen.html": ["#status-bar"],
@@ -188,19 +198,26 @@ describe("root HTML accessibility and shared styling audit", () => {
   it("club screen loads kiosk interaction stylesheet without inline visualization editor form", () => {
     const { doc } = getParsedHtml("club-screen.html");
     expect(doc.querySelector('link[href="/src/club/clubScreenKiosk.css"]')).not.toBeNull();
+    expect(doc.querySelector('link[href="/src/club/clubScreenTv.css"]')).not.toBeNull();
     expect(doc.querySelector("#qr-x")).toBeNull();
   });
 
-  it("shared stylesheet defines dark-theme link color and visually-hidden utility", () => {
+  it("shared stylesheet defines design tokens and page shell primitives", () => {
     const styleCss = fs.readFileSync(path.join(root, "src", "style.css"), "utf8");
     const sharedCss = fs.readFileSync(path.join(root, "src", "uiShared.css"), "utf8");
+    const tokensCss = fs.readFileSync(path.join(root, "src", "design", "tokens.css"), "utf8");
+    const componentsCss = fs.readFileSync(path.join(root, "src", "design", "components.css"), "utf8");
     expect(styleCss).toContain('@import "./uiShared.css"');
-    expect(sharedCss).toContain("#67e8f9");
+    expect(sharedCss).toContain("@import");
+    expect(tokensCss).toContain("--fv-brand-navy");
+    expect(tokensCss).toContain("--fv-brand-cyan");
+    expect(componentsCss).toContain(".btn-primary");
+    expect(componentsCss).toContain(".btn-secondary");
     expect(sharedCss).toContain(".visually-hidden");
     expect(sharedCss).toContain(".auth-card");
     expect(sharedCss).toContain(".field");
-    expect(sharedCss).toContain(".btn-primary");
-    expect(sharedCss).toContain(".btn-secondary");
     expect(sharedCss).toContain(".lang-bar");
+    const shellCss = fs.readFileSync(path.join(root, "src", "design", "shell.css"), "utf8");
+    expect(shellCss).toContain(".fv-skip-link");
   });
 });

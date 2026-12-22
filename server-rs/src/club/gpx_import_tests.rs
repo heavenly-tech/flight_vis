@@ -82,6 +82,7 @@ struct Harness {
     db: ClubDb,
     router: axum::Router,
     inflight: std::sync::Arc<crate::club::GpxImportInflight>,
+    ip_throttle: LoginThrottle,
 }
 
 async fn setup() -> Harness {
@@ -94,6 +95,7 @@ async fn setup() -> Harness {
     let db = ClubDb::open_test().await.expect("db");
     let live = Arc::new(LiveEngine::new(dir.path()));
     let inflight = std::sync::Arc::new(crate::club::GpxImportInflight::default());
+    let ip_throttle = LoginThrottle::with_policy(OverflowPolicy::RejectNew);
     let state = AppState {
         dist_dir: dist,
         auth: Auth::with_password("x"),
@@ -109,12 +111,11 @@ async fn setup() -> Harness {
         account_password_account_throttle: LoginThrottle::default(),
         public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
-        gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+        gpx_import_ip_throttle: ip_throttle.clone(),
         gpx_import_inflight: std::sync::Arc::clone(&inflight),
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer: Mailer::from_env(MailOutbox::default()),
-        webauthn: None,
         sse_limiter: Arc::new(SseLimiter::default()),
         superadmin_emails: Default::default(),
         distress_throttle: LoginThrottle::with_max_keys(4096),
@@ -125,6 +126,7 @@ async fn setup() -> Harness {
         db,
         router: build_router(state),
         inflight,
+        ip_throttle,
     }
 }
 
@@ -243,7 +245,6 @@ async fn post_import_with_peer(
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_happy_path_lists_and_gpx_roundtrip() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-happy@test.example").await;
@@ -317,7 +318,6 @@ async fn send_json(
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_retry_and_uuid_conflict() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-retry@test.example").await;
@@ -341,7 +341,6 @@ async fn gpx_import_retry_and_uuid_conflict() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_security_rejections() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-sec@test.example").await;
@@ -415,7 +414,6 @@ async fn gpx_import_security_rejections() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_foreign_club_forbidden() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-club@test.example").await;
@@ -443,7 +441,6 @@ async fn gpx_import_foreign_club_forbidden() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_concurrent_same_uuid_single_flight() {
     let fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-conc@test.example").await;
@@ -489,7 +486,6 @@ async fn gpx_import_concurrent_same_uuid_single_flight() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_rate_limited_with_retry_after() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-rl@test.example").await;
@@ -519,7 +515,6 @@ async fn gpx_import_rate_limited_with_retry_after() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_oversize_bytes_is_413() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-big@test.example").await;
@@ -537,7 +532,6 @@ async fn gpx_import_oversize_bytes_is_413() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_arbitrary_track_names_succeed() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-names@test.example").await;
@@ -556,7 +550,6 @@ async fn gpx_import_arbitrary_track_names_succeed() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_canonical_client_aircraft_id_sets_tail() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-canonical@test.example").await;
@@ -586,7 +579,6 @@ async fn gpx_import_canonical_client_aircraft_id_sets_tail() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_bounds_before_trk_preserves_library_title() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-bounds@test.example").await;
@@ -618,7 +610,6 @@ async fn gpx_import_bounds_before_trk_preserves_library_title() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_many_fv_fix_self_closing_points_succeed() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-manyfix@test.example").await;
@@ -657,7 +648,6 @@ async fn gpx_import_many_fv_fix_self_closing_points_succeed() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_non_ascii_x_flight_tail_is_invalid_tail() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-badhdr@test.example").await;
@@ -685,7 +675,6 @@ async fn gpx_import_non_ascii_x_flight_tail_is_invalid_tail() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_fv_aircraft_id_sets_tail_and_invalid_header_rejected() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-fvtail@test.example").await;
@@ -725,7 +714,6 @@ async fn gpx_import_fv_aircraft_id_sets_tail_and_invalid_header_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_duplicate_timestamps_report_dropped_count() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-dup@test.example").await;
@@ -749,7 +737,6 @@ async fn gpx_import_duplicate_timestamps_report_dropped_count() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_appears_in_globe_library_list() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-globe@test.example").await;
@@ -785,7 +772,6 @@ async fn gpx_import_appears_in_globe_library_list() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_reclaims_stale_null_lease_after_simulated_crash() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-stale@test.example").await;
@@ -815,7 +801,6 @@ async fn gpx_import_reclaims_stale_null_lease_after_simulated_crash() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_uuid_normalized_case_insensitive_idempotency() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-case@test.example").await;
@@ -835,11 +820,10 @@ async fn gpx_import_uuid_normalized_case_insensitive_idempotency() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_trusted_proxy_xff_uses_per_client_ip_buckets() {
     const TEST_MAX_PER_IP: usize = 2;
-    gpx_import_routes::set_gpx_import_max_per_ip_for_tests(TEST_MAX_PER_IP);
     let mut fx = setup().await;
+    fx.ip_throttle.set_test_window_max(TEST_MAX_PER_IP);
     let cookie = account_session(&fx.db, "gpx-xff@test.example").await;
     let gpx = sample_gpx("CC-XFF01", &[(-33.4, -70.6, "2024-06-01T12:00:00Z")]);
     let peer = SocketAddr::from(([172, 18, 0, 5], 443));
@@ -877,7 +861,7 @@ async fn gpx_import_trusted_proxy_xff_uses_per_client_ip_buckets() {
         st_other == StatusCode::CREATED || st_other == StatusCode::OK,
         "different XFF client must not inherit the saturated bucket: {st_other}"
     );
-    gpx_import_routes::set_gpx_import_max_per_ip_for_tests(0);
+    fx.ip_throttle.set_test_window_max(0);
 }
 
 fn poll_counting_body(polls: Arc<AtomicUsize>, chunk_len: usize, chunks: usize) -> Body {
@@ -929,7 +913,6 @@ async fn post_import_body(
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_unauthenticated_large_body_is_401_without_buffering() {
     let mut fx = setup().await;
     let polls = Arc::new(AtomicUsize::new(0));
@@ -952,7 +935,6 @@ async fn gpx_import_unauthenticated_large_body_is_401_without_buffering() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_rate_limit_is_429_before_body_read() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-rl-body@test.example").await;
@@ -991,7 +973,6 @@ async fn gpx_import_rate_limit_is_429_before_body_read() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_oversize_content_length_is_413_without_buffering() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-clen@test.example").await;
@@ -1015,7 +996,6 @@ async fn gpx_import_oversize_content_length_is_413_without_buffering() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_chunked_oversize_is_413() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-chunk@test.example").await;
@@ -1066,7 +1046,6 @@ async fn gpx_import_body_at_cap_is_accepted() {
 }
 
 #[tokio::test]
-#[serial]
 async fn gpx_import_body_gate_happy_path_still_creates() {
     let mut fx = setup().await;
     let cookie = account_session(&fx.db, "gpx-gate-ok@test.example").await;

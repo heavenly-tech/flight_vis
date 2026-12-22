@@ -5,7 +5,6 @@ use crate::club::{auth::new_id, ClubDb};
 use serial_test::serial;
 
 #[tokio::test]
-#[serial]
 async fn live_club_null_email_verified_backfill_is_public() {
     let db = ClubDb::open_test().await.unwrap();
     let id = new_id();
@@ -35,7 +34,6 @@ async fn live_club_null_email_verified_backfill_is_public() {
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_014_backfill_prod_cas_shape() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -102,7 +100,6 @@ async fn migration_014_backfill_prod_cas_shape() {
 }
 
 #[tokio::test]
-#[serial]
 async fn magic_post_club_verify_browser_flow() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -150,7 +147,6 @@ async fn magic_post_club_verify_browser_flow() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -204,7 +200,6 @@ async fn magic_post_club_verify_browser_flow() {
 }
 
 #[tokio::test]
-#[serial]
 async fn superadmin_allowlist_requires_verified_approved() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -291,7 +286,6 @@ async fn superadmin_allowlist_requires_verified_approved() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -319,7 +313,6 @@ async fn superadmin_allowlist_requires_verified_approved() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspend_revokes_device_and_pilot_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -352,7 +345,6 @@ async fn suspend_revokes_device_and_pilot_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_and_pending_clubs_forbidden_on_operational_routes() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -397,7 +389,6 @@ async fn suspended_and_pending_clubs_forbidden_on_operational_routes() {
                 crate::OverflowPolicy::RejectNew,
             ),
             mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-            webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: HashSet::new(),
             distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -490,7 +481,6 @@ async fn suspended_and_pending_clubs_forbidden_on_operational_routes() {
 }
 
 #[tokio::test]
-#[serial]
 async fn prod_style_null_verified_pilot_club_login_http() {
     use crate::club::auth::hash_password;
     use crate::{
@@ -547,7 +537,6 @@ async fn prod_style_null_verified_pilot_club_login_http() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -572,7 +561,6 @@ async fn prod_style_null_verified_pilot_club_login_http() {
 }
 
 #[tokio::test]
-#[serial]
 async fn verified_allowlisted_superadmin_lists_clubs() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -635,7 +623,6 @@ async fn verified_allowlisted_superadmin_lists_clubs() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -657,7 +644,6 @@ async fn verified_allowlisted_superadmin_lists_clubs() {
 }
 
 #[tokio::test]
-#[serial]
 async fn superadmin_cannot_suspend_default_club() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -718,7 +704,6 @@ async fn superadmin_cannot_suspend_default_club() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: emails,
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -740,7 +725,6 @@ async fn superadmin_cannot_suspend_default_club() {
 }
 
 #[tokio::test]
-#[serial]
 async fn checkin_gates_on_target_club_not_home_when_home_operational() {
     use crate::club::auth::hash_password;
     use crate::{
@@ -811,7 +795,6 @@ async fn checkin_gates_on_target_club_not_home_when_home_operational() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -841,7 +824,6 @@ async fn apply_migration_015(pool: &sqlx::PgPool) {
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_015_prod_cas_one_admin_membership() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -892,7 +874,6 @@ async fn migration_015_prod_cas_one_admin_membership() {
 }
 
 #[tokio::test]
-#[serial]
 async fn prod_admin_admin_api_200_after_membership_backfill() {
     use crate::club::auth::hash_password;
     use crate::{
@@ -953,7 +934,6 @@ async fn prod_admin_admin_api_200_after_membership_backfill() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -996,7 +976,6 @@ async fn prod_admin_admin_api_200_after_membership_backfill() {
 }
 
 #[tokio::test]
-#[serial]
 async fn approve_pilot_with_checkout_upserts_membership_row() {
     use crate::club::auth::hash_password;
     let db = ClubDb::open_test().await.unwrap();
@@ -1047,7 +1026,6 @@ async fn approve_pilot_with_checkout_upserts_membership_row() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pilot_is_approved_member_after_membership_backfill() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1103,87 +1081,6 @@ async fn bootstrap_email_exists_lookup_is_case_insensitive() {
             None => std::env::remove_var("FLIGHT_CLUB_BOOTSTRAP_ADMIN_PASSWORD"),
         }
     }
-}
-
-#[tokio::test]
-#[serial]
-async fn passkey_login_path_preserves_null_email_verified() {
-    use crate::club::db::PilotRow;
-    use crate::club::webauthn::WebauthnState;
-    let db = ClubDb::open_test().await.unwrap();
-    let club_id = db.default_club_id().await.unwrap();
-    let pilot_id = new_id();
-    let now = now_ms();
-    sqlx::query(
-        "INSERT INTO pilots (id, club_id, name, email, license_no, status, role, password_hash, created_at)
-         VALUES ($1, $2, 'PK', 'passkey@test', '', 'approved', 'pilot', '', $3)",
-    )
-    .bind(&pilot_id)
-    .bind(&club_id)
-    .bind(now)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    let pilot = PilotRow {
-        id: pilot_id.clone(),
-        club_id: club_id.clone(),
-        name: "PK".to_string(),
-        email: "passkey@test".to_string(),
-        license_no: String::new(),
-        status: "approved".to_string(),
-        role: "pilot".to_string(),
-        locale: None,
-    };
-    let _ = WebauthnState::complete_passkey_login(&db, &pilot)
-        .await
-        .expect("passkey post-login session");
-    let verified: Option<i64> =
-        sqlx::query_scalar("SELECT email_verified_at FROM pilots WHERE id = $1")
-            .bind(&pilot_id)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert!(verified.is_none());
-}
-
-#[tokio::test]
-#[serial]
-async fn allowlisted_passkey_pilot_unverified_not_platform_superadmin() {
-    use crate::club::db::PilotRow;
-    use crate::club::webauthn::WebauthnState;
-    use std::collections::HashSet;
-    let db = ClubDb::open_test().await.unwrap();
-    let club_id = db.default_club_id().await.unwrap();
-    let now = now_ms();
-    let pilot_id = new_id();
-    let email = "super-passkey@test".to_string();
-    sqlx::query(
-        "INSERT INTO pilots (id, club_id, name, email, license_no, status, role, password_hash, created_at)
-         VALUES ($1, $2, 'SA', $3, '', 'approved', 'pilot', '', $4)",
-    )
-    .bind(&pilot_id)
-    .bind(&club_id)
-    .bind(&email)
-    .bind(now)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    let pilot = PilotRow {
-        id: pilot_id.clone(),
-        club_id,
-        name: "SA".to_string(),
-        email: email.clone(),
-        license_no: String::new(),
-        status: "approved".to_string(),
-        role: "pilot".to_string(),
-        locale: None,
-    };
-    let _ = WebauthnState::complete_passkey_login(&db, &pilot)
-        .await
-        .expect("passkey post-login session");
-    let mut allow = HashSet::new();
-    allow.insert(email);
-    assert!(!db.is_platform_superadmin(&pilot_id, &allow).await);
 }
 
 #[tokio::test]
@@ -1251,7 +1148,6 @@ async fn pending_admin_pilot_admin_api_403() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: Default::default(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -1275,7 +1171,6 @@ async fn pending_admin_pilot_admin_api_403() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_magic_post_cross_site_forbidden_without_consuming_token() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -1329,7 +1224,6 @@ async fn club_magic_post_cross_site_forbidden_without_consuming_token() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -1359,7 +1253,6 @@ async fn club_magic_post_cross_site_forbidden_without_consuming_token() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_magic_post_same_origin_succeeds_and_get_never_consumes() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -1415,7 +1308,6 @@ async fn club_magic_post_same_origin_succeeds_and_get_never_consumes() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),

@@ -19,22 +19,18 @@
   width: 18px;
   height: 18px;
   border-radius: 4px;
-  background: #3b82f6;
+  background: var(--fv-brand-cyan-muted, #7dd3fc);
   cursor: nwse-resize;
   touch-action: none;
   pointer-events: auto;
   z-index: 2;
 }
-.kiosk-edit-visualization-btn {
-  display: none;
-}
-#toolbar-local.kiosk-toolbar-can-edit:hover .kiosk-edit-visualization-btn,
-#toolbar-local.kiosk-toolbar-can-edit:focus-within .kiosk-edit-visualization-btn {
+#toolbar-local.kiosk-toolbar-can-edit .kiosk-edit-visualization-btn {
   display: inline-flex;
 }
 .kiosk-edit-visualization-btn[aria-pressed="true"] {
-  border-color: #67e8f9;
-  color: #e0f2fe;
+  border-color: var(--fv-brand-cyan, #67e8f9);
+  color: var(--fv-color-text-inverse, #f8fafc);
 }
 #btn-recenter-map[hidden] {
   display: none;
@@ -52,7 +48,7 @@
   margin-top: 0.5rem;
   padding: 0.55rem 0.65rem 0.6rem;
   border-radius: 8px;
-  background: rgba(11, 15, 20, 0.72);
+  background: var(--fv-color-surface-muted, rgba(11, 15, 20, 0.72));
   max-width: min(100%, 22rem);
 }
 .kiosk-edit-visualization-panel[hidden] {

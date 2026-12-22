@@ -1,5 +1,6 @@
 node_modules
 dist
+public/i18n-paint.js
 data
 .DS_Store
 *.local
@@ -12,4 +13,6 @@ data
 server-rs/target/
 server-rs/.cargo-home/
 test-results/
+artifacts/
 scripts/data/*.geojson
+scripts/__pycache__/

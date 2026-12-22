@@ -4,11 +4,9 @@ use axum::{
     body::{to_bytes, Body},
     http::{Request, StatusCode},
 };
-use serial_test::serial;
 use tower::Service;
 
 #[tokio::test]
-#[serial]
 async fn public_map_returns_club_name_and_base_with_zero_flights() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -49,7 +47,6 @@ async fn public_map_returns_club_name_and_base_with_zero_flights() {
 }
 
 #[tokio::test]
-#[serial]
 async fn public_map_null_base_when_club_has_no_coordinates() {
     let mut fx = setup().await;
     let club_id = fx.club.default_club_id().await.unwrap();
@@ -86,7 +83,6 @@ async fn public_map_null_base_when_club_has_no_coordinates() {
 }
 
 #[tokio::test]
-#[serial]
 async fn public_map_never_exposes_unverified_or_suspended_club_metadata() {
     let mut fx = setup().await;
     let now = now_ms();

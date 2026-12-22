@@ -32,6 +32,7 @@ pub enum HtmlCspKind {
 pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     // Globe: Cesium viewer (main SPA, shared flight view, mobile 3D embed)
     ("/index.html", HtmlCspKind::Globe),
+    ("/home.html", HtmlCspKind::Globe),
     ("/__spa_index__", HtmlCspKind::Globe),
     ("/share-flight.html", HtmlCspKind::Globe),
     ("/embed/3d", HtmlCspKind::Globe),
@@ -66,6 +67,8 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     ("/club-admin-checkouts.html", HtmlCspKind::Strict),
     ("/club-admin-requests.html", HtmlCspKind::Strict),
     ("/club-admin-checkin-qr.html", HtmlCspKind::Strict),
+    ("/club-admin-settings.html", HtmlCspKind::Strict),
+    ("/club-admin-kiosk.html", HtmlCspKind::Strict),
     ("/club-map.html", HtmlCspKind::Strict),
     ("/e2e-live.html", HtmlCspKind::Strict),
     ("/club-checkin-landing.html", HtmlCspKind::Strict),
@@ -79,6 +82,7 @@ pub const DIST_HTML_FILES: &[&str] = &[
     "login.html",
     "login-legacy.html",
     "account-clubs.html",
+    "home.html",
     "account.html",
     "app.html",
     "club-pilot.html",
@@ -95,6 +99,8 @@ pub const DIST_HTML_FILES: &[&str] = &[
     "club-admin-pilots.html",
     "club-admin-checkouts.html",
     "club-admin-checkin-qr.html",
+    "club-admin-settings.html",
+    "club-admin-kiosk.html",
     "club-admin-map.html",
     "club-admin-requests.html",
     "club-checkin-landing.html",
@@ -294,6 +300,8 @@ mod tests {
             "/club-admin-checkouts.html",
             "/club-admin-requests.html",
             "/club-admin-checkin-qr.html",
+            "/club-admin-settings.html",
+            "/club-admin-kiosk.html",
             "/club-map.html",
             "/e2e-live.html",
         ] {
