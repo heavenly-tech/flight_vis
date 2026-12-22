@@ -1,5 +1,6 @@
 //! Tests for anonymous `GET /api/public/live-trails` and bundled fixes:
-//! - Anonymous access, cookie/bearer ignored (no `Set-Cookie`), `Cache-Control: public, max-age=5`, no CORS
+//! - Anonymous access by default (no `Set-Cookie`). A signed-in cookie or bearer only lowers `min_agl_ft`.
+//!   Guests keep `Cache-Control: public, max-age=5`. Signed-in responses are `private, no-cache`.
 //! - Visibility & lifecycle scoping (`public` only, operational clubs, no ended/stale/NULL `club_id`)
 //! - PII rules (`pilotName` only when `show_pilot_name_public`, never pilot/account/device IDs)
 //! - Radius defaults & clamping (`5..=500`, default `20`), exact haversine, antimeridian wrap
@@ -8,8 +9,8 @@
 //! - Weak ETag / `If-None-Match` -> `304 Not Modified`
 //! - K-1: `GET /api/me/live-trails` runs auth BEFORE query validation (`401` signed-out, `400` signed-in)
 //! - L-77: SQL `LIMIT` enforced on both authenticated & anonymous public-layer queries (`PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT == 500`)
-//! - L-76: Optional `min_agl_ft` AGL floor (`0..=20000`) on `/api/me/live-trails` (public layer only)
-//! - M-27: Mandatory fail-closed `300.0` ft AGL default floor (`300..=20000`) on anonymous `/api/public/live-trails`
+//! - L-76: Authenticated `min_agl_ft` on `/api/me/live-trails` public layer (`0..=20000`; default 300)
+//! - M-27: Anonymous `/api/public/live-trails` keeps the 300 ft floor (`min_agl_ft` below 300 clamps up)
 //! - L-79: Hard distinct-key cap on `LoginThrottle` (`public_live_trails_throttle`)
 
 use crate::{
@@ -89,13 +90,7 @@ fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuar
     let dem_dir = dem_root.path().join("dem");
     std::fs::create_dir_all(&dem_dir).unwrap();
     for (tile, elev_m) in tiles {
-        std::fs::write(
-            dem_dir.join(format!("{tile}.asc")),
-            format!(
-                "# {elev_m} m flat terrain\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n"
-            ),
-        )
-        .unwrap();
+        crate::club::dem::write_flat_tile(&dem_dir, tile, *elev_m);
     }
     let guard = FlightDataEnvGuard::set(dem_root.path());
     (dem_root, guard)
@@ -118,20 +113,31 @@ fn public_area_parser_validates_location_radius_and_min_agl_ft() {
         }
     );
 
-    let clamped_low =
+    let requested_zero =
         PublicArea::parse_query(Some("lat=-0.0&lon=-0.0&radius_km=1&min_agl_ft=0")).unwrap();
     assert_eq!(
-        clamped_low,
+        requested_zero,
         PublicArea {
             lat: 0.0,
             lon: 0.0,
             radius_km: PILOT_LIVE_TRAILS_MIN_PUBLIC_RADIUS_KM,
-            min_agl_ft: Some(DEFAULT_PUBLIC_ALTITUDE_MIN_FT),
+            min_agl_ft: Some(0.0),
         }
+    );
+    assert_eq!(
+        requested_zero.with_anonymous_floor().min_agl_ft,
+        Some(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
     );
     assert_eq!(
         PublicArea::parse_query(Some("lat=-0.0&lon=-0.0&radius_km=1&min_agl_ft=150"))
             .unwrap()
+            .min_agl_ft,
+        Some(150.0)
+    );
+    assert_eq!(
+        PublicArea::parse_query(Some("lat=-0.0&lon=-0.0&radius_km=1&min_agl_ft=150"))
+            .unwrap()
+            .with_anonymous_floor()
             .min_agl_ft,
         Some(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
     );
@@ -272,7 +278,7 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
     // 600 m flat DEM so airborne make_fixes (~930-960 m MSL) sit > 300 ft AGL.
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
         &db,
@@ -563,10 +569,10 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
         assert_eq!(first_pt.len(), 4);
     }
 
-    // Cookies & Bearer (both valid AND invalid) must be completely ignored:
-    // - Same response body (even includes p_pub_named's own flight!)
+    // Without `min_agl_ft`, cookies and bearer do not change the body (default floor is 300
+    // for everyone). A signed-in `min_agl_ft` below 300 is the one exception, covered separately.
     // - Never 401/403 on bogus bearer
-    // - Never emits Set-Cookie on public cached response
+    // - Never emits Set-Cookie on the public response
     for (cookie, bearer) in [
         (Some(pilot_cookie.as_str()), Some(pilot_bearer.as_str())),
         (Some("fv_club_session=bogus"), Some("invalid-token")),
@@ -614,9 +620,9 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
 async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    // Cover both SCTB (-33.x -> N34W071) and the ~500 km north points (-28.9x -> N29W071)
+    // Cover both SCTB (-33.x -> S34W071) and the ~500 km north points (-28.9x -> S29W071)
     // at 600 m terrain so 1200 m MSL test flights are ~1968 ft AGL (> 300 ft default floor).
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0), ("N29W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0), ("S29W071", 600.0)]);
 
     let center_lat = -33.456;
     let center_lon = -70.548;
@@ -1100,7 +1106,7 @@ async fn public_layer_sql_queries_enforce_hard_candidate_limit_l77() {
 
     let db = ClubDb::open_test().await.unwrap();
     // 600 m flat DEM so 1200 m MSL test flights (~1968 ft AGL) pass the anonymous 300 ft floor.
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
     let (club_a, _) = create_live_club(
         &db,
         "l77-club",
@@ -1185,15 +1191,10 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Deterministic 600 m flat DEM tile covering (-34..-33, -71..-70) -> N34W071.asc.
+    // Deterministic 600 m flat DEM tile covering (-34..-33, -71..-70) -> S34W071.tif.
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
-    std::fs::create_dir_all(&dem_dir).unwrap();
-    std::fs::write(
-        dem_dir.join("N34W071.asc"),
-        "# 600 m flat terrain\n600 600 600\n600 600 600\n600 600 600\n",
-    )
-    .unwrap();
+    crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
     let empty_root = tempfile::tempdir().unwrap();
     let env_guard = FlightDataEnvGuard::set(dem_root.path());
 
@@ -1486,9 +1487,9 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // 600 m flat DEM covering ONLY (-34..-33, -71..-70) -> N34W071.asc.
-    // Positions south of -34.0 (tile N35W071) intentionally have NO DEM coverage.
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    // 600 m flat DEM covering ONLY (-34..-33, -71..-70) -> S34W071.tif.
+    // Positions south of -34.0 (tile S35W071) intentionally have NO DEM coverage.
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
         &db,
@@ -1603,7 +1604,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 7) Fix outside DEM coverage (-34.05, -70.548 is ~66 km south, inside radius_km=100, tile N35W071 missing)
+    // 7) Fix outside DEM coverage (-34.05, -70.548 is ~66 km south, inside radius_km=100, tile S35W071 missing)
     //    at high MSL (3000 m ≈ 9842 ft MSL) -> EXCLUDED (fail closed, no NoDemFallbackMsl)
     assert!(haversine_km(-33.456, -70.548, -34.05, -70.548) < 100.0);
     let (fid_no_dem, _) = seed_live_flight(
@@ -1618,9 +1619,9 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 8) alt_ref semantics at 680 m over 600 m terrain (undulation ≈ -30.07 m at lat -33.45):
-    //    - alt_ref="hae" -> ~710.07 m MSL -> ~361 ft AGL (>= 300 ft) -> INCLUDED
-    //    - alt_ref="msl" -> 680.00 m MSL -> ~262 ft AGL (< 300 ft) -> EXCLUDED
+    // 8) alt_ref semantics at ~740 m HAE over 600 m terrain (EGM96 N ≈ +27.5 m at lat -33.45):
+    //    - alt_ref="hae" -> ~712 m orthometric -> ~369 ft AGL (>= 300 ft) -> INCLUDED
+    //    - alt_ref="msl" -> 680.00 m orthometric -> ~262 ft AGL (< 300 ft) -> EXCLUDED
     let (fid_hae_pass, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1629,7 +1630,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
         FlightVisibility::Public,
         false,
         None,
-        &make_fixes_with_alt(now, -33.452, -70.548, &[(0, Some(680.0), Some("hae"))]),
+        &make_fixes_with_alt(now, -33.452, -70.548, &[(0, Some(740.0), Some("hae"))]),
     )
     .await;
     let (fid_msl_fail, _) = seed_live_flight(
@@ -1697,7 +1698,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     );
     assert!(
         ids_def.contains(fid_hae_pass.as_str()),
-        "680 m HAE (~361 ft AGL) must be included"
+        "740 m HAE (~369 ft AGL) must be included"
     );
 
     // Case B: min_agl_ft=0 -> clamped up to 300 (cannot lower floor); identical ETag -> 304
@@ -1781,4 +1782,241 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
         .collect();
     assert!(!ids_50k.contains(fid_1500ft.as_str()));
     assert!(ids_50k.contains(fid_21000ft.as_str()));
+}
+
+fn ids_of(body: &Value) -> HashSet<&str> {
+    body["flights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|flight| flight["flightId"].as_str())
+        .collect()
+}
+
+/// Anonymous `min_agl_ft=0` stays at 300 ft. A signed-in caller with `min_agl_ft=0` sees
+/// public flights on the ground, both personal and club. The default (no parameter) stays 300.
+#[tokio::test]
+#[serial]
+async fn signed_in_min_agl_ft_zero_includes_ground_public_flights() {
+    let db = ClubDb::open_test().await.unwrap();
+    let (_tmp, mut router) = http_stack(db.clone()).await;
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
+
+    let (club_id, _) = create_live_club(
+        &db,
+        "agl0",
+        &format!("own-agl0-{}@test.example", &new_id()[..6]),
+        Some(("SCTB", -33.456, -70.548)),
+    )
+    .await;
+    let (_viewer, viewer_cookie) = seed_member(
+        &db,
+        &club_id,
+        "Agl Viewer",
+        &format!("agl0-view-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+    let (pilot_ground, _) = seed_member(
+        &db,
+        &club_id,
+        "Ground Club",
+        &format!("agl0-gnd-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+    let (pilot_high, _) = seed_member(
+        &db,
+        &club_id,
+        "High Club",
+        &format!("agl0-hi-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+    let (pilot_null, _) = seed_member(
+        &db,
+        &club_id,
+        "Null Alt",
+        &format!("agl0-null-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+
+    let now = now_ms();
+    // ~33 ft AGL over the 600 m tile. Below the anonymous floor, above 0.
+    let (fid_club_ground, _) = seed_live_flight(
+        &db,
+        &club_id,
+        &pilot_ground,
+        "CC-GND1",
+        FlightVisibility::Public,
+        false,
+        None,
+        &make_fixes_with_alt(now, -33.450, -70.548, &[(0, Some(610.0), Some("msl"))]),
+    )
+    .await;
+    let (fid_high, _) = seed_live_flight(
+        &db,
+        &club_id,
+        &pilot_high,
+        "CC-HI01",
+        FlightVisibility::Public,
+        false,
+        None,
+        &make_fixes_with_alt(now, -33.448, -70.548, &[(0, Some(1500.0), Some("msl"))]),
+    )
+    .await;
+    let (fid_null, _) = seed_live_flight(
+        &db,
+        &club_id,
+        &pilot_null,
+        "CC-NUL1",
+        FlightVisibility::Public,
+        false,
+        None,
+        &make_fixes_with_alt(now, -33.447, -70.548, &[(0, None, None)]),
+    )
+    .await;
+
+    let acct_id = new_id();
+    sqlx::query(
+        "INSERT INTO accounts (id, email, password_hash, created_at, email_verified_at)
+         VALUES ($1, $2, NULL, $3, $3)",
+    )
+    .bind(&acct_id)
+    .bind(format!("agl0-per-{}@test.example", &new_id()[..6]))
+    .bind(now)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let personal_pid = db.ensure_personal_pilot(&acct_id, now).await.unwrap();
+    let (dev_id, _) = db.create_device(&personal_pid, "phone").await.unwrap();
+    let fid_personal = db
+        .start_personal_flight_atomic(
+            &personal_pid,
+            &acct_id,
+            &dev_id,
+            "CC-PER1",
+            FlightVisibility::Public,
+            false,
+            None,
+            now - 5_000,
+        )
+        .await
+        .unwrap();
+    db.append_fix(
+        &fid_personal,
+        &dev_id,
+        &LiveFix {
+            t: now - 1_000,
+            lat: -33.452,
+            lon: -70.548,
+            alt: Some(615.0),
+            alt_ref: Some("msl".to_string()),
+            speed: Some(12.0),
+            course: Some(80.0),
+            accuracy: Some(6.0),
+        },
+    )
+    .await
+    .unwrap();
+
+    let anon_default = "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=20";
+    let anon_zero = "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=20&min_agl_ft=0";
+    let (st_anon, headers_anon, body_anon) =
+        send_public_req(&mut router, anon_zero, None, None, None, None, None).await;
+    assert_eq!(st_anon, StatusCode::OK, "{body_anon}");
+    assert_eq!(body_anon["publicArea"]["minAglFt"], json!(300.0));
+    assert_eq!(
+        headers_anon
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some(PUBLIC_LIVE_TRAILS_CACHE_CONTROL)
+    );
+    let anon_ids = ids_of(&body_anon);
+    assert!(anon_ids.contains(fid_high.as_str()));
+    assert!(
+        !anon_ids.contains(fid_club_ground.as_str()),
+        "anonymous min_agl_ft=0 must keep the 300 ft floor for club traffic"
+    );
+    assert!(
+        !anon_ids.contains(fid_personal.as_str()),
+        "anonymous min_agl_ft=0 must keep the 300 ft floor for personal public flights"
+    );
+    assert!(!anon_ids.contains(fid_null.as_str()));
+
+    let (st_def, _, body_def) =
+        send_public_req(&mut router, anon_default, None, None, None, None, None).await;
+    assert_eq!(st_def, StatusCode::OK, "{body_def}");
+    assert_eq!(body_def["publicArea"]["minAglFt"], json!(300.0));
+    assert!(!ids_of(&body_def).contains(fid_club_ground.as_str()));
+
+    let signed_zero = "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=20&min_agl_ft=0";
+    let (st_in, headers_in, body_in) = send_public_req(
+        &mut router,
+        signed_zero,
+        None,
+        None,
+        None,
+        Some(&viewer_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st_in, StatusCode::OK, "{body_in}");
+    assert_eq!(body_in["publicArea"]["minAglFt"], json!(0.0));
+    assert_eq!(
+        headers_in
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("private, no-cache")
+    );
+    assert!(headers_in.get(header::SET_COOKIE).is_none());
+    let signed_ids = ids_of(&body_in);
+    assert!(signed_ids.contains(fid_high.as_str()));
+    assert!(
+        signed_ids.contains(fid_club_ground.as_str()),
+        "signed-in min_agl_ft=0 must include club traffic on the ground"
+    );
+    assert!(
+        signed_ids.contains(fid_personal.as_str()),
+        "signed-in min_agl_ft=0 must include a personal public flight on the ground"
+    );
+    assert!(
+        !signed_ids.contains(fid_null.as_str()),
+        "missing altitude stays fail-closed even when the floor is 0"
+    );
+
+    let (st_in_def, _, body_in_def) = send_public_req(
+        &mut router,
+        anon_default,
+        None,
+        None,
+        None,
+        Some(&viewer_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st_in_def, StatusCode::OK, "{body_in_def}");
+    assert_eq!(body_in_def["publicArea"]["minAglFt"], json!(300.0));
+    assert!(!ids_of(&body_in_def).contains(fid_club_ground.as_str()));
+    assert!(!ids_of(&body_in_def).contains(fid_personal.as_str()));
+
+    let (st_me, _, body_me) = send_req(
+        &mut router,
+        "GET",
+        "/api/me/live-trails?layers=public&lat=-33.456&lon=-70.548&radius_km=20&min_agl_ft=0",
+        Some(&viewer_cookie),
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_me, StatusCode::OK, "{body_me}");
+    assert_eq!(body_me["publicArea"]["minAglFt"], json!(0.0));
+    let me_ids = ids_of(&body_me);
+    assert!(me_ids.contains(fid_club_ground.as_str()));
+    assert!(me_ids.contains(fid_personal.as_str()));
+    assert!(!me_ids.contains(fid_null.as_str()));
 }

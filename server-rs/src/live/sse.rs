@@ -1,6 +1,6 @@
 use crate::{
-    live::{engine::SseSessionEvent, types::SessionPhase},
-    AppState,
+    live::{engine::SseSessionEvent, routes::live_api_authenticated, types::SessionPhase},
+    AppState, ClientIp,
 };
 use axum::{
     extract::{Path, State},
@@ -55,12 +55,34 @@ fn end_event(session_id: &str) -> Event {
 pub async fn live_stream(
     State(state): State<AppState>,
     headers: HeaderMap,
+    client_ip: ClientIp,
     Path(id): Path<String>,
-) -> impl IntoResponse {
-    if let Err(denied) = crate::require_auth(&state, &headers).await {
-        return denied.into_response();
+) -> axum::response::Response {
+    if !live_api_authenticated(&state, &headers).await {
+        return crate::auth_denied(&state);
     }
+    let legacy = crate::can_manage_library(&state, &headers).await
+        && state.live.stream_snapshot(&id).await.is_some();
+    if legacy {
+        return legacy_live_stream(state, headers, id).await;
+    }
+    if state.club.is_some() {
+        return crate::club::club_flight_stream(State(state), headers, client_ip, Path(id))
+            .await
+            .into_response();
+    }
+    (
+        StatusCode::NOT_FOUND,
+        axum::Json(json!({ "error": "not found" })),
+    )
+        .into_response()
+}
 
+async fn legacy_live_stream(
+    state: AppState,
+    headers: HeaderMap,
+    id: String,
+) -> axum::response::Response {
     let snapshot = match state.live.stream_snapshot(&id).await {
         Some(snapshot) => snapshot,
         None => {

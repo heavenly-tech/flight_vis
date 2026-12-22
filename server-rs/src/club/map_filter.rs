@@ -6,7 +6,12 @@ use crate::club::{
 };
 use crate::live::LiveFix;
 
-/// Default minimum altitude floor (ft AGL) applied to public tracks on public surfaces.
+/// Default minimum altitude floor (ft AGL) on public surfaces.
+///
+/// Anonymous `GET /api/public/live-trails` never goes below this, including when
+/// `min_agl_ft` is `0`. An authenticated caller may request a lower `min_agl_ft`
+/// (down to 0) on the live-trails endpoints. Omitted `min_agl_ft` stays at this
+/// default for everyone. Personal public flights use the same floor as club traffic.
 pub const DEFAULT_PUBLIC_ALTITUDE_MIN_FT: f64 = 300.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,9 +60,10 @@ pub fn evaluate_public_altitude(
         return AltitudeEval::Fail;
     };
     let und = egm96_undulation_m(fix.lat, fix.lon);
+    // `"msl"` is already orthometric. `"hae"`, `"wgs84_ellipsoid"`, and anything
+    // else is ellipsoidal height: orthometric = HAE − N.
     let msl_m = match fix.alt_ref.as_deref() {
         Some("msl") => alt_m,
-        Some("hae") | None => alt_m - und,
         _ => alt_m - und,
     };
     match mode {

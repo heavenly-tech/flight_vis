@@ -15,9 +15,11 @@
 //! - Public layer is queried ONLY when `layers` explicitly includes `public` AND is NEVER a global
 //!   feed: requests including `public` MUST supply finite `lat` (`[-90, 90]`) and `lon`
 //!   (`[-180, 180]`), may supply optional finite `radius_km` (default 20 km, clamped to
-//!   `5..=500` km), and enforces the same mandatory fail-closed AGL floor as `/api/public/live-trails`
-//!   (L-76 / M-27: default `300.0` ft AGL, `min_agl_ft` clamped `300..=20000`, `AltitudeEval::Pass`
-//!   only; applied to the public layer only — the `club` layer is unaffected). Public candidates are
+//!   `5..=500` km), and applies the public AGL floor (default `300.0` ft AGL). This route is
+//!   authenticated, so `min_agl_ft` is honoured down to `0` (clamped `0..=20000`); omitted
+//!   `min_agl_ft` stays `300`. Only `AltitudeEval::Pass` is admitted (null altitude or missing
+//!   DEM coverage still excludes the flight). The floor applies to the public layer only — the
+//!   `club` layer is unaffected. Public candidates are
 //!   prefiltered in SQL by a spherical-cap bounding box on each flight's latest fix (skipping the
 //!   longitude prefilter when the box crosses the antimeridian or covers a pole) with a hard SQL
 //!   `LIMIT 500` (`PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT`), then filtered in Rust by exact
@@ -36,8 +38,13 @@
 //! - Weak ETag (`W/"..."`) allows `304 Not Modified` short-circuiting before querying historical `fixes`.
 //!
 //! Security & scoping contract (`GET /api/public/live-trails`):
-//! - Anonymous: ignores `Cookie` and `Authorization` headers completely; `sliding_session_renewal`
-//!   skips `/api/public/*` so `Set-Cookie` is never emitted on cached public responses.
+//! - Anonymous unless the request already carries a session this server accepts: legacy
+//!   `fv_session`, `fv_account_session`, `fv_club_session`, or a device bearer that the
+//!   authenticated live-trails resolver accepts. Invalid credentials stay anonymous
+//!   (`200`, never `401`). Auth changes only the AGL floor, not which flights qualify.
+//!   `sliding_session_renewal` skips `/api/public/*`, so `Set-Cookie` is never emitted.
+//!   Signed-in responses are `Cache-Control: private, no-cache` with `Vary: Cookie, Authorization`
+//!   so a shared cache cannot hand a lowered floor to a guest.
 //! - Per-IP rate-limited via `AppState::public_live_trails_throttle` (`LoginThrottle` with
 //!   `OverflowPolicy::RejectNew`) and `ClientIp` (`PUBLIC_LIVE_TRAILS_MAX_REQUESTS = 30` req/min ->
 //!   `429 {"error":"rate_limited"}` with `Retry-After: <seconds>`).
@@ -45,23 +52,29 @@
 //!   non-suspended) clubs (`tailSource = "club"`) OR verified, non-suspended personal accounts
 //!   (`tailSource = "pilot"`), geo-bounded by `PublicArea` with the same SQL `LIMIT 500`, exact
 //!   haversine, and 50-flight / 300-point / 120-min caps.
-//! - Mandatory AGL altitude floor (M-27, fail-closed):
-//!   - Default floor is `DEFAULT_PUBLIC_ALTITUDE_MIN_FT` (`300.0` ft AGL).
-//!   - `min_agl_ft` can raise the floor up to `20_000` ft but never lower it below `300` ft:
-//!     `effective = clamp(min_agl_ft.unwrap_or(300), 300, 20000)` (values in `0..300` clamp to
-//!     `300`; values `> 20000` clamp to `20000`; negative, non-numeric, `NaN`, `inf`, empty, or
-//!     repeated values return `400 {"error":"invalid min_agl_ft"}`).
-//!   - `publicArea.minAglFt` is ALWAYS present in the JSON payload and reports the effective floor.
+//! - AGL altitude floor (M-27 default, fail-closed), applied the same way to personal public
+//!   flights and club public flights:
+//!   - Omitted `min_agl_ft` is `DEFAULT_PUBLIC_ALTITUDE_MIN_FT` (`300.0` ft AGL) for everyone.
+//!   - Anonymous callers cannot go below 300 ft. `effective = clamp(requested_or_300, 300, 20000)`
+//!     so `0` and `150` become `300`, and values above `20000` become `20000`.
+//!   - Signed-in callers honour `min_agl_ft` down to `0` (`clamp(requested, 0, 20000)`). The
+//!     candidate set does not grow: still `visibility = public` only. A private flight does not
+//!     become visible because the caller is signed in.
+//!   - Negative, non-numeric, `NaN`, `inf`, empty, or repeated `min_agl_ft` is
+//!     `400 {"error":"invalid min_agl_ft"}` for every caller.
+//!   - `publicArea.minAglFt` is ALWAYS present and reports the effective floor.
 //!   - Evaluated against each candidate flight's latest fix via `evaluate_public_altitude` in
 //!     `AltitudeMode::Agl`; failing excludes the whole flight.
-//!   - **Fail closed**: ONLY `AltitudeEval::Pass` is admitted (`NoDemFallbackMsl` is NOT accepted
-//!     here). A flight whose latest fix has `alt IS NULL` (or non-finite) or whose position lacks
-//!     DEM ground elevation (`DemSample::NoCoverage`) is excluded even at high MSL so grounded
-//!     airfield traffic cannot leak to anonymous viewers when AGL cannot be verified.
-//!   - `fx.alt_ref` follows `evaluate_public_altitude`'s existing semantics: `"msl"` is treated as
-//!     MSL meters directly; `"hae"`, `"wgs84_ellipsoid"`, `None`, or any other value is converted
-//!     from ellipsoid height to MSL via `alt_m - egm96_undulation_m(lat, lon)` before subtracting
-//!     DEM terrain elevation (the ingest model has no `"agl"` `alt_ref`).
+//!   - **Fail closed**: ONLY `AltitudeEval::Pass` is admitted (`NoDemFallbackMsl` is NOT accepted).
+//!     A flight whose latest fix has `alt IS NULL` (or non-finite) or whose position lacks DEM
+//!     ground elevation (`DemSample::NoCoverage`) is excluded even at high MSL and even when the
+//!     signed-in floor is `0`. Personal public flights are not exempt: a missing DEM drops them
+//!     along with club and airfield traffic. Boot logs that missing directory once at error
+//!     level, with the path, so the empty feed is not silent.
+//!   - `fx.alt_ref` follows `evaluate_public_altitude`: `"msl"` is orthometric meters.
+//!     `"hae"`, `"wgs84_ellipsoid"`, `None`, or any other value is ellipsoidal height, converted
+//!     with `HAE - N` (`egm96_undulation_m`, about +27 m near Santiago) before subtracting GLO-90
+//!     terrain. AGL is `HAE - N - terrain`. There is no `"agl"` `alt_ref`.
 //! - Includes `"pilotName"` ONLY when `flights.show_pilot_name_public = TRUE`; never exposes
 //!   pilot/account/device IDs.
 //! - Weak ETag + `If-None-Match` -> `304`, `Cache-Control: public, max-age=5`, no CORS headers.
@@ -104,10 +117,11 @@ pub const PILOT_LIVE_TRAILS_DEFAULT_PUBLIC_RADIUS_KM: f64 = 20.0;
 pub const PILOT_LIVE_TRAILS_MIN_PUBLIC_RADIUS_KM: f64 = 5.0;
 /// Maximum server-clamped search radius (km) for the `public` layer.
 pub const PILOT_LIVE_TRAILS_MAX_PUBLIC_RADIUS_KM: f64 = 500.0;
-/// Minimum server-clamped altitude floor (ft AGL) for public layers on both
-/// `/api/public/live-trails` (M-27) and `/api/me/live-trails?layers=public` (L-76).
+/// Anonymous floor (ft AGL). Guests cannot request below this on `/api/public/live-trails`.
 #[allow(dead_code)]
 pub const PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MIN: f64 = DEFAULT_PUBLIC_ALTITUDE_MIN_FT;
+/// Lowest `min_agl_ft` a signed-in caller may request on either live-trails route.
+pub const PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT: f64 = 0.0;
 /// Maximum server-clamped altitude floor (ft AGL) for `min_agl_ft` when supplied.
 pub const PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX: f64 = 20_000.0;
 /// Cache-Control header for anonymous `GET /api/public/live-trails` responses (200 and 304).
@@ -290,15 +304,15 @@ impl PublicArea {
     }
 
     /// Parses required finite `lat` (`[-90, 90]`) & `lon` (`[-180, 180]`), optional
-    /// `radius_km` (default `20.0`, clamped `5.0..=500.0`), and `min_agl_ft` for public live-trails
-    /// queries (both `/api/me/live-trails?layers=public` (L-76) and `/api/public/live-trails` (M-27)).
+    /// `radius_km` (default `20.0`, clamped `5.0..=500.0`), and `min_agl_ft`.
     ///
-    /// Always resolves `min_agl_ft` to `Some(effective)` with
-    /// `effective = clamp(min_agl_ft.unwrap_or(300), 300, 20000)`:
+    /// `min_agl_ft` is stored as requested, not yet anonymous-clamped:
     /// - Absent -> `300.0` (`DEFAULT_PUBLIC_ALTITUDE_MIN_FT`)
-    /// - `0.0..300.0` -> clamped up to `300.0` (caller cannot lower below the 300 ft floor)
-    /// - `> 20_000.0` -> clamped down to `20_000.0`
+    /// - `0.0..=20000.0` -> that value (`> 20000` clamps to `20000`)
     /// - Negative (`< 0.0`), non-numeric, `NaN`, `inf`, empty, or repeated -> `Err("invalid min_agl_ft")`
+    ///
+    /// Signed-in handlers use this value directly. Anonymous handlers then call
+    /// [`Self::with_anonymous_floor`], which raises anything below 300 ft up to 300.
     pub fn parse_query(raw_query: Option<&str>) -> Result<Self, &'static str> {
         let (lat, lon, radius_km, min_agl_raw) = Self::parse_base_params(raw_query)?;
 
@@ -308,11 +322,11 @@ impl PublicArea {
                 let Ok(a) = a_s.parse::<f64>() else {
                     return Err("invalid min_agl_ft");
                 };
-                if !a.is_finite() || a < 0.0 {
+                if !a.is_finite() || a < PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT {
                     return Err("invalid min_agl_ft");
                 }
                 normalize_zero(a.clamp(
-                    DEFAULT_PUBLIC_ALTITUDE_MIN_FT,
+                    PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT,
                     PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
                 ))
             }
@@ -326,10 +340,23 @@ impl PublicArea {
         })
     }
 
-    /// Alias of [`Self::parse_query`] for anonymous `GET /api/public/live-trails` (both endpoints
-    /// share the exact same mandatory 300 ft AGL default floor contract).
+    /// Raise a parsed floor to the anonymous minimum (`300` ft). Values already at or above
+    /// 300 are unchanged. Used by `GET /api/public/live-trails` when the caller is not signed in.
+    pub fn with_anonymous_floor(mut self) -> Self {
+        let floor = self
+            .min_agl_ft
+            .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
+            .clamp(
+                DEFAULT_PUBLIC_ALTITUDE_MIN_FT,
+                PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
+            );
+        self.min_agl_ft = Some(normalize_zero(floor));
+        self
+    }
+
+    /// [`Self::parse_query`] plus [`Self::with_anonymous_floor`].
     pub fn parse_anonymous_query(raw_query: Option<&str>) -> Result<Self, &'static str> {
-        Self::parse_query(raw_query)
+        Ok(Self::parse_query(raw_query)?.with_anonymous_floor())
     }
 }
 
@@ -523,10 +550,10 @@ fn sanitize_point(t: i64, lat: f64, lon: f64, alt: Option<f64>) -> Option<TrailP
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PublicAltitudePolicy {
-    /// Mandatory fail-closed AGL floor (`>= DEFAULT_PUBLIC_ALTITUDE_MIN_FT`, 300 ft AGL) used on
-    /// both anonymous `/api/public/live-trails` (M-27) and authenticated
-    /// `/api/me/live-trails?layers=public` (L-76). Only `AltitudeEval::Pass` is admitted; missing
-    /// `alt` or `DemSample::NoCoverage` excludes the flight.
+    /// Fail-closed AGL check. `area.min_agl_ft` is the already-resolved effective floor
+    /// (`0` only when a signed-in caller asked for it; otherwise at least 300). Only
+    /// `AltitudeEval::Pass` is admitted; missing `alt` or `DemSample::NoCoverage` excludes
+    /// the flight, personal and club alike.
     FailClosedFloor,
 }
 
@@ -650,6 +677,27 @@ impl ClubDb {
         })
     }
 
+    /// Account, club session, or device bearer that [`Self::resolve_live_trails_caller`] accepts.
+    /// A bearer that does not match the cookie falls back to the cookie identity so `/api/live`
+    /// lists that account's flights instead of nobody's.
+    pub(crate) async fn authenticated_live_caller(
+        &self,
+        headers: &HeaderMap,
+        now: i64,
+    ) -> Option<LiveTrailsCaller> {
+        match self.resolve_live_trails_caller(headers, now).await {
+            Ok(caller) => Some(caller),
+            Err(_) if headers.contains_key(header::AUTHORIZATION) => {
+                let mut cookie_only = headers.clone();
+                cookie_only.remove(header::AUTHORIZATION);
+                self.resolve_live_trails_caller(&cookie_only, now)
+                    .await
+                    .ok()
+            }
+            Err(_) => None,
+        }
+    }
+
     async fn query_club_layer_live_flights(
         &self,
         caller: &LiveTrailsCaller,
@@ -718,12 +766,14 @@ impl ClubDb {
         area: PublicArea,
         altitude_policy: PublicAltitudePolicy,
     ) -> Vec<CandidateLiveFlight> {
+        // The HTTP layer has already applied the anonymous 300 ft clamp. Do not raise a
+        // signed-in `0` back to 300. Still reject a negative floor if one is ever passed in.
         let effective_min_agl_ft = match altitude_policy {
             PublicAltitudePolicy::FailClosedFloor => area
                 .min_agl_ft
                 .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
                 .clamp(
-                    DEFAULT_PUBLIC_ALTITUDE_MIN_FT,
+                    PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT,
                     PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
                 ),
         };
@@ -1248,22 +1298,36 @@ pub(crate) async fn get_me_live_trails(
         .into_response()
 }
 
+/// True when the public live-trails caller may lower `min_agl_ft` below 300 ft.
+///
+/// Accepts the same sessions as the rest of the API (legacy password cookie, account cookie,
+/// club-pilot cookie) plus a device bearer the me live-trails resolver already accepts.
+/// A missing or invalid credential is anonymous, not an error.
+async fn public_live_trails_signed_in(state: &AppState, headers: &HeaderMap) -> bool {
+    if crate::signed_in(state, headers).await {
+        return true;
+    }
+    let Some(db) = state.club.as_ref() else {
+        return false;
+    };
+    if !headers.contains_key(header::AUTHORIZATION) {
+        return false;
+    }
+    db.resolve_live_trails_caller(headers, now_ms())
+        .await
+        .is_ok()
+}
+
+const PUBLIC_LIVE_TRAILS_VARY: &str = "Cookie, Authorization";
+const SIGNED_IN_LIVE_TRAILS_CACHE_CONTROL: &str = "private, no-cache";
+
 /// Anonymous `GET /api/public/live-trails` handler.
 ///
-/// Enforces a mandatory AGL floor of at least `DEFAULT_PUBLIC_ALTITUDE_MIN_FT` (300 ft AGL) on
-/// each flight's latest fix via [`evaluate_public_altitude`] in [`AltitudeMode::Agl`]:
-/// - `min_agl_ft` can raise the floor up to `20_000` ft but never lower it below `300` ft
-///   (`effective = clamp(min_agl_ft.unwrap_or(300), 300, 20000)`; negative/non-numeric/NaN/inf
-///   returns `400 {"error":"invalid min_agl_ft"}`). `publicArea.minAglFt` is always populated
-///   with the effective floor.
-/// - **Fail closed**: only `AltitudeEval::Pass` is admitted (`NoDemFallbackMsl` is never accepted
-///   here). A flight whose latest fix has `alt IS NULL` (or non-finite) or whose position has no
-///   DEM coverage (`DemSample::NoCoverage`) is excluded even at high MSL so grounded airfield
-///   aircraft cannot be exposed anonymously when AGL cannot be determined.
-/// - `alt_ref` semantics match [`evaluate_public_altitude`]: `"msl"` is used directly as MSL;
-///   `"hae"`, `"wgs84_ellipsoid"`, `None`, or unknown values are converted via
-///   `alt_m - egm96_undulation_m(lat, lon)` before subtracting DEM ground elevation (the ingest
-///   model does not produce `"agl"` fixes).
+/// Default floor is 300 ft AGL for every caller. Anonymous `min_agl_ft` cannot go below 300.
+/// A signed-in caller may set `min_agl_ft` down to 0; personal and club public flights both
+/// follow that value. The candidate query is unchanged (`visibility = public` only).
+/// Only `AltitudeEval::Pass` is admitted, so a null altitude or a missing DEM tile excludes
+/// the flight even at `min_agl_ft=0`. Personal flights are not exempt from a missing DEM.
 pub(crate) async fn get_public_live_trails(
     State(state): State<AppState>,
     client_ip: ClientIp,
@@ -1282,11 +1346,22 @@ pub(crate) async fn get_public_live_trails(
         )
             .into_response();
     }
-    let area = match PublicArea::parse_anonymous_query(uri.query()) {
+    let signed_in = public_live_trails_signed_in(&state, &headers).await;
+    let parsed = if signed_in {
+        PublicArea::parse_query(uri.query())
+    } else {
+        PublicArea::parse_anonymous_query(uri.query())
+    };
+    let area = match parsed {
         Ok(area) => area,
         Err(msg) => {
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response();
         }
+    };
+    let cache_control = if signed_in {
+        SIGNED_IN_LIVE_TRAILS_CACHE_CONTROL
+    } else {
+        PUBLIC_LIVE_TRAILS_CACHE_CONTROL
     };
     let Some(db) = club_db(&state) else {
         return (
@@ -1313,10 +1388,8 @@ pub(crate) async fn get_public_live_trails(
             StatusCode::NOT_MODIFIED,
             [
                 (header::ETAG, etag),
-                (
-                    header::CACHE_CONTROL,
-                    PUBLIC_LIVE_TRAILS_CACHE_CONTROL.to_string(),
-                ),
+                (header::CACHE_CONTROL, cache_control.to_string()),
+                (header::VARY, PUBLIC_LIVE_TRAILS_VARY.to_string()),
             ],
         )
             .into_response();
@@ -1337,10 +1410,8 @@ pub(crate) async fn get_public_live_trails(
         StatusCode::OK,
         [
             (header::ETAG, etag),
-            (
-                header::CACHE_CONTROL,
-                PUBLIC_LIVE_TRAILS_CACHE_CONTROL.to_string(),
-            ),
+            (header::CACHE_CONTROL, cache_control.to_string()),
+            (header::VARY, PUBLIC_LIVE_TRAILS_VARY.to_string()),
         ],
         Json(payload),
     )

@@ -23,6 +23,7 @@ import {
   GeometryInstance,
 } from "cesium";
 import { e2eGlobeHooksEnabled } from "../e2eGlobeHooks";
+import { mountCopernicusDemCredit } from "../viz/copernicusCredit";
 import { createGlobeScene, ESRI_CREDIT_TEXT, type GlobeTerrainMode } from "../viz/globeScene";
 import {
   configureMobileTouchControls,
@@ -479,6 +480,7 @@ export async function createKioskGlobeScene(
   }, ScreenSpaceEventType.LEFT_CLICK);
 
   creditsEl.textContent = ESRI_CREDIT_TEXT;
+  mountCopernicusDemCredit(creditsEl);
 
   if (e2eGlobeHooksEnabled()) {
     window.__fvKioskGlobe = {
