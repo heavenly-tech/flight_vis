@@ -1,19 +1,15 @@
 import { apiErrorMessage, t } from "../i18n/index";
-import { ensureClubAdminOrRedirect } from "./adminGate";
 import {
   api,
   closeDialog,
   extractApiError,
-  isClubAdminRedirect,
-  mountAdminNav,
   openDialog,
   pendingAccessRequestsCount,
   pendingPilotsCount,
-  requireAdmin,
   setNavRequestsBadge,
   type PendingCounts,
 } from "./adminCommon";
-import { startClubPage } from "./i18nPage";
+import { getPendingCounts, invalidatePendingCounts } from "./clubSession";
 
 interface PendingPilotItem {
   id: string;
@@ -112,8 +108,9 @@ export function mountAdminRequests(): AdminRequestsController {
   });
 
   async function refresh(): Promise<void> {
+    invalidatePendingCounts();
     const [counts, pendingPilots, pending] = await Promise.all([
-      api<PendingCounts>("/api/admin/pending-counts"),
+      getPendingCounts({ force: true }).then((c) => c ?? ({ pilots: 0, accessRequests: 0 } as PendingCounts)),
       api<{ pilots: PendingPilotItem[] }>("/api/admin/pilots/pending"),
       api<{ requests: AccessRequestItem[] }>("/api/admin/access-requests?status=pending"),
     ]);
@@ -230,20 +227,3 @@ export function mountAdminRequests(): AdminRequestsController {
   return { refresh };
 }
 
-if (typeof document !== "undefined" && document.querySelector('[data-page="admin-requests"]')) {
-  void (async () => {
-    if (!(await ensureClubAdminOrRedirect())) return;
-    await startClubPage({ switcher: "#lang-slot" });
-    mountAdminNav();
-    const controller = mountAdminRequests();
-    try {
-      await requireAdmin();
-      await controller.refresh();
-    } catch (e) {
-      if (!isClubAdminRedirect(e)) {
-        const list = document.querySelector<HTMLDivElement>("#list");
-        if (list) list.textContent = t("admin.adminRequired");
-      }
-    }
-  })();
-}

@@ -3919,7 +3919,62 @@ async fn club_admin_map_redirects_unauthenticated_and_serves_map_csp_for_admin()
             .headers()
             .get(header::CONTENT_SECURITY_POLICY)
             .and_then(|v| v.to_str().ok()),
-        Some(crate::html_csp::HTML_STRICT_CSP),
-        "authenticated GET /club-admin-pilots.html must serve HTML_STRICT_CSP"
+        Some(crate::html_csp::HTML_MAP_CSP),
+        "authenticated GET /club-admin-pilots.html must serve HTML_MAP_CSP"
+    );
+
+    std::fs::write(
+        fx.dist_dir.join("club-admin-types.html"),
+        "<!doctype html><html lang=\"es-CL\"><body>admin types</body></html>",
+    )
+    .expect("write club-admin-types.html");
+    let unauth_types = fx
+        .router
+        .call(
+            Request::builder()
+                .uri("/club-admin-types.html")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        unauth_types.status(),
+        StatusCode::FOUND,
+        "unauthenticated GET /club-admin-types.html must redirect via club_admin_login_redirect"
+    );
+    let types_loc = unauth_types
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        types_loc.contains("club-admin-types.html"),
+        "expected next param for /club-admin-types.html, got {types_loc:?}"
+    );
+
+    let kiosk_layout = fx
+        .router
+        .call(
+            Request::builder()
+                .uri("/club-admin-kiosk-layout.html")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        kiosk_layout.status(),
+        StatusCode::FOUND,
+        "GET /club-admin-kiosk-layout.html must redirect"
+    );
+    let layout_loc = kiosk_layout
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert_eq!(
+        layout_loc, "/club-screen.html?layoutEdit=1",
+        "kiosk layout admin URL must redirect to club-screen layout editor"
     );
 }

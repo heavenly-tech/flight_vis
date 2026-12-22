@@ -110,6 +110,7 @@ const openKioskSlot = document.querySelector<HTMLDivElement>("#open-kiosk-slot")
 
 if (
   typeof document !== "undefined" &&
+  document.documentElement.dataset.adminSpa !== "1" &&
   document.querySelector("#kiosk-phone-qr-section") === null &&
   document.querySelector("#btn-show-qr")
 ) {

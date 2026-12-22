@@ -1,15 +1,11 @@
 import { apiErrorMessage, t } from "../i18n/index";
-import { ensureClubAdminOrRedirect } from "./adminGate";
 import {
   api,
   closeDialog,
   extractApiError,
-  isClubAdminRedirect,
-  mountAdminNav,
   openDialog,
-  requireAdmin,
 } from "./adminCommon";
-import { startClubPage } from "./i18nPage";
+import { invalidateTabCache } from "./adminTabCache";
 import { renderTextWithLink } from "./inlineLink";
 import { formatSantiagoDate, parseSantiagoDateToExpiryMs } from "./santiagoDate";
 
@@ -303,6 +299,8 @@ export function mountAdminCheckouts(): AdminCheckoutsController {
       }
       tailSelect.value = "";
       expiresInput.value = "";
+      invalidateTabCache("checkouts");
+      invalidateTabCache("requests");
       await refresh();
     } catch {
       showError(t("admin.checkouts.saveFailed"));
@@ -310,26 +308,4 @@ export function mountAdminCheckouts(): AdminCheckoutsController {
   });
 
   return { refresh };
-}
-
-if (typeof document !== "undefined" && document.querySelector('[data-page="admin-checkouts"]')) {
-  void (async () => {
-    if (!(await ensureClubAdminOrRedirect())) return;
-    await startClubPage({ switcher: "#lang-slot" });
-    mountAdminNav();
-    const controller = mountAdminCheckouts();
-    try {
-      await requireAdmin();
-      await controller.refresh();
-    } catch (e) {
-      if (!isClubAdminRedirect(e)) {
-        const list = document.querySelector<HTMLUListElement>("#list");
-        if (list) {
-          const li = document.createElement("li");
-          li.textContent = t("admin.adminRequired");
-          list.replaceChildren(li);
-        }
-      }
-    }
-  })();
 }

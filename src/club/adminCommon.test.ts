@@ -152,11 +152,19 @@ describe("adminCommon header and navigation helpers", () => {
     });
   });
 
-  it("performAccountLogout POSTs /api/account/logout, broadcasts logout signal, and redirects to /login", async () => {
+  it("performAccountLogout POSTs /api/account/logout, broadcasts logout signal, clears session caches, and redirects to /login", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     const navSpy = vi.fn();
     localStorage.clear();
+    sessionStorage.setItem(
+      "fv-shell-cache",
+      JSON.stringify({ at: Date.now(), value: { email: "x" } }),
+    );
+    sessionStorage.setItem(
+      "fv-club-me-cache",
+      JSON.stringify({ at: Date.now(), value: { clubSlug: "demo" } }),
+    );
 
     await performAccountLogout(navSpy);
 
@@ -165,6 +173,8 @@ describe("adminCommon header and navigation helpers", () => {
       credentials: "same-origin",
     });
     expect(localStorage.getItem("fv-kiosk-sync")).toMatch(/^logout:\d+:/);
+    expect(sessionStorage.getItem("fv-shell-cache")).toBeNull();
+    expect(sessionStorage.getItem("fv-club-me-cache")).toBeNull();
     expect(navSpy).toHaveBeenCalledWith("/login");
   });
 });

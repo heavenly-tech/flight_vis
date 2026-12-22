@@ -1,13 +1,6 @@
 import { apiErrorMessage, t } from "../i18n/index";
-import { ensureClubAdminOrRedirect } from "./adminGate";
-import {
-  api,
-  extractApiError,
-  isClubAdminRedirect,
-  mountAdminNav,
-  requireAdmin,
-} from "./adminCommon";
-import { startClubPage } from "./i18nPage";
+import { api, extractApiError } from "./adminCommon";
+import { invalidateTabCache } from "./adminTabCache";
 
 export interface AdminTypesController {
   refresh: () => Promise<void>;
@@ -74,6 +67,8 @@ export function mountAdminTypes(): AdminTypesController {
         return;
       }
       code.value = "";
+      invalidateTabCache("types");
+      invalidateTabCache("tails");
       await refresh();
     } catch {
       showError(t("admin.types.saveFailed"));
@@ -81,28 +76,4 @@ export function mountAdminTypes(): AdminTypesController {
   });
 
   return { refresh };
-}
-
-if (typeof document !== "undefined" && document.querySelector('[data-page="admin-types"]')) {
-  void (async () => {
-    if (!(await ensureClubAdminOrRedirect())) return;
-    await startClubPage({ switcher: "#lang-slot" });
-    mountAdminNav();
-    const controller = mountAdminTypes();
-    try {
-      const who = document.querySelector<HTMLParagraphElement>("#who");
-      const admin = await requireAdmin();
-      if (who) who.textContent = t("admin.types.signedInAs", { name: admin.name });
-      await controller.refresh();
-    } catch (e) {
-      if (!isClubAdminRedirect(e)) {
-        const list = document.querySelector<HTMLUListElement>("#list");
-        if (list) {
-          const li = document.createElement("li");
-          li.textContent = t("admin.adminRequired");
-          list.replaceChildren(li);
-        }
-      }
-    }
-  })();
 }

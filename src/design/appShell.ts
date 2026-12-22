@@ -1,4 +1,11 @@
-import { performAccountLogout, pendingAccessRequestsCount, type PendingCounts } from "../club/adminCommon";
+import { performAccountLogout, pendingAccessRequestsCount } from "../club/adminCommon";
+import {
+  clearClubSessionCaches,
+  getPendingCounts,
+  peekCachedShell,
+  writeCachedShell,
+  type ShellCachePayload,
+} from "../club/clubSession";
 import type { AccountMembership } from "../entrar/misClubs";
 import { ACCOUNT_HOME_PATH } from "../club/accountLanding";
 import { getAuth, type AuthStatus } from "../api";
@@ -33,10 +40,46 @@ function staffRole(role: string | undefined): boolean {
   return role === "admin" || role === "staff";
 }
 
-export async function loadAppShellState(): Promise<AppShellState | null> {
-  // Catch at each fetch: under Vitest, mountAdminNav's dynamic import can settle
-  // after tests restore Node's fetch, and relative URLs then reject. Attaching
-  // .catch on the fetch promises avoids unhandledRejection noise that fails CI.
+function shellFromCache(cached: ShellCachePayload): AppShellState {
+  const memberships = (cached.memberships ?? []) as AccountMembership[];
+  const activeId = cached.activeMembershipId;
+  const active =
+    activeId != null ? memberships.find((m) => m.id === activeId) ?? null : null;
+  return {
+    email: cached.email,
+    initials: cached.initials,
+    role: cached.role,
+    activeMembership: active,
+    memberships,
+    auth: cached.auth,
+    pendingRequests: cached.pendingRequests,
+  };
+}
+
+function toShellCache(state: AppShellState): ShellCachePayload {
+  return {
+    email: state.email,
+    initials: state.initials,
+    role: state.role,
+    activeMembershipId: state.activeMembership?.id ?? null,
+    memberships: state.memberships,
+    pendingRequests: state.pendingRequests,
+    auth: state.auth,
+  };
+}
+
+export async function loadAppShellState(opts?: {
+  force?: boolean;
+}): Promise<AppShellState | null> {
+  const cached = !opts?.force ? peekCachedShell() : null;
+  if (cached) {
+    void refreshAppShellStateInBackground();
+    return shellFromCache(cached);
+  }
+  return fetchAppShellState();
+}
+
+async function fetchAppShellState(): Promise<AppShellState | null> {
   try {
     const meFetch = fetch("/api/account/me", { credentials: "same-origin" }).catch(
       () => null,
@@ -69,19 +112,11 @@ export async function loadAppShellState(): Promise<AppShellState | null> {
 
     let pendingRequests = 0;
     if (role === "admin") {
-      try {
-        const counts = (await fetch("/api/admin/pending-counts", {
-          credentials: "same-origin",
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)) as PendingCounts | null;
-        if (counts) pendingRequests = pendingAccessRequestsCount(counts);
-      } catch {
-        /* ignore */
-      }
+      const counts = await getPendingCounts();
+      if (counts) pendingRequests = pendingAccessRequestsCount(counts);
     }
 
-    return {
+    const state: AppShellState = {
       email,
       initials: initialsFromEmail(email || "fv"),
       role,
@@ -90,9 +125,15 @@ export async function loadAppShellState(): Promise<AppShellState | null> {
       auth,
       pendingRequests,
     };
+    writeCachedShell(toShellCache(state));
+    return state;
   } catch {
     return null;
   }
+}
+
+function refreshAppShellStateInBackground(): void {
+  void fetchAppShellState();
 }
 
 function ensureShellSlots(): { header: HTMLElement; tabbar: HTMLElement } {
@@ -219,6 +260,7 @@ async function openClubSwitcher(state: AppShellState, anchor: HTMLElement): Prom
         credentials: "same-origin",
         body: JSON.stringify({ membershipId: m.id }),
       });
+      clearClubSessionCaches();
       location.reload();
     });
     menu.append(btn);

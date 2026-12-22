@@ -1,15 +1,19 @@
 import { t } from "../i18n/index";
 import { isClubHubAdminPath } from "./adminClubTabs";
+import {
+  clearClubSessionCaches,
+  getClubMe,
+  getPendingCounts,
+  invalidatePendingCounts,
+  isStaffRole,
+  type PendingCounts as SessionPendingCounts,
+} from "./clubSession";
 import { notifyKioskLogout } from "./kioskSync";
 import { redirectToClubLogin } from "./safeNext";
 
-/** Set when `requireAdmin` sends the browser to club login. Admin pages should `await ensureClubAdminOrRedirect()` from `./adminGate` first (PR #20 matrix/import/audit too). */
 export const CLUB_ADMIN_REDIRECT = "club-admin-redirect";
 
-export interface PendingCounts {
-  pilots: number;
-  accessRequests: number;
-}
+export type PendingCounts = SessionPendingCounts;
 
 export interface ClubMeSummary {
   clubName?: string | null;
@@ -21,7 +25,8 @@ let adminNavLocaleBound = false;
 let cachedRequestsCount = 0;
 let cachedPilotsCount = 0;
 let cachedClubMe: ClubMeSummary | null = null;
-let clubMeFetchPromise: Promise<ClubMeSummary | null> | null = null;
+let spaNavBound = false;
+let spaNavigate: ((path: string) => void) | null = null;
 
 const NAV_KEYS = [
   ["club-admin-types.html", "nav.types"],
@@ -83,13 +88,15 @@ export function setNavPilotsBadge(count: number): void {
 }
 
 export async function fetchPendingAccessRequestsCount(): Promise<number> {
-  const counts = await api<PendingCounts>("/api/admin/pending-counts");
+  const counts = await getPendingCounts({ force: true });
+  if (!counts) return 0;
   return pendingAccessRequestsCount(counts);
 }
 
 export async function refreshNavRequestsBadge(): Promise<number | null> {
   try {
-    const counts = await api<PendingCounts>("/api/admin/pending-counts");
+    const counts = await getPendingCounts();
+    if (!counts) return null;
     const count = pendingAccessRequestsCount(counts) + pendingPilotsCount(counts);
     setNavRequestsBadge(count);
     return count;
@@ -102,7 +109,41 @@ export function resetAdminNavStateForTests(): void {
   cachedRequestsCount = 0;
   cachedPilotsCount = 0;
   cachedClubMe = null;
-  clubMeFetchPromise = null;
+  spaNavBound = false;
+  spaNavigate = null;
+  clearClubSessionCaches();
+}
+
+export function bindAdminSpaNavigation(navigate: (path: string) => void): void {
+  spaNavigate = navigate;
+  if (spaNavBound) return;
+  spaNavBound = true;
+  document.addEventListener("click", (event) => {
+    if (!spaNavigate) return;
+    if (!(event.target instanceof Element)) return;
+    const anchor = event.target.closest("a");
+    if (!anchor || !(anchor instanceof HTMLAnchorElement)) return;
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (anchor.target && anchor.target !== "_self") return;
+    const href = anchor.getAttribute("href");
+    if (!href || href.startsWith("#") || href.startsWith("mailto:") || href.startsWith("tel:")) {
+      return;
+    }
+    let url: URL;
+    try {
+      url = new URL(href, location.origin);
+    } catch {
+      return;
+    }
+    if (url.origin !== location.origin) return;
+    const path = normalizeAdminPathname(url.pathname);
+    if (!path.startsWith("/club-admin-") || !path.endsWith(".html")) return;
+    if (path === "/club-admin-kiosk-layout.html") return;
+    event.preventDefault();
+    const next = `${path}${url.search}${url.hash}`;
+    spaNavigate(next);
+  });
 }
 
 function paintActiveClubEl(): void {
@@ -119,21 +160,16 @@ function paintActiveClubEl(): void {
 }
 
 export function loadActiveClubMe(): Promise<ClubMeSummary | null> {
-  if (clubMeFetchPromise) return clubMeFetchPromise;
-  clubMeFetchPromise = (async () => {
-    try {
-      const me = await api<ClubMeSummary>("/api/club/me");
-      cachedClubMe = {
-        clubName: typeof me.clubName === "string" ? me.clubName : null,
-        clubSlug: typeof me.clubSlug === "string" ? me.clubSlug : null,
-      };
-      paintActiveClubEl();
-      return cachedClubMe;
-    } catch {
-      return null;
-    }
-  })();
-  return clubMeFetchPromise;
+  return getClubMe().then((me) => {
+    if (!me) return null;
+    cachedClubMe = {
+      clubName: typeof me.clubName === "string" ? me.clubName : null,
+      clubSlug: typeof me.clubSlug === "string" ? me.clubSlug : null,
+      email_verified: me.email_verified,
+    };
+    paintActiveClubEl();
+    return cachedClubMe;
+  });
 }
 
 export async function performAccountLogout(
@@ -147,6 +183,7 @@ export async function performAccountLogout(
   } catch {
     /* still redirect to login */
   }
+  clearClubSessionCaches();
   notifyKioskLogout();
   navigate("/login");
 }
@@ -286,21 +323,16 @@ export async function extractApiError(res: Response): Promise<string | null> {
 }
 
 export async function requireAdmin(): Promise<{ name: string }> {
-  let me: { pilot: { name: string; role: string } | null };
-  try {
-    me = await api<{ pilot: { name: string; role: string } | null }>("/api/club/me");
-  } catch {
+  const me = await getClubMe();
+  if (!me?.pilot || !isStaffRole(me.pilot.role)) {
     redirectToClubLogin();
     throw new Error(CLUB_ADMIN_REDIRECT);
   }
-  if (
-    !me.pilot ||
-    (me.pilot.role !== "admin" && me.pilot.role !== "staff")
-  ) {
-    redirectToClubLogin();
-    throw new Error(CLUB_ADMIN_REDIRECT);
-  }
-  return { name: me.pilot.name };
+  return { name: me.pilot.name ?? "" };
+}
+
+export function invalidateAdminPendingCounts(): void {
+  invalidatePendingCounts();
 }
 
 export function isClubAdminRedirect(error: unknown): boolean {
