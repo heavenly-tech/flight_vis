@@ -226,6 +226,33 @@ function clubAdminHtmlGatePlugin(apiOrigin: string): Plugin {
   };
 }
 
+function viteJsonImportBeforeStaticCopy(): Plugin {
+  return {
+    name: "vite-json-import-before-static-copy",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const raw = (req.url ?? "").split("#")[0] ?? "";
+        if (!/\.json\?(?:[^#]*&)?import(?:&|$)/.test(raw)) {
+          next();
+          return;
+        }
+        try {
+          const result = await server.transformRequest(raw);
+          if (!result) {
+            next();
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/javascript");
+          res.end(result.code);
+        } catch {
+          next();
+        }
+      });
+    },
+  };
+}
+
 export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
@@ -243,6 +270,7 @@ export default defineConfig({
     ),
   },
   plugins: [
+    viteJsonImportBeforeStaticCopy(),
     localePaintPlugin(),
     liveSpaFallback(),
     clubAdminHtmlGatePlugin(process.env.FLIGHT_VIS_API_ORIGIN ?? api),

@@ -103,7 +103,7 @@ test.describe("production CSP (release server)", () => {
     expect(policyKindForPath("/assets/foo.js")).toBeUndefined();
   });
 
-  test("strict CSP on login, signup, account, and admin HTML", async ({ request }) => {
+  test("strict CSP on login, signup, account, and club HTML", async ({ request }) => {
     for (const signupPath of ["/signup", "/signup.html"]) {
       const res = await request.get(signupPath, { maxRedirects: 0 });
       expect(res.status(), signupPath).toBe(200);
@@ -115,8 +115,6 @@ test.describe("production CSP (release server)", () => {
       "/login",
       "/login.html",
       "/account-clubs.html",
-      "/club-admin-types.html",
-      "/club-admin-requests.html",
       "/club-checkin-landing.html",
       "/club-map.html",
     ];
@@ -152,7 +150,12 @@ test.describe("production CSP (release server)", () => {
     });
     expect(login.ok(), "POST /api/club/login").toBeTruthy();
 
-    for (const mapPath of ["/club-admin-map.html"]) {
+    for (const mapPath of [
+      "/club-admin-map.html",
+      "/club-admin-types.html",
+      "/club-admin-pilots.html",
+      "/club-admin-requests.html",
+    ]) {
       const res = await page.request.get(mapPath, { maxRedirects: 0 });
       expect(res.status(), mapPath).toBe(200);
       expect(res.headers()["location"], `${mapPath} must not redirect`).toBeUndefined();
@@ -170,13 +173,13 @@ test.describe("production CSP (release server)", () => {
       adminPilotsRes.headers()["location"],
       "/club-admin-pilots.html must not redirect",
     ).toBeUndefined();
-    assertStrictCsp(
+    assertMapCsp(
       adminPilotsRes.headers()["content-security-policy"] ?? "",
       "/club-admin-pilots.html",
     );
   });
 
-  test("admin HTML strict CSP with staff session", async ({ page }) => {
+  test("admin HTML map CSP with staff session", async ({ page }) => {
     await page.goto("/login?mode=password&next=/club-admin-types.html");
     await page.locator("#login-form input[name=email]").fill("admin@demo.test");
     await page.locator("#login-form input[name=password]").fill("password12");
@@ -193,7 +196,7 @@ test.describe("production CSP (release server)", () => {
     await page.waitForURL(/club-admin-types\.html/, { timeout: 45_000 });
     const res = await page.goto("/club-admin-types.html");
     expect(res?.ok()).toBeTruthy();
-    assertStrictCsp(res?.headers()["content-security-policy"] ?? "", "/club-admin-types.html");
+    assertMapCsp(res?.headers()["content-security-policy"] ?? "", "/club-admin-types.html");
   });
 
   test("globe CSP on viewer HTML and share template", async ({ request }) => {

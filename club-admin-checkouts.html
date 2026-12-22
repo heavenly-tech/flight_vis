@@ -8,10 +8,12 @@
   </head>
   <body class="fv-page admin-page">
     <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <div id="lang-slot" class="lang-bar"></div>
+    <div id="admin-nav"></div>
+    <div id="admin-club-tabs" hidden></div>
+    <div id="open-kiosk-slot" class="kiosk-link-bar" hidden></div>
     <main id="main-content" class="admin-shell fv-shell__main" data-page="admin-checkouts">
-      <div id="lang-slot" class="lang-bar"></div>
       <h1 data-i18n="nav.checkouts">Habilitaciones</h1>
-      <div id="admin-nav"></div>
       <form id="form" class="admin-form-grid">
         <div class="field">
           <label for="pilot" data-i18n="admin.checkouts.pilotLabel">Piloto</label>
@@ -35,7 +37,7 @@
       <p id="checkouts-status" role="status" aria-live="polite" hidden></p>
       <ul id="list"></ul>
     </main>
-    <dialog id="revoke-dialog" aria-labelledby="revoke-dialog-title">
+    <dialog id="revoke-dialog" data-admin-dialog aria-labelledby="revoke-dialog-title">
       <h2 id="revoke-dialog-title" data-i18n="admin.checkouts.revokeTitle">Revocar habilitación</h2>
       <p id="revoke-dialog-body"></p>
       <div class="dialog-actions">
@@ -43,6 +45,6 @@
         <button type="button" id="revoke-confirm" class="chip danger" data-i18n="admin.checkouts.revoke">Revocar</button>
       </div>
     </dialog>
-    <script type="module" src="/src/club/adminCheckouts.ts"></script>
+    <script type="module" src="/src/club/adminShell.ts"></script>
   </body>
 </html>

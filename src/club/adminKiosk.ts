@@ -1,9 +1,6 @@
 import "./adminMap.css";
-import { ensureClubAdminOrRedirect } from "./adminGate";
-import { mountAdminClubTabs } from "./adminClubTabs";
-import { api, isClubAdminRedirect, mountAdminNav, requireAdmin } from "./adminCommon";
+import { api, isClubAdminRedirect, requireAdmin } from "./adminCommon";
 import { mountAdminCheckinQrPhonePanel } from "./adminCheckinQr";
-import { startClubPage } from "./i18nPage";
 import { notifyKioskRefetch } from "./kioskSync";
 import { mountOpenKioskLink } from "./openKioskLink";
 import { t } from "../i18n/index";
@@ -62,40 +59,29 @@ function mountKioskCheckinVisibleControl(): void {
         toggle.checked = layout.checkinQrVisible;
       }
     } catch {
-      /* admin gate handles redirect */
     }
   })();
 }
 
-function bootAdminKiosk(): void {
+export async function activateAdminKiosk(): Promise<void> {
   if (!document.querySelector("#kiosk-phone-qr-section")) return;
 
   const phonePanel = mountAdminCheckinQrPhonePanel();
   mountKioskCheckinVisibleControl();
 
   window.__fvClubCheckinQrBoot = "script";
-  void (async () => {
-    window.__fvClubCheckinQrBoot = "gate";
-    if (!(await ensureClubAdminOrRedirect())) return;
-    await startClubPage({ switcher: "#lang-slot" });
-    mountAdminNav();
-    mountAdminClubTabs();
-    try {
-      await requireAdmin();
-      await mountOpenKioskLink(document.querySelector("#open-kiosk-slot"));
-      phonePanel?.enable();
-      document.body.dataset.checkinQrReady = "1";
-      window.__fvClubCheckinQrBoot = "ready";
-    } catch (e) {
-      window.__fvClubCheckinQrBoot = isClubAdminRedirect(e) ? "redirect" : "error";
-      if (!isClubAdminRedirect(e)) {
-        const status = document.querySelector<HTMLParagraphElement>("#status");
-        if (status) status.textContent = t("admin.adminRequired");
-      }
+  window.__fvClubCheckinQrBoot = "gate";
+  try {
+    await requireAdmin();
+    await mountOpenKioskLink(document.querySelector("#open-kiosk-slot"));
+    phonePanel?.enable();
+    document.body.dataset.checkinQrReady = "1";
+    window.__fvClubCheckinQrBoot = "ready";
+  } catch (e) {
+    window.__fvClubCheckinQrBoot = isClubAdminRedirect(e) ? "redirect" : "error";
+    if (!isClubAdminRedirect(e)) {
+      const status = document.querySelector<HTMLParagraphElement>("#status");
+      if (status) status.textContent = t("admin.adminRequired");
     }
-  })();
-}
-
-if (typeof document !== "undefined") {
-  bootAdminKiosk();
+  }
 }

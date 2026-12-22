@@ -1,36 +1,33 @@
 import "./adminMap.css";
-import { ensureClubAdminOrRedirect } from "./adminGate";
-import { mountAdminClubTabs } from "./adminClubTabs";
-import { api, isClubAdminRedirect, mountAdminNav, requireAdmin } from "./adminCommon";
+import { isClubAdminRedirect, requireAdmin } from "./adminCommon";
 import {
   DEFAULT_NEARBY_PUBLIC_RADIUS_KM,
   mountClubNearbyPublicSetting,
   mountClubTrailSetting,
   mountDeleteClubSection,
 } from "./adminMap";
-import { startClubPage } from "./i18nPage";
+import { getClubMe } from "./clubSession";
 import { notifyKioskRefetch } from "./kioskSync";
 import { mountOpenKioskLink } from "./openKioskLink";
 import { parseTrailMinutes, DEFAULT_TRAIL_MINUTES } from "./liveTrail";
 import { normalizeBaseAerodrome } from "./tileMapRenderer";
 import { bundledLocaleIds, localeLabel, t } from "../i18n/index";
 
-const clubLocaleSelect = document.querySelector<HTMLSelectElement>("#club-locale-select");
-const clubLocaleHelp = document.querySelector<HTMLParagraphElement>("#club-locale-help");
-const clubLocaleSave = document.querySelector<HTMLButtonElement>("#club-locale-save");
-const clubLocaleMsg = document.querySelector<HTMLParagraphElement>("#club-locale-msg");
-const clubSlugInput = document.querySelector<HTMLInputElement>("#club-slug-input");
-const clubSlugHelp = document.querySelector<HTMLParagraphElement>("#club-slug-help");
-const clubSlugSave = document.querySelector<HTMLButtonElement>("#club-slug-save");
-const clubSlugMsg = document.querySelector<HTMLParagraphElement>("#club-slug-msg");
-const clubBaseIcaoInput = document.querySelector<HTMLInputElement>("#club-base-icao-input");
-const clubBaseLatInput = document.querySelector<HTMLInputElement>("#club-base-lat-input");
-const clubBaseLonInput = document.querySelector<HTMLInputElement>("#club-base-lon-input");
-const clubBaseSave = document.querySelector<HTMLButtonElement>("#club-base-save");
-const clubBaseMsg = document.querySelector<HTMLParagraphElement>("#club-base-msg");
-const openKioskSlot = document.querySelector<HTMLDivElement>("#open-kiosk-slot");
-
-function bootAdminClubSettings(): void {
+export async function activateAdminClubSettings(): Promise<void> {
+  const clubLocaleSelect = document.querySelector<HTMLSelectElement>("#club-locale-select");
+  const clubLocaleHelp = document.querySelector<HTMLParagraphElement>("#club-locale-help");
+  const clubLocaleSave = document.querySelector<HTMLButtonElement>("#club-locale-save");
+  const clubLocaleMsg = document.querySelector<HTMLParagraphElement>("#club-locale-msg");
+  const clubSlugInput = document.querySelector<HTMLInputElement>("#club-slug-input");
+  const clubSlugHelp = document.querySelector<HTMLParagraphElement>("#club-slug-help");
+  const clubSlugSave = document.querySelector<HTMLButtonElement>("#club-slug-save");
+  const clubSlugMsg = document.querySelector<HTMLParagraphElement>("#club-slug-msg");
+  const clubBaseIcaoInput = document.querySelector<HTMLInputElement>("#club-base-icao-input");
+  const clubBaseLatInput = document.querySelector<HTMLInputElement>("#club-base-lat-input");
+  const clubBaseLonInput = document.querySelector<HTMLInputElement>("#club-base-lon-input");
+  const clubBaseSave = document.querySelector<HTMLButtonElement>("#club-base-save");
+  const clubBaseMsg = document.querySelector<HTMLParagraphElement>("#club-base-msg");
+  const openKioskSlot = document.querySelector<HTMLDivElement>("#open-kiosk-slot");
   if (!clubSlugInput) return;
 
   let currentClubSlug = "cas-tobalaba";
@@ -144,71 +141,59 @@ function bootAdminClubSettings(): void {
     nearbyPublicCtrl.relocalize();
   });
 
-  void (async () => {
-    if (!(await ensureClubAdminOrRedirect())) return;
-    await startClubPage({ switcher: "#lang-slot" });
-    mountAdminNav();
-    mountAdminClubTabs();
-    try {
-      const me = await api<{
-        pilot?: { role?: string } | null;
-        clubDefaultLocale?: string;
-        clubTrailMinutesDefault?: number;
-        clubShowNearbyPublic?: boolean;
-        clubNearbyPublicRadiusKm?: number;
-        clubSlug?: string;
-      }>("/api/club/me");
-      mountClubLocalePicker(me.clubDefaultLocale ?? "es");
-      if (me.clubSlug) currentClubSlug = me.clubSlug;
-      if (clubSlugInput) clubSlugInput.value = me.clubSlug ?? "";
-      paintSlugHelp();
-      const isAdmin = me.pilot?.role === "admin";
-      deleteClubCtrl.configure({
-        isAdmin,
-        clubSlug: me.clubSlug ?? null,
-      });
-      trailCtrl.configure({
-        isAdmin,
-        trailMinutes: parseTrailMinutes(me.clubTrailMinutesDefault, DEFAULT_TRAIL_MINUTES),
-      });
-      nearbyPublicCtrl.configure({
-        isAdmin,
-        showNearbyPublic: me.clubShowNearbyPublic ?? true,
-        nearbyPublicRadiusKm:
-          typeof me.clubNearbyPublicRadiusKm === "number"
-            ? me.clubNearbyPublicRadiusKm
-            : DEFAULT_NEARBY_PUBLIC_RADIUS_KM,
-      });
-      await mountOpenKioskLink(openKioskSlot, { clubSlug: me.clubSlug ?? null });
-
-      const baseRes = await api<{ icao: string | null; lat: number | null; lon: number | null }>(
-        "/api/admin/club/base",
-      );
-      if (clubBaseIcaoInput) clubBaseIcaoInput.value = baseRes.icao ?? "";
-      if (clubBaseLatInput) clubBaseLatInput.value = baseRes.lat !== null ? String(baseRes.lat) : "";
-      if (clubBaseLonInput) clubBaseLonInput.value = baseRes.lon !== null ? String(baseRes.lon) : "";
-      normalizeBaseAerodrome(baseRes);
-
+  try {
+    const me = await getClubMe();
+    if (!me) {
       await requireAdmin();
-    } catch (e) {
-      if (!isClubAdminRedirect(e)) {
-        const main = document.querySelector("main");
-        if (main) {
-          const p = document.createElement("p");
-          p.className = "status-msg";
-          p.setAttribute("role", "alert");
-          p.textContent = t("admin.adminRequired");
-          main.appendChild(p);
-        }
+      return;
+    }
+    mountClubLocalePicker(me.clubDefaultLocale ?? "es");
+    if (me.clubSlug) currentClubSlug = me.clubSlug;
+    clubSlugInput.value = me.clubSlug ?? "";
+    paintSlugHelp();
+    const isAdmin = me.pilot?.role === "admin";
+    deleteClubCtrl.configure({
+      isAdmin,
+      clubSlug: me.clubSlug ?? null,
+    });
+    trailCtrl.configure({
+      isAdmin,
+      trailMinutes: parseTrailMinutes(me.clubTrailMinutesDefault, DEFAULT_TRAIL_MINUTES),
+    });
+    nearbyPublicCtrl.configure({
+      isAdmin,
+      showNearbyPublic: me.clubShowNearbyPublic ?? true,
+      nearbyPublicRadiusKm:
+        typeof me.clubNearbyPublicRadiusKm === "number"
+          ? me.clubNearbyPublicRadiusKm
+          : DEFAULT_NEARBY_PUBLIC_RADIUS_KM,
+    });
+    await mountOpenKioskLink(openKioskSlot, { clubSlug: me.clubSlug ?? null });
+
+    const baseRes = await fetch("/api/admin/club/base", { credentials: "same-origin" });
+    if (baseRes.ok) {
+      const data = (await baseRes.json()) as {
+        icao: string | null;
+        lat: number | null;
+        lon: number | null;
+      };
+      if (clubBaseIcaoInput) clubBaseIcaoInput.value = data.icao ?? "";
+      if (clubBaseLatInput) clubBaseLatInput.value = data.lat !== null ? String(data.lat) : "";
+      if (clubBaseLonInput) clubBaseLonInput.value = data.lon !== null ? String(data.lon) : "";
+      normalizeBaseAerodrome(data);
+    }
+
+    await requireAdmin();
+  } catch (e) {
+    if (!isClubAdminRedirect(e)) {
+      const main = document.querySelector("main");
+      if (main) {
+        const p = document.createElement("p");
+        p.className = "status-msg";
+        p.setAttribute("role", "alert");
+        p.textContent = t("admin.adminRequired");
+        main.appendChild(p);
       }
     }
-  })();
-}
-
-if (
-  typeof document !== "undefined" &&
-  document.querySelector("#club-slug") &&
-  !document.querySelector("#admin-map")
-) {
-  bootAdminClubSettings();
+  }
 }

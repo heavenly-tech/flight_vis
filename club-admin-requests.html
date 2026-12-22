@@ -8,10 +8,12 @@
   </head>
   <body class="fv-page admin-page">
     <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <div id="lang-slot" class="lang-bar"></div>
+    <div id="admin-nav"></div>
+    <div id="admin-club-tabs" hidden></div>
+    <div id="open-kiosk-slot" class="kiosk-link-bar" hidden></div>
     <main id="main-content" class="admin-shell fv-shell__main" data-page="admin-requests">
-      <div id="lang-slot" class="lang-bar"></div>
       <h1><span data-i18n="admin.requests.title">Solicitudes de acceso</span> <span id="badge" class="badge" hidden>0</span></h1>
-      <div id="admin-nav"></div>
       <p id="requests-status" role="status" aria-live="polite" hidden></p>
       <section id="pending-pilots-section">
         <h2 class="fv-section-title" data-i18n="admin.requests.pendingPilotsTitle">Pilotos pendientes de aprobación</h2>
@@ -22,7 +24,7 @@
         <div id="list"></div>
       </section>
     </main>
-    <dialog id="reject-dialog" aria-labelledby="reject-dialog-title">
+    <dialog id="reject-dialog" data-admin-dialog aria-labelledby="reject-dialog-title">
       <form id="reject-form">
         <h2 id="reject-dialog-title" data-i18n="admin.requests.rejectTitle">Rechazar solicitud</h2>
         <p id="reject-dialog-summary"></p>
@@ -42,6 +44,6 @@
         </div>
       </form>
     </dialog>
-    <script type="module" src="/src/club/adminRequests.ts"></script>
+    <script type="module" src="/src/club/adminShell.ts"></script>
   </body>
 </html>

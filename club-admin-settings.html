@@ -8,14 +8,13 @@
   </head>
   <body class="fv-page">
     <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <div id="lang-slot" class="lang-bar"></div>
+    <div id="admin-nav"></div>
+    <div id="admin-club-tabs"></div>
+    <div id="open-kiosk-slot" class="kiosk-link-bar"></div>
     <main id="main-content" class="admin-shell fv-shell__main">
-      <div id="lang-slot" class="lang-bar"></div>
       <h1 data-i18n="admin.settingsTitle"></h1>
       <p class="muted" data-i18n="admin.settingsLead"></p>
-      <div id="admin-nav"></div>
-      <div id="admin-club-tabs"></div>
-      <div id="open-kiosk-slot" class="kiosk-link-bar"></div>
-
       <section id="club-locale">
         <div class="field">
           <label for="club-locale-select" data-i18n="admin.clubDefaultLanguage"></label>
@@ -116,6 +115,6 @@
         <p id="club-delete-msg" class="error-msg" role="alert" aria-live="assertive"></p>
       </section>
     </main>
-    <script type="module" src="/src/club/adminClubSettings.ts"></script>
+    <script type="module" src="/src/club/adminShell.ts"></script>
   </body>
 </html>

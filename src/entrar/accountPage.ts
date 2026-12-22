@@ -1,3 +1,4 @@
+import { clearClubSessionCaches } from "../club/clubSession";
 import { startClubPage } from "../club/i18nPage";
 import { applyI18nDocument, apiErrorMessage, t } from "../i18n/index";
 
@@ -8,11 +9,14 @@ type AccountMe = {
 };
 
 export async function bootAccountPage(): Promise<void> {
-  await startClubPage({ persistUser: true });
+  const [, meRes] = await Promise.all([
+    startClubPage({ persistUser: true }),
+    fetch("/api/account/me", { credentials: "same-origin" }),
+  ]);
   applyI18nDocument(document);
 
-  const meRes = await fetch("/api/account/me", { credentials: "same-origin" });
   if (!meRes.ok) {
+    clearClubSessionCaches();
     location.replace(`/login?next=${encodeURIComponent("/account.html")}`);
     return;
   }

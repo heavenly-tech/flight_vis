@@ -37,11 +37,19 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     ("/share-flight.html", HtmlCspKind::Globe),
     ("/embed/3d", HtmlCspKind::Globe),
     ("/embed-3d.html", HtmlCspKind::Globe),
-    // Map: 2D ArcGIS tile-map pages (kiosk, public map, admin live map)
+    // Map: 2D ArcGIS tile-map pages + unified club-admin SPA shell (may show live map without reload)
     ("/club-admin-map.html", HtmlCspKind::Map),
+    ("/club-admin-types.html", HtmlCspKind::Map),
+    ("/club-admin-tails.html", HtmlCspKind::Map),
+    ("/club-admin-pilots.html", HtmlCspKind::Map),
+    ("/club-admin-checkouts.html", HtmlCspKind::Map),
+    ("/club-admin-requests.html", HtmlCspKind::Map),
+    ("/club-admin-checkin-qr.html", HtmlCspKind::Map),
+    ("/club-admin-settings.html", HtmlCspKind::Map),
+    ("/club-admin-kiosk.html", HtmlCspKind::Map),
     ("/public-map.html", HtmlCspKind::Map),
     ("/club-screen.html", HtmlCspKind::Globe),
-    // Strict: auth, account, admin, lists, club registration, QR / check-in, e2e fixtures
+    // Strict: auth, account, club registration, QR / check-in, e2e fixtures
     ("/login", HtmlCspKind::Strict),
     ("/login.html", HtmlCspKind::Strict),
     ("/login-legacy.html", HtmlCspKind::Strict),
@@ -61,14 +69,6 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     ("/club-register.html", HtmlCspKind::Strict),
     ("/club-signup.html", HtmlCspKind::Strict),
     ("/club-suspended.html", HtmlCspKind::Strict),
-    ("/club-admin-types.html", HtmlCspKind::Strict),
-    ("/club-admin-tails.html", HtmlCspKind::Strict),
-    ("/club-admin-pilots.html", HtmlCspKind::Strict),
-    ("/club-admin-checkouts.html", HtmlCspKind::Strict),
-    ("/club-admin-requests.html", HtmlCspKind::Strict),
-    ("/club-admin-checkin-qr.html", HtmlCspKind::Strict),
-    ("/club-admin-settings.html", HtmlCspKind::Strict),
-    ("/club-admin-kiosk.html", HtmlCspKind::Strict),
     ("/club-map.html", HtmlCspKind::Strict),
     ("/e2e-live.html", HtmlCspKind::Strict),
     ("/club-checkin-landing.html", HtmlCspKind::Strict),
@@ -294,14 +294,6 @@ mod tests {
             "/auth/web/club-magic",
             "/auth/web/password-reset",
             "/recuperar",
-            "/club-admin-types.html",
-            "/club-admin-tails.html",
-            "/club-admin-pilots.html",
-            "/club-admin-checkouts.html",
-            "/club-admin-requests.html",
-            "/club-admin-checkin-qr.html",
-            "/club-admin-settings.html",
-            "/club-admin-kiosk.html",
             "/club-map.html",
             "/e2e-live.html",
         ] {
@@ -329,8 +321,19 @@ mod tests {
     }
 
     #[test]
-    fn tile_map_pages_use_map_policy_exclusively() {
-        let expected_map = ["/club-admin-map.html", "/public-map.html"];
+    fn tile_map_and_club_admin_spa_use_map_policy() {
+        let expected_map = [
+            "/club-admin-map.html",
+            "/club-admin-types.html",
+            "/club-admin-tails.html",
+            "/club-admin-pilots.html",
+            "/club-admin-checkouts.html",
+            "/club-admin-requests.html",
+            "/club-admin-checkin-qr.html",
+            "/club-admin-settings.html",
+            "/club-admin-kiosk.html",
+            "/public-map.html",
+        ];
         for path in expected_map {
             assert_eq!(
                 policy_for_route(path),
