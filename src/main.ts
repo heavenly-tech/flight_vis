@@ -5,6 +5,15 @@ import { getAuth, getFlight, entrarUrl, loginUrl, logout, saveFlight, shareUrl, 
 import { isTrackFile, mountLibrary, type LibraryHandle } from "./library";
 import { formatClock, formatDuration } from "./track/geo";
 import { isGeoidReady } from "./geo/geoid";
+import {
+  installGlobeBootFailureListeners,
+  isGlobeSignedIn,
+  loadGlobeAuthSession,
+  showGlobeBootFailure,
+  startGlobeLoadingWatchdog,
+  type GlobeBootFailureKind,
+  type GlobeSession,
+} from "./globe/bootResilience";
 import { parseFlight, sampleAt } from "./track/parse";
 import { isValidSlug, normalizeSlug, slugFromFileName, slugFromPath } from "./track/slug";
 import type { ColorMode, Flight, FlightTag, TrimRange } from "./track/types";
@@ -65,6 +74,9 @@ const speedSelect = document.querySelector<HTMLSelectElement>("#play-speed")!;
 const profile = document.querySelector<HTMLCanvasElement>("#profile")!;
 const statusEl = document.querySelector<HTMLParagraphElement>("#status")!;
 const globeLoadingEl = document.querySelector<HTMLParagraphElement>("#globe-loading")!;
+const globeBootError = document.querySelector<HTMLDivElement>("#globe-boot-error")!;
+const globeBootErrorMsg = document.querySelector<HTMLParagraphElement>("#globe-boot-error-msg")!;
+const globeReloadBtn = document.querySelector<HTMLButtonElement>("#btn-globe-reload")!;
 const demoBanner = document.querySelector<HTMLParagraphElement>("#demo-banner")!;
 const globeEmpty = document.querySelector<HTMLDivElement>("#globe-empty")!;
 const emptyLibraryBtn = document.querySelector<HTMLButtonElement>("#btn-empty-library")!;
@@ -103,8 +115,9 @@ let homeFeedActive = false;
 let auth: AuthStatus = { authenticated: false, configured: true, canManageLibrary: false };
 let library: LibraryHandle | null = null;
 
-// Session state for account/club login
-let session: { loggedIn: boolean; clubAdmin: boolean } = { loggedIn: false, clubAdmin: false };
+let session: GlobeSession = { loggedIn: false, clubAdmin: false };
+let bootFailureShown = false;
+let bootFinished = false;
 
 function syncPlayLabel(): void {
   playButton.textContent = playing ? t("globe.pause") : t("globe.play");
@@ -123,12 +136,10 @@ function refreshGlobeChrome(): void {
 
 function syncAuthUi(): void {
   loginLink.href = entrarUrl();
-  const showAccount = session.loggedIn || auth.authenticated;
+  const showAccount = isGlobeSignedIn(session, auth);
   loginLink.hidden = showAccount;
-  // Logout button only for legacy fv_session (POST /logout only clears that cookie)
   logoutButton.hidden = !auth.legacyAuthenticated;
 
-  // Update account link based on session state
   if (session.clubAdmin) {
     accountLink.href = "/club-admin-map.html";
     accountLink.dataset.i18n = "nav.clubAdmin";
@@ -138,7 +149,6 @@ function syncAuthUi(): void {
   }
   accountLink.hidden = !showAccount;
 
-  // Show/hide admin QR button based on club admin status
   if (adminQrButton) {
     adminQrButton.hidden = !session.clubAdmin;
     if (!session.clubAdmin) {
@@ -146,7 +156,6 @@ function syncAuthUi(): void {
     }
   }
 
-  // Apply i18n to the account link to update its text based on the new dataset.i18n
   if (showAccount) {
     accountLink.textContent = t(accountLink.dataset.i18n as string);
   }
@@ -159,14 +168,17 @@ function syncAuthUi(): void {
     shareButton.textContent = t("globe.saveLocked");
     return;
   }
-  if (auth.authenticated) {
+  if (showAccount) {
     authHint.hidden = true;
-    shareButton.textContent = shareButtonLabel || t("globe.saveCopyLink");
-    return;
+  } else {
+    authHint.hidden = false;
+    authHint.textContent = t("globe.logInToUpload");
   }
-  authHint.hidden = false;
-  authHint.textContent = t("globe.logInToUpload");
-  shareButton.textContent = t("globe.logInToSave");
+  if (auth.authenticated) {
+    shareButton.textContent = shareButtonLabel || t("globe.saveCopyLink");
+  } else {
+    shareButton.textContent = t("globe.logInToSave");
+  }
 }
 
 const ctx = profile.getContext("2d")!;
@@ -215,10 +227,32 @@ function pathSlug(): string | null {
 
 function syncLowAltControl(): void {
   if (!lowAltToggle || !lowAltInput) return;
-  const signedIn = session.loggedIn || auth.authenticated;
+  const signedIn = isGlobeSignedIn(session, auth);
   const show = lowAltToggleVisible(signedIn, homeFeedActive);
   lowAltToggle.hidden = !show;
   if (show) lowAltInput.checked = readLowAltPref(sessionStorage);
+}
+
+function isGlobeLoadingVisible(): boolean {
+  return document.body.classList.contains("globe-loading") && !globeLoadingEl.hidden;
+}
+
+function reportGlobeBootFailure(kind: GlobeBootFailureKind, reason?: unknown): void {
+  if (bootFailureShown) return;
+  if (bootFinished && !isGlobeLoadingVisible()) return;
+  bootFailureShown = true;
+  if (reason != null) {
+    console.error("[globe] boot failed:", reason);
+  }
+  showGlobeBootFailure({
+    kind,
+    message: t(kind === "stall" ? "globe.bootStalled" : "globe.bootFailed"),
+    reloadLabel: t("globe.reload"),
+    setGlobeLoading,
+    errorRoot: globeBootError,
+    messageEl: globeBootErrorMsg,
+    reloadBtn: globeReloadBtn,
+  });
 }
 
 function setStatus(text: string | null, opts?: { error?: boolean }): void {
@@ -475,8 +509,25 @@ async function boot(): Promise<void> {
 
   syncTelemetryUi();
   setGlobeLoading(true);
-  await bootI18n({ persistUser: true });
-  refreshGlobeChrome();
+  globeBootError.hidden = true;
+
+  const authReady = loadGlobeAuthSession({ getAuth }).then((result) => {
+    auth = result.auth;
+    session = result.session;
+    syncAuthUi();
+    return result;
+  });
+
+  const i18nReady = bootI18n({ persistUser: true }).then(() => {
+    refreshGlobeChrome();
+  });
+
+  const skipGlobe = import.meta.env.VITE_E2E_SKIP_GLOBE === "1";
+  const viewerReady: Promise<FlightViewer> = skipGlobe
+    ? Promise.resolve(createE2eFlightViewer())
+    : import("./viz/viewer").then((m) => m.createFlightViewer(cesiumContainer));
+
+  await i18nReady;
   const liveRouteEarly = parseLivePath(window.location.pathname);
   if (liveRouteEarly.sessionId) {
     nameEl.textContent = t("globe.liveSession");
@@ -484,10 +535,7 @@ async function boot(): Promise<void> {
   } else {
     setStatus(t("globe.preparingGlobe"));
   }
-  const skipGlobe = import.meta.env.VITE_E2E_SKIP_GLOBE === "1";
-  const viewer: FlightViewer = skipGlobe
-    ? createE2eFlightViewer()
-    : await import("./viz/viewer").then((m) => m.createFlightViewer(cesiumContainer));
+  const viewer: FlightViewer = await viewerReady;
   if (!liveRouteEarly.sessionId) {
     setStatus(null);
   }
@@ -611,7 +659,7 @@ async function boot(): Promise<void> {
     homeFeedActive = true;
     syncLowAltControl();
     homeFeed = startHomePublicFeed({
-      signedIn: () => session.loggedIn || auth.authenticated,
+      signedIn: () => isGlobeSignedIn(session, auth),
       lowAltitude: () => Boolean(lowAltInput?.checked),
       locate: () => readBrowserCenter(),
       onDraw: (flights) => {
@@ -1176,31 +1224,7 @@ async function boot(): Promise<void> {
     }
   }
 
-  try {
-    auth = await getAuth();
-  } catch {
-    auth = { authenticated: false, configured: true, canManageLibrary: false };
-  }
-
-  // Check session state for account/club login
-  try {
-    const [accountRes, clubRes] = await Promise.all([
-      fetch("/api/account/me", { credentials: "same-origin" }),
-      fetch("/api/club/me", { credentials: "same-origin" }),
-    ]);
-    let clubPilot: { role: string } | null = null;
-    if (clubRes.ok) {
-      const clubMe = (await clubRes.json()) as { pilot: { role: string } | null };
-      clubPilot = clubMe.pilot;
-    }
-    session = {
-      loggedIn: accountRes.ok || clubPilot !== null,
-      clubAdmin: clubPilot?.role === "admin",
-    };
-  } catch {
-    // Network errors are fine - user is not logged in
-    session = { loggedIn: false, clubAdmin: false };
-  }
+  await authReady;
   syncAuthUi();
 
   liveRuntime = createLiveRuntime({
@@ -1257,6 +1281,7 @@ async function boot(): Promise<void> {
 
   library = mountLibrary({
     getAuth: () => auth,
+    isSignedIn: () => isGlobeSignedIn(session, auth),
     currentSlug: () => pathSlug() || slugInput.value || null,
     onOpenFlight: async (slug) => {
       const ok = await loadFromSlug(slug);
@@ -1339,4 +1364,29 @@ async function boot(): Promise<void> {
   }
 }
 
-void boot();
+async function runBoot(): Promise<void> {
+  const watchdog = startGlobeLoadingWatchdog({
+    isLoading: isGlobeLoadingVisible,
+    onStall: () => reportGlobeBootFailure("stall"),
+  });
+  const removeListeners = installGlobeBootFailureListeners({
+    shouldHandle: () => !bootFailureShown && (isGlobeLoadingVisible() || !bootFinished),
+    onFailure: (kind, reason) => {
+      watchdog.clear();
+      reportGlobeBootFailure(kind, reason);
+    },
+  });
+  try {
+    await boot();
+    bootFinished = true;
+    watchdog.clear();
+    if (!isGlobeLoadingVisible()) {
+      removeListeners();
+    }
+  } catch (error) {
+    watchdog.clear();
+    reportGlobeBootFailure("error", error);
+  }
+}
+
+void runBoot();

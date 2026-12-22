@@ -11,6 +11,8 @@ export const PUBLIC_LIVE_RADIUS_KM = 50;
 /** Tab-scoped preference. Off by default; never written to localStorage. */
 export const LOW_ALT_STORAGE_KEY = "fv.publicLive.lowAlt";
 
+export const GEO_LOCATE_HARD_TIMEOUT_MS = 5_000;
+
 export type PublicTrailPoint = readonly [t: number, lat: number, lon: number, alt: number | null];
 
 export type PublicTrailFlight = {
@@ -61,7 +63,10 @@ export function fallbackCenter(geo: LatLon | null | undefined): LatLon {
   return { lat: SCTB_TOBALABA.lat, lon: SCTB_TOBALABA.lon };
 }
 
-export function readBrowserCenter(geo?: GeoReader | null): Promise<LatLon | null> {
+export function readBrowserCenter(
+  geo?: GeoReader | null,
+  opts?: { hardTimeoutMs?: number },
+): Promise<LatLon | null> {
   const reader =
     geo === undefined
       ? typeof navigator !== "undefined"
@@ -69,7 +74,8 @@ export function readBrowserCenter(geo?: GeoReader | null): Promise<LatLon | null
         : null
       : geo;
   if (!reader) return Promise.resolve(null);
-  return new Promise((resolve) => {
+  const hardTimeoutMs = opts?.hardTimeoutMs ?? GEO_LOCATE_HARD_TIMEOUT_MS;
+  const locate = new Promise<LatLon | null>((resolve) => {
     let settled = false;
     const finish = (value: LatLon | null) => {
       if (settled) return;
@@ -86,6 +92,12 @@ export function readBrowserCenter(geo?: GeoReader | null): Promise<LatLon | null
       finish(null);
     }
   });
+  return Promise.race([
+    locate,
+    new Promise<LatLon | null>((resolve) => {
+      window.setTimeout(() => resolve(null), hardTimeoutMs);
+    }),
+  ]);
 }
 
 export function readLowAltPref(storage: StorageRead | null | undefined): boolean {
@@ -235,6 +247,7 @@ export function startHomePublicFeed(opts: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let center: LatLon | null = null;
   let inFlight = false;
+  let initialPollStarted = false;
 
   async function resolveCenter(): Promise<LatLon> {
     if (center) return center;
@@ -254,8 +267,11 @@ export function startHomePublicFeed(opts: {
     else if (next.action === "demo") opts.onDemo();
   }
 
-  async function poll(): Promise<void> {
-    if (stopped || isHidden() || inFlight) return;
+  async function poll(optsPoll?: { force?: boolean }): Promise<void> {
+    if (stopped || inFlight) return;
+    const force = Boolean(optsPoll?.force) || !initialPollStarted;
+    if (isHidden() && !force) return;
+    initialPollStarted = true;
     inFlight = true;
     try {
       const here = await resolveCenter();
@@ -292,11 +308,11 @@ export function startHomePublicFeed(opts: {
       timer = null;
       return;
     }
-    void poll().finally(arm);
+    void poll({ force: true }).finally(arm);
   }
 
   document.addEventListener("visibilitychange", onVisibility);
-  const ready = poll().finally(arm);
+  const ready = poll({ force: true }).finally(arm);
 
   return {
     ready,
