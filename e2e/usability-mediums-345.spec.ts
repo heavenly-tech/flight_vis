@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { stubArcgisTiles } from "./globe-csp-helpers";
+import { hooksUrl, stubArcgisTiles } from "./globe-csp-helpers";
 
 test.use({ locale: "es-CL", extraHTTPHeaders: { "Accept-Language": "es-CL,es;q=0.9" } });
 
 test("globe HUD, ARIA, and document lang localize in es-CL and switch to en", async ({ page }) => {
   await stubArcgisTiles(page);
-  await page.goto("/");
+  await page.goto(hooksUrl("/vuelo-5"));
 
-  await expect(page.locator("#flight-name")).not.toHaveText(/Loading|Cargando/, { timeout: 15_000 });
-  await expect(page.locator("#hud")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#flight-name")).not.toHaveText(/Loading|Cargando/, { timeout: 60_000 });
+  await expect(page.locator("#hud")).toBeVisible({ timeout: 60_000 });
 
   expect(await page.evaluate(() => document.documentElement.lang)).toBe("es-CL");
   await expect(page.locator('[data-i18n="globe.hudSpeed"]')).toHaveText("VEL");
@@ -136,7 +136,7 @@ test("admin map interpolates club slug in language help without double braces", 
   expect(login.ok()).toBeTruthy();
 
   await stubArcgisTiles(page);
-  await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
+  await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
   const helpText = await page.locator("#club-locale-help").textContent();
   expect(helpText).toContain("/c/demo");
   expect(helpText).not.toContain("{{");

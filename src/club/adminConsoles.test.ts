@@ -543,13 +543,16 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     initI18n({ stored: "es" });
     mountAdminNav();
     expect(
-      document.querySelector('a[href="/club-admin-checkin-qr.html"]')?.textContent,
-    ).toBe("QR en celular");
+      document.querySelector('a[href="/club-admin-kiosk-layout.html"]')?.textContent,
+    ).toBe("Diseño de pantalla");
+    expect(document.querySelector('a[href="/club-admin-map.html"]')?.textContent).toBe(
+      "Mapa y pantalla",
+    );
 
     initI18n({ stored: "en" });
     mountAdminNav();
     expect(
-      document.querySelector('a[href="/club-admin-checkin-qr.html"]')?.textContent,
-    ).toBe("Phone QR");
+      document.querySelector('a[href="/club-admin-kiosk-layout.html"]')?.textContent,
+    ).toBe("Screen layout");
   });
 });

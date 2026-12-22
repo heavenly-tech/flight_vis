@@ -13,10 +13,7 @@ use sqlx::{PgPool, Row};
 pub type DbError = sqlx::Error;
 
 #[cfg(test)]
-struct TestPgLease {
-    #[allow(dead_code)]
-    _guard: tokio::sync::MutexGuard<'static, ()>,
-}
+use crate::club::database::TestPgLease;
 
 /// Dedicated IP rate-limit window for `POST /api/account/signup` (separate from device registration).
 /// Tightened from the previous shared 20/IP/60s cap to 10 requests per IP per 10 minutes
@@ -266,22 +263,30 @@ impl ClubDb {
             _test_pg_lease: None,
         };
         db.bootstrap().await?;
+        let now = now_ms();
+        if let Err(error) = super::demo_library::backfill_account_demos(&db, now).await {
+            eprintln!("warn: account demo library backfill: {error}");
+        }
         let _ = db.import_device_tokens_from_env().await;
         Ok(db)
     }
 
     #[cfg(test)]
     pub async fn open_test() -> Result<Self, DbConnectError> {
-        let guard = database::acquire_test_pg_integration_lock().await;
-        let pool = database::open_test_pool().await?;
-        database::run_migrations(&pool).await?;
+        let lease = std::sync::Arc::new(database::open_isolated_test_pool().await?);
+        let pool = lease.pool().clone();
         let db = Self {
             pool,
             account_signup_throttle: WindowThrottle::default(),
-            _test_pg_lease: Some(std::sync::Arc::new(TestPgLease { _guard: guard })),
+            _test_pg_lease: Some(lease),
         };
+        // Template is migrated empty; truncate keeps parity if migrations ever seed rows.
         db.truncate_all().await.map_err(DbConnectError::from)?;
         db.bootstrap().await?;
+        let now = now_ms();
+        if let Err(error) = super::demo_library::backfill_account_demos(&db, now).await {
+            eprintln!("warn: account demo library backfill: {error}");
+        }
         Ok(db)
     }
 
@@ -289,7 +294,7 @@ impl ClubDb {
     async fn truncate_all(&self) -> Result<(), DbError> {
         sqlx::query(
             "TRUNCATE TABLE login_attempts, magic_send_log, password_reset_send_log, guest_sessions, magic_login_tokens, \
-             webauthn_credentials, email_suppressions, audit_log, access_requests, checkins, \
+             email_suppressions, audit_log, access_requests, checkins, \
              device_pair_tokens, flight_devices, fixes, flights, devices, checkouts, pilot_sessions, \
              account_sessions, club_memberships, admin_map_prefs, pilots, accounts, \
              distress_alert_track_points, distress_alert_events, distress_alerts, web_push_subscriptions, \
@@ -3161,7 +3166,6 @@ mod tests {
     use super::*;
     use crate::club::auth::SESSION_TTL_SEC;
     use crate::club::visibility::{FlightVisibility, PilotRole, PilotStatus, Viewer};
-    use serial_test::serial;
 
     async fn seed(db: &ClubDb) -> (String, String, String, String) {
         let club = db.default_club_id().await.unwrap();
@@ -3196,8 +3200,6 @@ mod tests {
         dev
     }
 
-    #[serial]
-    #[serial]
     #[tokio::test]
     async fn wrong_type_checkout_blocks_tail() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3215,7 +3217,6 @@ mod tests {
         assert!(tails.is_empty());
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkout_expired_blocks_start() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3237,7 +3238,6 @@ mod tests {
         assert!(tails.is_empty());
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkout_blocks_inactive_tail() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3256,7 +3256,6 @@ mod tests {
         assert!(tails.is_empty());
     }
 
-    #[serial]
     #[tokio::test]
     async fn visibility_private_hidden_on_club_map() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3292,7 +3291,6 @@ mod tests {
         assert_eq!(db.club_map_for_viewer(&viewer_a).await.len(), 1);
     }
 
-    #[serial]
     #[tokio::test]
     async fn admin_tail_filter_does_not_change_pilot_map() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3342,7 +3340,6 @@ mod tests {
         assert_eq!(pilot_map[0].tail, "N456");
     }
 
-    #[serial]
     #[tokio::test]
     async fn pending_pilot_club_map_empty() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3365,7 +3362,6 @@ mod tests {
         assert!(db.club_map_for_viewer(&viewer).await.is_empty());
     }
 
-    #[serial]
     #[tokio::test]
     async fn public_map_anonymous_no_name_without_flag() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3412,7 +3408,6 @@ mod tests {
         id
     }
 
-    #[serial]
     #[tokio::test]
     async fn admin_map_hides_other_club_public_name_without_opt_in() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3476,7 +3471,6 @@ mod tests {
         assert!(row.pilot_name.is_none());
     }
 
-    #[serial]
     #[tokio::test]
     async fn club_map_hides_other_pilot_name_without_opt_in() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3519,7 +3513,6 @@ mod tests {
         assert_eq!(map_a[0].pilot_name.as_deref(), Some("Alice"));
     }
 
-    #[serial]
     #[tokio::test]
     async fn mid_flight_visibility_change_affects_access() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3541,7 +3534,6 @@ mod tests {
         assert!(db.flight_visible_to(&viewer_b, &fid).await.is_none());
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_required_to_start_flight() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3561,7 +3553,6 @@ mod tests {
             .is_ok());
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_expired_blocks_start() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3582,7 +3573,6 @@ mod tests {
         ));
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_consumed_on_start_not_reused() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3600,7 +3590,6 @@ mod tests {
         ));
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_token_replay_rejected() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3615,7 +3604,6 @@ mod tests {
         );
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_old_step_rejected() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3631,7 +3619,6 @@ mod tests {
         );
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_forged_hmac_rejected() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3646,7 +3633,6 @@ mod tests {
         );
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_wrong_club_in_token_rejected() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3663,7 +3649,6 @@ mod tests {
         );
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_happy_path_then_start() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3678,7 +3663,6 @@ mod tests {
             .is_ok());
     }
 
-    #[serial]
     #[tokio::test]
     async fn checkin_expires_at_uses_club_valid_minutes() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3703,7 +3687,6 @@ mod tests {
         assert_eq!(stored.0 + 45 * 60_000, stored.1);
     }
 
-    #[serial]
     #[tokio::test]
     async fn pilot_session_ttl_is_milliseconds() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3720,7 +3703,6 @@ mod tests {
         assert!(exp < t + SESSION_TTL_SEC * 1000 + 60_000);
     }
 
-    #[serial]
     #[tokio::test]
     async fn start_flight_rejects_foreign_device() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3737,7 +3719,6 @@ mod tests {
         );
     }
 
-    #[serial]
     #[tokio::test]
     async fn display_map_omits_private_flights() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3780,7 +3761,6 @@ mod tests {
         (club, p)
     }
 
-    #[serial]
     #[tokio::test]
     async fn access_request_approve_then_start() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3820,7 +3800,6 @@ mod tests {
             .is_ok());
     }
 
-    #[serial]
     #[tokio::test]
     async fn access_request_reject_blocks_start() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3863,7 +3842,6 @@ mod tests {
         ));
     }
 
-    #[serial]
     #[tokio::test]
     async fn pending_access_request_cannot_start_without_checkout() {
         let db = ClubDb::open_test().await.unwrap();
@@ -3886,7 +3864,6 @@ mod tests {
         ));
     }
 
-    #[serial]
     #[tokio::test]
     async fn add_checkout_unknown_tail_errors() {
         let db = ClubDb::open_test().await.unwrap();

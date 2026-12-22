@@ -5,71 +5,44 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="checkin.landingTitle">flight_vis</title>
     <link rel="stylesheet" href="/src/style.css" />
-    <style>
-      main { max-width: 40rem; margin: 1rem auto; padding: 0 1rem 2rem; }
-      .club-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
-      #club-logo { max-height: 4rem; max-width: 4rem; border-radius: 12px; object-fit: contain; }
-      .card { border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 1.25rem; margin: 1rem 0; }
-      a.dl-primary {
-        display: inline-block; width: 100%; text-align: center; box-sizing: border-box;
-        padding: .85rem 1.2rem; border-radius: 12px; background: #ecebff; color: #15132a;
-        font-weight: 650; font-size: 1.05rem; text-decoration: none;
-      }
-      .coming-soon {
-        display: block; width: 100%; text-align: center; box-sizing: border-box;
-        padding: .85rem 1.2rem; border-radius: 12px; border: 1px dashed rgba(255,255,255,.25);
-        font-weight: 600; opacity: .85;
-      }
-      #android-steps { padding-left: 1.2rem; line-height: 1.55; margin: .75rem 0 0; }
-      .secondary { font-size: .92rem; margin-top: 1.25rem; }
-      #btn-intent { margin-top: .5rem; }
-      #claim-form { display: grid; gap: .75rem; }
-      #claim-form label { display: grid; gap: .3rem; font-size: .92rem; }
-      #claim-form input {
-        box-sizing: border-box; width: 100%; padding: .6rem .7rem; border-radius: 10px;
-        border: 1px solid rgba(255,255,255,.25); background: transparent; color: inherit;
-        font: inherit;
-      }
-      #claim-form button {
-        padding: .75rem 1rem; border-radius: 12px; border: 0; cursor: pointer;
-        background: #ecebff; color: #15132a; font-weight: 650; font-size: 1rem;
-      }
-      #claim-form button[disabled] { opacity: .6; cursor: progress; }
-    </style>
   </head>
   <body>
+    <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
     <main>
       <header class="club-header">
         <img id="club-logo" alt="" hidden />
         <div>
-          <h1 id="club-name" style="margin:0"></h1>
-          <p class="muted" style="margin:.35rem 0 0" data-i18n="checkin.landingLead"></p>
+          <h1 id="club-name" class="checkin-club-name"></h1>
+          <p class="muted checkin-club-lead" data-i18n="checkin.landingLead"></p>
         </div>
       </header>
       <section class="card" id="download-card">
         <div id="download-primary"></div>
         <p id="app-version" class="muted" hidden></p>
         <p id="app-release-note" class="muted" hidden></p>
-        <h2 style="font-size:1rem;margin:1rem 0 .35rem" data-i18n="checkin.androidInstallTitle"></h2>
+        <h2 class="checkin-section-title" data-i18n="checkin.androidInstallTitle"></h2>
         <ol id="android-steps"></ol>
         <p class="muted" data-i18n="checkin.iosSoon"></p>
       </section>
       <section class="card" id="signup-card" hidden>
-        <h2 style="font-size:1rem;margin:0 0 .5rem">Crea tu cuenta</h2>
-        <p class="muted" style="margin:.25rem 0 .75rem">
+        <h2 class="checkin-section-title checkin-section-title--tight" data-i18n="checkin.signupTitle">Crea tu cuenta</h2>
+        <p class="muted checkin-account-lead" data-i18n="checkin.signupLead">
           Deja tus datos y te enviamos un enlace para entrar.
         </p>
         <form id="claim-form">
-          <label>Nombre
+          <label>
+            <span data-i18n="checkin.claimName">Nombre</span>
             <input id="claim-name" name="name" autocomplete="name" required />
           </label>
-          <label>Correo
+          <label>
+            <span data-i18n="checkin.claimEmail">Correo</span>
             <input id="claim-email" name="email" type="email" autocomplete="email" required />
           </label>
-          <label>Licencia (opcional)
+          <label>
+            <span data-i18n="checkin.claimLicense">Licencia (opcional)</span>
             <input id="claim-license" name="license" autocomplete="off" />
           </label>
-          <button id="claim-submit" type="submit">Enviar enlace</button>
+          <button id="claim-submit" type="submit" data-i18n="checkin.claimSubmit">Enviar enlace</button>
         </form>
         <p id="claim-status" class="muted" role="status" aria-live="polite"></p>
       </section>

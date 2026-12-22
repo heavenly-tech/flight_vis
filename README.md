@@ -4,7 +4,7 @@
 
 Host your own instance, add to your library, and share tracks as you wish. You can tag along the track, trim the track start and end, and choose coloring for the track based on height, speed, or vertical velocity.
 
-Live: [flight.heavenly.cl](https://flight.heavenly.cl) · sample flight [`/vuelo-5`](https://flight.heavenly.cl/vuelo-5)
+Live: [flight.heavenly.cl](https://flight.heavenly.cl) · signed-in home [`/home.html`](https://flight.heavenly.cl/home.html)
 
 Shareable slug pages are public. Saving, uploading, and the library need a login.
 
@@ -40,7 +40,7 @@ npm test
 
 Needs a Rust toolchain for the API (`dev:api`, `test`, `start`). `npm test` runs the Rust suite; the API idles around 5 MB RSS.
 
-Open `http://localhost:5173/vuelo-5`. Drag the profile handles to crop the track, **Skip ground** to auto-trim, **Tag** to mark events, **Save** to keep the current slug.
+Open `http://localhost:5173/home.html` after login (each account gets a **Vuelo demo** row in Biblioteca from a bundled GPX seeded into Postgres). Open a flight slug from the library or share link to use the globe; drag the profile handles to crop the track, **Skip ground** to auto-trim, **Tag** to mark events, **Save** to keep the current slug.
 
 ## Live location (Traccar Client)
 

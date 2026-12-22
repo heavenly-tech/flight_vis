@@ -4,7 +4,6 @@ use crate::club::{
     auth::hash_password,
     db::{now_ms, ClubDb},
 };
-use serial_test::serial;
 
 async fn open_db() -> ClubDb {
     ClubDb::open_test().await.expect("db")
@@ -31,7 +30,6 @@ async fn mark_account_verified(db: &ClubDb, account_id: &str, now: i64) {
     .unwrap();
 }
 
-#[serial]
 #[tokio::test]
 async fn legacy_pilot_session_login_still_works() {
     let db = open_db().await;
@@ -61,7 +59,6 @@ async fn legacy_pilot_session_login_still_works() {
     assert!(!sess.is_empty());
 }
 
-#[serial]
 #[tokio::test]
 async fn pending_membership_denies_login() {
     let db = open_db().await;
@@ -89,7 +86,6 @@ async fn pending_membership_denies_login() {
         .is_err());
 }
 
-#[serial]
 #[tokio::test]
 async fn account_switch_active_club() {
     let db = open_db().await;
@@ -137,7 +133,6 @@ async fn account_switch_active_club() {
     assert_eq!(pilot.club_id, club);
 }
 
-#[serial]
 #[tokio::test]
 async fn join_then_approve_membership() {
     let db = open_db().await;
@@ -170,7 +165,6 @@ async fn join_then_approve_membership() {
     assert_eq!(status, "active");
 }
 
-#[serial]
 #[tokio::test]
 async fn club_creator_signs_in_via_account_after_verify() {
     let db = open_db().await;
@@ -210,7 +204,6 @@ async fn club_creator_signs_in_via_account_after_verify() {
     assert!(db.require_club_admin(&pilot.id, &club_id).await.is_ok());
 }
 
-#[serial]
 #[tokio::test]
 async fn suspended_account_cannot_login() {
     let db = open_db().await;
@@ -225,7 +218,6 @@ async fn suspended_account_cannot_login() {
         .is_err());
 }
 
-#[serial]
 #[tokio::test]
 async fn account_switch_rejects_suspended_club() {
     let db = open_db().await;
@@ -257,7 +249,6 @@ async fn account_switch_rejects_suspended_club() {
     assert!(db.set_active_membership(&sess, &mid, now).await.is_err());
 }
 
-#[serial]
 #[tokio::test]
 async fn aircraft_tail_lookup_scoped_by_club() {
     let db = open_db().await;

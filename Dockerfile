@@ -30,6 +30,7 @@ COPY --from=chef /usr/local/cargo/bin/cargo-chef /usr/local/cargo/bin/cargo-chef
 COPY --from=chef /recipe.json /recipe.json
 RUN cargo chef cook --release --recipe-path /recipe.json
 COPY server-rs/ ./
+COPY public/samples/vuelo5.gpx /app/public/samples/vuelo5.gpx
 RUN cargo build --release
 
 # Runtime dependencies staged from Alpine. The final stage is `scratch`, so

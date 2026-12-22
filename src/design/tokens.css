@@ -1,0 +1,123 @@
+/**
+ * flight_vis design tokens — colours, type, spacing, radius, z-index, breakpoints.
+ * Prefer these variables in new CSS; legacy aliases (--bg, --text, …) stay for globe UI.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Brand */
+  --fv-brand-navy: #152b52;
+  --fv-brand-cyan: #67e8f9;
+  --fv-brand-cyan-hover: #a5f3fc;
+  --fv-brand-cyan-muted: #7dd3fc;
+  --fv-brand-lavender: #ecebff;
+  --fv-brand-lavender-fg: #15132a;
+
+  /* Surfaces */
+  --fv-color-bg: #07090d;
+  --fv-color-bg-raised: #0b0f16;
+  --fv-color-surface: #10151d;
+  --fv-color-surface-muted: rgba(10, 14, 20, 0.72);
+  --fv-color-surface-overlay: rgba(255, 255, 255, 0.03);
+  --fv-color-surface-hover: rgba(255, 255, 255, 0.06);
+  --fv-color-stroke: rgba(255, 255, 255, 0.12);
+  --fv-color-stroke-strong: rgba(255, 255, 255, 0.18);
+  --fv-color-stroke-accent: rgba(103, 232, 249, 0.35);
+
+  /* Text */
+  --fv-color-text: #f4f7fb;
+  --fv-color-text-muted: #9aa6b5;
+  --fv-color-text-placeholder: #6e7b8b;
+  --fv-color-text-credits: #d7dee8;
+  --fv-color-text-inverse: #f8fafc;
+
+  /* Status */
+  --fv-color-success: #a7f3d0;
+  --fv-color-warning: #fde68a;
+  --fv-color-warning-border: rgba(251, 191, 36, 0.45);
+  --fv-color-warning-bg: rgba(251, 191, 36, 0.12);
+  --fv-color-danger: #fca5a5;
+  --fv-color-danger-soft: #fecaca;
+  --fv-color-danger-strong: #f87171;
+  --fv-color-danger-bg: rgba(248, 113, 113, 0.12);
+  --fv-color-danger-border: rgba(248, 113, 113, 0.35);
+  --fv-color-info-bg: rgba(103, 232, 249, 0.08);
+  --fv-color-badge-bg: #c62828;
+  --fv-color-slate-700: #334155;
+  --fv-color-slate-400: #94a3b8;
+  --fv-color-slate-300: #cbd5e1;
+  --fv-color-slate-200: #e2e8f0;
+  --fv-color-slate-fg: #f8fafc;
+  --fv-overlay-perf-bg: rgba(7, 9, 13, 0.85);
+  --fv-kiosk-nonclub-bg: rgba(71, 85, 105, 0.9);
+  --fv-kiosk-nonclub-bg-hover: rgba(100, 116, 139, 0.94);
+
+  /* Legacy globe aliases */
+  --bg: var(--fv-color-bg);
+  --panel: var(--fv-color-surface-muted);
+  --stroke: var(--fv-color-stroke);
+  --text: var(--fv-color-text);
+  --muted: var(--fv-color-text-muted);
+  --cyan: var(--fv-brand-cyan);
+  --timeline-live-inset: 14px;
+
+  /* Admin nav active (theme-aware) */
+  --admin-nav-active-bg: var(--fv-brand-lavender);
+  --admin-nav-active-fg: var(--fv-brand-lavender-fg);
+  --admin-nav-active-border: var(--fv-brand-lavender);
+
+  /* Typography scale */
+  --fv-font-sans: Outfit, system-ui, sans-serif;
+  --fv-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --fv-text-xs: 0.76rem;
+  --fv-text-sm: 0.86rem;
+  --fv-text-base: 0.95rem;
+  --fv-text-md: 1rem;
+  --fv-text-lg: 1.3rem;
+  --fv-text-xl: 1.5rem;
+  --fv-line-tight: 1.25;
+  --fv-line-normal: 1.55;
+
+  /* Spacing */
+  --fv-space-1: 0.25rem;
+  --fv-space-2: 0.45rem;
+  --fv-space-3: 0.65rem;
+  --fv-space-4: 0.85rem;
+  --fv-space-5: 1rem;
+  --fv-space-6: 1.25rem;
+  --fv-space-7: 1.5rem;
+  --fv-space-8: 2rem;
+
+  /* Radius */
+  --fv-radius-sm: 8px;
+  --fv-radius-md: 10px;
+  --fv-radius-lg: 12px;
+  --fv-radius-xl: 16px;
+  --fv-radius-pill: 999px;
+
+  /* Elevation / z-index */
+  --fv-z-base: 1;
+  --fv-z-credits: 4;
+  --fv-z-ui: 5;
+  --fv-z-dropdown: 12;
+  --fv-z-dialog: 30;
+  --fv-z-chrome-restore: 20;
+  --fv-z-skip-link: 100;
+
+  /* Breakpoints (for reference in media queries) */
+  --fv-bp-sm: 640px;
+  --fv-bp-md: 768px;
+  --fv-bp-lg: 1024px;
+}
+
+:root[data-theme="light"] {
+  --admin-nav-active-bg: var(--fv-brand-lavender-fg);
+  --admin-nav-active-fg: var(--fv-brand-lavender);
+  --admin-nav-active-border: var(--fv-brand-lavender-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fv-motion-safe: 0;
+  }
+}
