@@ -511,6 +511,19 @@ async function boot(): Promise<void> {
   setGlobeLoading(true);
   globeBootError.hidden = true;
 
+  if (adminQrButton) {
+    initGlobeAdminQr({
+      btnAdminQrSelector: "#btn-admin-qr",
+      overlaySelector: "#admin-qr-overlay",
+      qrImgSelector: "#admin-qr-img",
+      statusSelector: "#admin-qr-status",
+      minimizeBtnSelector: "#admin-qr-minimize",
+      resizeHandleSelector: "#admin-qr-resize",
+      pillSelector: "#admin-qr-pill",
+      cesiumContainerSelector: "#cesiumContainer",
+    });
+  }
+
   const authReady = loadGlobeAuthSession({ getAuth }).then((result) => {
     auth = result.auth;
     session = result.session;
@@ -1324,26 +1337,14 @@ async function boot(): Promise<void> {
     library.setOpen(true);
   }
 
-  // Initialize admin QR overlay (only if elements exist)
-  if (adminQrButton) {
-    initGlobeAdminQr({
-      btnAdminQrSelector: "#btn-admin-qr",
-      overlaySelector: "#admin-qr-overlay",
-      qrImgSelector: "#admin-qr-img",
-      statusSelector: "#admin-qr-status",
-      minimizeBtnSelector: "#admin-qr-minimize",
-      resizeHandleSelector: "#admin-qr-resize",
-      pillSelector: "#admin-qr-pill",
-      cesiumContainerSelector: "#cesiumContainer",
-    });
-  }
-
   if (liveRoute.sessionId) {
+    setGlobeLoading(false);
     await liveRuntime.startSession(liveRoute.sessionId);
     return;
   }
   if (liveRoute.listOnly) {
     document.querySelector<HTMLButtonElement>("#btn-live-sessions")!.hidden = false;
+    setGlobeLoading(false);
     await liveRuntime.startList();
     return;
   }
