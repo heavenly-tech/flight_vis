@@ -8,7 +8,7 @@ use super::gpx_parse::{
 };
 use super::routes::{club_db, resolve_flight_owner_actor};
 use super::{auth::parse_account_session_cookie, ClubDb};
-use crate::{now_secs, AppState, ClientIp, LOGIN_WINDOW_SECS};
+use crate::{now_secs, AppState, ClientIp, LoginThrottle, LOGIN_WINDOW_SECS};
 use axum::RequestExt;
 use axum::{
     body::{to_bytes, Body, HttpBody},
@@ -187,21 +187,17 @@ impl Drop for GpxImportPermit {
 }
 
 #[cfg(test)]
-static GPX_IMPORT_MAX_PER_IP_TEST_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
-
-#[cfg(test)]
-pub(crate) fn set_gpx_import_max_per_ip_for_tests(max: usize) {
-    GPX_IMPORT_MAX_PER_IP_TEST_OVERRIDE.store(max, Ordering::Relaxed);
+fn gpx_import_max_per_ip(throttle: &LoginThrottle) -> usize {
+    let override_max = throttle.test_window_max();
+    if override_max != 0 {
+        override_max
+    } else {
+        GPX_IMPORT_MAX_PER_IP
+    }
 }
 
-fn gpx_import_max_per_ip() -> usize {
-    #[cfg(test)]
-    {
-        let override_max = GPX_IMPORT_MAX_PER_IP_TEST_OVERRIDE.load(Ordering::Relaxed);
-        if override_max != 0 {
-            return override_max;
-        }
-    }
+#[cfg(not(test))]
+fn gpx_import_max_per_ip(_throttle: &LoginThrottle) -> usize {
     GPX_IMPORT_MAX_PER_IP
 }
 
@@ -375,7 +371,7 @@ async fn import_my_flight_gpx(
                 if let Err(retry) = state.gpx_import_ip_throttle.check_up_to_window(
                     &unauth_key,
                     now,
-                    gpx_import_max_per_ip(),
+                    gpx_import_max_per_ip(&state.gpx_import_ip_throttle),
                     LOGIN_WINDOW_SECS,
                 ) {
                     let (st, hdrs, body) = gpx_throttle429(retry);
@@ -410,7 +406,7 @@ async fn import_my_flight_gpx(
     if let Err(retry) = state.gpx_import_ip_throttle.check_up_to_window(
         &auth_ip_key,
         now,
-        gpx_import_max_per_ip(),
+        gpx_import_max_per_ip(&state.gpx_import_ip_throttle),
         LOGIN_WINDOW_SECS,
     ) {
         let (st, hdrs, body) = gpx_throttle429(retry);

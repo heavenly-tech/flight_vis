@@ -7,6 +7,7 @@ const RESERVED = new Set([
   "health",
   "login",
   "logout",
+  "live",
   "favicon.ico",
 ]);
 

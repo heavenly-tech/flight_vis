@@ -12,13 +12,29 @@ import { clampTrim, fullRange, newTagId, rangeStats, suggestTrim } from "./track
 import { cssForUnit } from "./viz/colors";
 import { nextChromeTap, shouldToggleChrome, type ChromeTap } from "./viz/globeChrome";
 import {
+  bindGlobeDisclosureMenus,
+  closeOtherDisclosureMenus,
+  focusFirstMenuItem,
+  type GlobeDisclosureMenu,
+} from "./viz/globeDisclosureMenu";
+import {
   applyTelemetryVisibility,
   loadTelemetryVisible,
   saveTelemetryVisible,
+  shouldHandlePlaybackShortcut,
   shouldHandleShortcut,
 } from "./viz/telemetryVisibility";
 import { getLocalFlight, isLocalSlug } from "./live/localFlights";
 import { ACC_DIM_M, createLiveRuntime, parseLivePath } from "./live/runtime";
+import {
+  lowAltToggleVisible,
+  readBrowserCenter,
+  readLowAltPref,
+  startHomePublicFeed,
+  writeLowAltPref,
+  type HomePublicFeed,
+  type PublicTrailFlight,
+} from "./live/publicTrails";
 import { createE2eFlightViewer } from "./viz/e2eViewerStub";
 import type { FlightViewer, PathMode } from "./viz/viewer";
 import { e2eGlobeHooksEnabled, type FvE2eSurface } from "./e2eGlobeHooks";
@@ -48,6 +64,11 @@ const tagButton = document.querySelector<HTMLButtonElement>("#btn-tag")!;
 const speedSelect = document.querySelector<HTMLSelectElement>("#play-speed")!;
 const profile = document.querySelector<HTMLCanvasElement>("#profile")!;
 const statusEl = document.querySelector<HTMLParagraphElement>("#status")!;
+const globeLoadingEl = document.querySelector<HTMLParagraphElement>("#globe-loading")!;
+const demoBanner = document.querySelector<HTMLParagraphElement>("#demo-banner")!;
+const globeEmpty = document.querySelector<HTMLDivElement>("#globe-empty")!;
+const emptyLibraryBtn = document.querySelector<HTMLButtonElement>("#btn-empty-library")!;
+const emptyFileBtn = document.querySelector<HTMLButtonElement>("#btn-empty-file")!;
 const hud = document.querySelector<HTMLElement>("#hud")!;
 const hudToggle = document.querySelector<HTMLButtonElement>("#btn-hud")!;
 const transport = document.querySelector<HTMLElement>(".transport")!;
@@ -74,6 +95,10 @@ const loginLink = document.querySelector<HTMLAnchorElement>("#btn-login")!;
 const logoutButton = document.querySelector<HTMLButtonElement>("#btn-logout")!;
 const accountLink = document.querySelector<HTMLAnchorElement>("#btn-account")!;
 const adminQrButton = document.querySelector<HTMLButtonElement>("#btn-admin-qr");
+const lowAltToggle = document.querySelector<HTMLLabelElement>("#low-alt-toggle");
+const lowAltInput = document.querySelector<HTMLInputElement>("#low-alt-input");
+let homeFeed: HomePublicFeed | null = null;
+let homeFeedActive = false;
 
 let auth: AuthStatus = { authenticated: false, configured: true, canManageLibrary: false };
 let library: LibraryHandle | null = null;
@@ -127,6 +152,7 @@ function syncAuthUi(): void {
   }
 
   library?.setAuth(auth);
+  syncLowAltControl();
   if (!auth.configured) {
     authHint.hidden = false;
     authHint.textContent = t("globe.uploadLocked");
@@ -187,14 +213,43 @@ function pathSlug(): string | null {
   return slugFromPath(window.location.pathname);
 }
 
-function setStatus(text: string | null): void {
+function syncLowAltControl(): void {
+  if (!lowAltToggle || !lowAltInput) return;
+  const signedIn = session.loggedIn || auth.authenticated;
+  const show = lowAltToggleVisible(signedIn, homeFeedActive);
+  lowAltToggle.hidden = !show;
+  if (show) lowAltInput.checked = readLowAltPref(sessionStorage);
+}
+
+function setStatus(text: string | null, opts?: { error?: boolean }): void {
   if (!text) {
     statusEl.hidden = true;
     statusEl.textContent = "";
+    statusEl.classList.remove("status-error");
     return;
   }
   statusEl.hidden = false;
   statusEl.textContent = text;
+  statusEl.classList.toggle("status-error", Boolean(opts?.error));
+}
+
+function setGlobeLoading(loading: boolean): void {
+  document.body.classList.toggle("globe-loading", loading);
+  globeLoadingEl.hidden = !loading;
+}
+
+function setDemoSample(show: boolean): void {
+  demoBanner.hidden = !show;
+}
+
+function showMissingFlight(): void {
+  document.body.classList.add("globe-missing-flight");
+  globeEmpty.hidden = false;
+  setGlobeLoading(false);
+  setDemoSample(false);
+  setStatus(null);
+  nameEl.removeAttribute("data-i18n");
+  nameEl.textContent = t("globe.flightNotFoundTitle");
 }
 
 function xForTime(timeMs: number, width: number, pad: number): number {
@@ -413,7 +468,13 @@ function hitHandle(x: number, width: number): "start" | "end" | null {
 }
 
 async function boot(): Promise<void> {
+  let loadingHomeDemo = false;
+  let demoShown = false;
+  let framedPublic = false;
+  let lastPublic: PublicTrailFlight[] = [];
+
   syncTelemetryUi();
+  setGlobeLoading(true);
   await bootI18n({ persistUser: true });
   refreshGlobeChrome();
   const liveRouteEarly = parseLivePath(window.location.pathname);
@@ -489,7 +550,91 @@ async function boot(): Promise<void> {
 
   window.addEventListener("flight-tags", () => viewer.setTags(tags));
 
-  async function loadParsed(next: Flight, text: string, opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string }): Promise<void> {
+  function stopHomeFeed(): void {
+    homeFeed?.stop();
+    homeFeed = null;
+    homeFeedActive = false;
+    lastPublic = [];
+    framedPublic = false;
+    viewer.clearPublicTrails();
+    syncLowAltControl();
+  }
+
+  function showPublicFlights(flights: PublicTrailFlight[]): void {
+    playing = false;
+    syncPlayLabel();
+    flight = null;
+    trim = null;
+    trackText = "";
+    document.body.classList.remove("globe-missing-flight");
+    globeEmpty.hidden = true;
+    setDemoSample(false);
+    setGlobeLoading(false);
+    viewer.setPublicTrails(
+      flights.map((item) => ({
+        id: item.flightId,
+        tail: item.tail,
+        tailSource: item.tailSource,
+        points: item.points,
+      })),
+      { fly: !framedPublic },
+    );
+    framedPublic = true;
+    nameEl.textContent = flights.length === 1 ? flights[0]!.tail : t("globe.liveNearby");
+    summaryEl.textContent = "";
+    setStatus(null);
+    syncTelemetryUi();
+  }
+
+  async function loadDemoFlight(): Promise<void> {
+    loadingHomeDemo = true;
+    try {
+      viewer.clearPublicTrails();
+      if (await loadFromSlug("vuelo-5")) {
+        setDemoSample(true);
+        return;
+      }
+      const res = await fetch(SAMPLE_URL);
+      if (!res.ok) throw new Error("Could not load sample flight");
+      await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5", demoSample: true });
+    } catch (error) {
+      console.error("[globe] initial flight load failed:", error);
+      setGlobeLoading(false);
+      setStatus(friendlyErrorMessage(error, "globe.couldNotLoadFlight"), { error: true });
+    } finally {
+      loadingHomeDemo = false;
+    }
+  }
+
+  function startHomeFeed(): void {
+    if (homeFeed) return;
+    homeFeedActive = true;
+    syncLowAltControl();
+    homeFeed = startHomePublicFeed({
+      signedIn: () => session.loggedIn || auth.authenticated,
+      lowAltitude: () => Boolean(lowAltInput?.checked),
+      locate: () => readBrowserCenter(),
+      onDraw: (flights) => {
+        lastPublic = flights;
+        demoShown = false;
+        showPublicFlights(flights);
+      },
+      onDemo: () => {
+        if (demoShown) return;
+        demoShown = true;
+        lastPublic = [];
+        framedPublic = false;
+        void loadDemoFlight();
+      },
+    });
+  }
+
+  async function loadParsed(
+    next: Flight,
+    text: string,
+    opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string; demoSample?: boolean },
+  ): Promise<void> {
+    if (!loadingHomeDemo && homeFeedActive) stopHomeFeed();
     flight = next;
     trackText = text;
     if (opts?.slug) slugInput.value = opts.slug;
@@ -499,16 +644,24 @@ async function boot(): Promise<void> {
     playing = false;
     syncPlayLabel();
     nameEl.textContent = next.name;
+    document.body.classList.remove("globe-missing-flight");
+    globeEmpty.hidden = true;
+    setDemoSample(Boolean(opts?.demoSample));
     await viewer.setFlight(next, colorMode, trim);
     viewer.setTags(tags);
     renderTags();
     refreshTrimStats();
     renderHud();
+    setGlobeLoading(false);
     setStatus(null);
     viewer.setSample(sampleAt(next, cursorMs), false);
   }
 
-  async function loadText(text: string, fileName: string, opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string }): Promise<void> {
+  async function loadText(
+    text: string,
+    fileName: string,
+    opts?: { trim?: TrimRange; tags?: FlightTag[]; slug?: string; demoSample?: boolean },
+  ): Promise<void> {
     setStatus(t("globe.parsingTrack"));
     await loadParsed(await parseFlight(text, fileName), text, opts);
   }
@@ -652,14 +805,37 @@ async function boot(): Promise<void> {
     document.body.classList.toggle("more-open", open);
     if (open) resizeProfile();
     layoutHud();
+    if (open) focusFirstMenuItem(morePanel);
   }
+
+  const disclosureMenus: GlobeDisclosureMenu[] = [
+    {
+      trigger: fileButton,
+      panel: filePanel,
+      isOpen: () => !filePanel.hidden,
+      setOpen: setFileOpen,
+    },
+    {
+      trigger: tagsButton,
+      panel: tagsPanel,
+      isOpen: () => !tagsPanel.hidden,
+      setOpen: setTagsOpen,
+    },
+    {
+      trigger: moreButton,
+      panel: morePanel,
+      isOpen: () => !morePanel.hidden,
+      setOpen: setMoreOpen,
+    },
+  ];
+  bindGlobeDisclosureMenus(disclosureMenus);
 
   fileButton.addEventListener("click", () => {
     const open = filePanel.hidden;
     setFileOpen(open);
     if (open) {
-      setMoreOpen(false);
-      setTagsOpen(false);
+      closeOtherDisclosureMenus(disclosureMenus, disclosureMenus[0]!);
+      focusFirstMenuItem(filePanel);
     }
   });
 
@@ -673,8 +849,8 @@ async function boot(): Promise<void> {
     const open = tagsPanel.hidden;
     setTagsOpen(open);
     if (open) {
-      setFileOpen(false);
-      setMoreOpen(false);
+      closeOtherDisclosureMenus(disclosureMenus, disclosureMenus[1]!);
+      focusFirstMenuItem(tagsPanel);
     }
   });
 
@@ -682,9 +858,21 @@ async function boot(): Promise<void> {
     const open = morePanel.hidden;
     setMoreOpen(open);
     if (open) {
-      setFileOpen(false);
-      setTagsOpen(false);
+      closeOtherDisclosureMenus(disclosureMenus, disclosureMenus[2]!);
     }
+  });
+
+  emptyLibraryBtn.addEventListener("click", () => {
+    globeEmpty.hidden = true;
+    document.body.classList.remove("globe-missing-flight");
+    library?.setOpen(true);
+  });
+
+  emptyFileBtn.addEventListener("click", () => {
+    globeEmpty.hidden = true;
+    document.body.classList.remove("globe-missing-flight");
+    setFileOpen(true);
+    focusFirstMenuItem(filePanel);
   });
 
   hudToggle.addEventListener("click", () => {
@@ -909,17 +1097,34 @@ async function boot(): Promise<void> {
       toggleTelemetry();
       return;
     }
-    if (event.target instanceof HTMLInputElement) return;
-    if (event.code === "Space") {
+    if (!shouldHandlePlaybackShortcut(event)) return;
+    if (event.code === "Space" || event.key === " ") {
       event.preventDefault();
       playButton.click();
+      return;
     }
     if (event.key === "t" || event.key === "T") tagButton.click();
   });
 
   window.addEventListener("popstate", () => {
+    const live = parseLivePath(window.location.pathname);
+    if (live.sessionId) {
+      stopHomeFeed();
+      void liveRuntime?.startSession(live.sessionId);
+      return;
+    }
+    if (live.listOnly) {
+      stopHomeFeed();
+      void liveRuntime?.startList();
+      return;
+    }
     const slug = pathSlug();
-    if (slug) void loadFromSlug(slug);
+    if (slug) {
+      stopHomeFeed();
+      void loadFromSlug(slug);
+      return;
+    }
+    if (!homeFeedActive) startHomeFeed();
   });
 
   window.addEventListener("resize", () => {
@@ -988,7 +1193,10 @@ async function boot(): Promise<void> {
       const clubMe = (await clubRes.json()) as { pilot: { role: string } | null };
       clubPilot = clubMe.pilot;
     }
-    session = { loggedIn: accountRes.ok || clubPilot !== null, clubAdmin: clubPilot?.role === "admin" };
+    session = {
+      loggedIn: accountRes.ok || clubPilot !== null,
+      clubAdmin: clubPilot?.role === "admin",
+    };
   } catch {
     // Network errors are fine - user is not logged in
     session = { loggedIn: false, clubAdmin: false };
@@ -1077,7 +1285,13 @@ async function boot(): Promise<void> {
     void setLocale(next, { persistUser: auth.authenticated }).then(() => {
       refreshGlobeChrome();
       liveRuntime?.onLocale();
+      if (lastPublic.length > 0) showPublicFlights(lastPublic);
     });
+  });
+
+  lowAltInput?.addEventListener("change", () => {
+    writeLowAltPref(sessionStorage, Boolean(lowAltInput.checked));
+    void homeFeed?.refresh();
   });
 
   const liveRoute = parseLivePath(window.location.pathname);
@@ -1106,18 +1320,22 @@ async function boot(): Promise<void> {
   if (liveRoute.listOnly) {
     document.querySelector<HTMLButtonElement>("#btn-live-sessions")!.hidden = false;
     await liveRuntime.startList();
+    return;
   }
 
   try {
     const slug = pathSlug();
-    if (slug && (await loadFromSlug(slug))) return;
-    if (await loadFromSlug("vuelo-5")) return;
-    const res = await fetch(SAMPLE_URL);
-    if (!res.ok) throw new Error("Could not load sample flight");
-    await loadText(await res.text(), "vuelo5.gpx", { slug: "vuelo-5" });
+    if (slug) {
+      if (await loadFromSlug(slug)) return;
+      showMissingFlight();
+      refreshGlobeChrome();
+      return;
+    }
+    startHomeFeed();
   } catch (error) {
     console.error("[globe] initial flight load failed:", error);
-    setStatus(friendlyErrorMessage(error, "globe.couldNotLoadFlight"));
+    setGlobeLoading(false);
+    setStatus(friendlyErrorMessage(error, "globe.couldNotLoadFlight"), { error: true });
   }
 }
 

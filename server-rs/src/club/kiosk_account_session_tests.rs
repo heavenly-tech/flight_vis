@@ -11,7 +11,6 @@ use crate::{
 };
 use axum::body::{to_bytes, Body};
 use axum::http::{header, Request, StatusCode};
-use serial_test::serial;
 use std::collections::HashSet;
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -189,7 +188,6 @@ async fn setup_kiosk_fx() -> KioskFx {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -242,7 +240,6 @@ async fn send(
 }
 
 #[tokio::test]
-#[serial]
 async fn signed_in_admin_and_superadmin_can_access_kiosk_pages_and_apis() {
     let mut fx = setup_kiosk_fx().await;
     let slug_a = fx.club_a_slug.clone();
@@ -335,7 +332,6 @@ async fn signed_in_admin_and_superadmin_can_access_kiosk_pages_and_apis() {
 }
 
 #[tokio::test]
-#[serial]
 async fn signed_out_kiosk_pages_redirect_safely_and_apis_return_401() {
     let mut fx = setup_kiosk_fx().await;
     let slug_a = fx.club_a_slug.clone();
@@ -401,7 +397,6 @@ async fn signed_out_kiosk_pages_redirect_safely_and_apis_return_401() {
 }
 
 #[tokio::test]
-#[serial]
 async fn non_admin_pilot_and_staff_receive_403_and_no_kiosk_data() {
     let mut fx = setup_kiosk_fx().await;
     let slug_a = fx.club_a_slug.clone();
@@ -440,7 +435,6 @@ async fn non_admin_pilot_and_staff_receive_403_and_no_kiosk_data() {
 }
 
 #[tokio::test]
-#[serial]
 async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
     let mut fx = setup_kiosk_fx().await;
     let slug_a = fx.club_a_slug.clone();
@@ -574,7 +568,6 @@ async fn cross_club_admin_cannot_view_other_club_screen_or_data() {
 }
 
 #[tokio::test]
-#[serial]
 async fn old_display_token_endpoints_return_404() {
     let mut fx = setup_kiosk_fx().await;
     let admin_cookie = fx.admin_a_account_cookie.clone();
@@ -601,7 +594,6 @@ async fn old_display_token_endpoints_return_404() {
 }
 
 #[tokio::test]
-#[serial]
 async fn sliding_session_renewal_extends_expires_at_without_rotating_session_id_and_throttles() {
     let mut fx = setup_kiosk_fx().await;
     let acct_raw = fx.admin_a_account_sess_raw.clone();
@@ -736,7 +728,6 @@ async fn sliding_session_renewal_extends_expires_at_without_rotating_session_id_
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_000028_drops_display_sessions_on_fresh_and_populated_db() {
     let db = ClubDb::open_test().await.unwrap();
 

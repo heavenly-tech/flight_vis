@@ -17,7 +17,6 @@ use axum::body::to_bytes;
 use axum::extract::ConnectInfo;
 use axum::http::{header, HeaderMap, Request, StatusCode};
 use axum::Router;
-use serial_test::serial;
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -63,7 +62,6 @@ async fn test_router(db: ClubDb, mailer: Mailer) -> Router {
         account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
         mailer,
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: LoginThrottle::with_max_keys(4096),
@@ -251,7 +249,6 @@ async fn post_confirm(
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_generic_response_existing_and_missing() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();
@@ -369,7 +366,6 @@ async fn password_reset_generic_response_existing_and_missing() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_rate_limit_email_ip_and_cap() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -478,7 +474,6 @@ async fn password_reset_rate_limit_email_ip_and_cap() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_stores_sha256_only() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();
@@ -513,7 +508,6 @@ async fn password_reset_stores_sha256_only() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_expired_token_rejected() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();
@@ -561,7 +555,6 @@ async fn password_reset_expired_token_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_single_use_and_new_request_invalidates_older() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();
@@ -620,7 +613,6 @@ async fn password_reset_single_use_and_new_request_invalidates_older() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_csrf_origin_and_content_type_rejected() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();
@@ -709,7 +701,6 @@ async fn password_reset_csrf_origin_and_content_type_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_get_strips_token_from_url() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();
@@ -731,7 +722,6 @@ async fn password_reset_get_strips_token_from_url() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_rejects_weak_and_common_passwords() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();
@@ -776,7 +766,6 @@ async fn password_reset_rejects_weak_and_common_passwords() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_success_revokes_sessions_and_sends_notice() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();
@@ -850,7 +839,6 @@ async fn password_reset_success_revokes_sessions_and_sends_notice() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_log_cap_prunes_expired_before_refuse() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -930,7 +918,6 @@ async fn password_reset_log_cap_prunes_expired_before_refuse() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_reset_rate_limit_is_atomic_under_parallel_bursts() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -984,7 +971,6 @@ async fn password_reset_rate_limit_is_atomic_under_parallel_bursts() {
 }
 
 #[tokio::test]
-#[serial]
 async fn password_change_invalidates_pending_reset_tokens() {
     let db = ClubDb::open_test().await.unwrap();
     let mailer = test_mailer();

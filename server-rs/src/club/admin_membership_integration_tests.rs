@@ -5,7 +5,6 @@ use crate::club::{
     db::{now_ms, ClubDb},
     db_memberships_admin::{MembershipAdminError, ADMIN_INVITE_PURPOSE, PILOT_INVITE_PURPOSE},
 };
-use serial_test::serial;
 use sqlx::Row;
 
 async fn open_db() -> ClubDb {
@@ -82,7 +81,6 @@ async fn insert_staff(db: &ClubDb, club_id: &str, email: &str) -> (String, Strin
     (pilot_id, mid)
 }
 
-#[serial]
 #[tokio::test]
 async fn admin_invite_and_accept_creates_active_admin() {
     let db = open_db().await;
@@ -114,7 +112,6 @@ async fn admin_invite_and_accept_creates_active_admin() {
     assert_eq!(purpose, ADMIN_INVITE_PURPOSE);
 }
 
-#[serial]
 #[tokio::test]
 async fn admin_promote_staff_to_admin() {
     let db = open_db().await;
@@ -133,7 +130,6 @@ async fn admin_promote_staff_to_admin() {
     assert_eq!(role, "admin");
 }
 
-#[serial]
 #[tokio::test]
 async fn admin_demote_admin_to_staff() {
     let db = open_db().await;
@@ -150,7 +146,6 @@ async fn admin_demote_admin_to_staff() {
     assert_eq!(role, "staff");
 }
 
-#[serial]
 #[tokio::test]
 async fn admin_remove_admin_membership() {
     let db = open_db().await;
@@ -167,7 +162,6 @@ async fn admin_remove_admin_membership() {
     assert_eq!(status, "suspended");
 }
 
-#[serial]
 #[tokio::test]
 async fn last_admin_remove_blocked() {
     let db = open_db().await;
@@ -180,7 +174,6 @@ async fn last_admin_remove_blocked() {
     );
 }
 
-#[serial]
 #[tokio::test]
 async fn last_admin_self_demote_blocked() {
     let db = open_db().await;
@@ -193,7 +186,6 @@ async fn last_admin_self_demote_blocked() {
     );
 }
 
-#[serial]
 #[tokio::test]
 async fn concurrent_double_demote_two_admins_leaves_one() {
     let db = open_db().await;
@@ -229,7 +221,6 @@ async fn concurrent_double_demote_two_admins_leaves_one() {
     assert_eq!(admins, 1);
 }
 
-#[serial]
 #[tokio::test]
 async fn non_admin_invite_promote_403() {
     let db = open_db().await;
@@ -281,7 +272,6 @@ async fn non_admin_invite_promote_403() {
         .is_err());
 }
 
-#[serial]
 #[tokio::test]
 async fn pilot_invite_and_accept_creates_active_pilot_and_audit() {
     let db = open_db().await;
@@ -352,7 +342,6 @@ async fn pilot_invite_and_accept_creates_active_pilot_and_audit() {
     assert_eq!(accept_audit_count, 1);
 }
 
-#[serial]
 #[tokio::test]
 async fn pilot_invite_approves_pending_pilot_and_preserves_existing_admin() {
     let db = open_db().await;

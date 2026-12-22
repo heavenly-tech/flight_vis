@@ -44,9 +44,36 @@ const authProxy: Record<string, string | ProxyOptions> = {
   "/club-login.html": api,
   "/club-globe-screen.html": api,
   "/club-admin-kiosk-layout.html": api,
+  "/club-admin-checkin-qr.html": api,
   "/club/globe-screen": api,
   "/club/screen": api,
 };
+
+const JS_CAP_SRC = "/js-cap.js";
+const I18N_PAINT_SRC = "/i18n-paint.js";
+
+function injectAfterHeadOpen(html: string, snippet: string): string {
+  if (/<head>\s*\n/.test(html)) {
+    return html.replace(/<head>\s*\n/, `<head>\n${snippet}`);
+  }
+  return html.replace("</head>", `${snippet}  </head>`);
+}
+
+function localePaintPlugin(): Plugin {
+  return {
+    name: "locale-paint-inject",
+    transformIndexHtml(html) {
+      let out = html;
+      if (!out.includes(JS_CAP_SRC)) {
+        out = injectAfterHeadOpen(out, `    <script src="${JS_CAP_SRC}"></script>\n`);
+      }
+      if (!out.includes(I18N_PAINT_SRC)) {
+        out = injectAfterHeadOpen(out, `    <script src="${I18N_PAINT_SRC}"></script>\n`);
+      }
+      return out;
+    },
+  };
+}
 
 function liveSpaFallback(): Plugin {
   const rewrite = (req: IncomingMessage, _res: ServerResponse, next: () => void) => {
@@ -54,7 +81,7 @@ function liveSpaFallback(): Plugin {
     const qIdx = raw.indexOf("?");
     const pathOnly = qIdx >= 0 ? raw.slice(0, qIdx) : raw;
     const search = qIdx >= 0 ? raw.slice(qIdx) : "";
-    if (/^\/live\/[A-Za-z0-9._-]+$/i.test(pathOnly)) {
+    if (/^\/live(?:\/[A-Za-z0-9._-]+)?\/?$/i.test(pathOnly)) {
       req.url = `/index.html${search}`;
     } else if (normalizeUrlPath(pathOnly) === "/embed/3d") {
       req.url = `/embed-3d.html${search}`;
@@ -216,6 +243,7 @@ export default defineConfig({
     ),
   },
   plugins: [
+    localePaintPlugin(),
     liveSpaFallback(),
     clubAdminHtmlGatePlugin(process.env.FLIGHT_VIS_API_ORIGIN ?? api),
     viteStaticCopy({
@@ -247,6 +275,7 @@ export default defineConfig({
         login: path.resolve(root, "login.html"),
         loginLegacy: path.resolve(root, "login-legacy.html"),
         accountClubs: path.resolve(root, "account-clubs.html"),
+        home: path.resolve(root, "home.html"),
         account: path.resolve(root, "account.html"),
         app: path.resolve(root, "app.html"),
         clubPilot: path.resolve(root, "club-pilot.html"),
@@ -262,6 +291,8 @@ export default defineConfig({
         clubAdminPilots: path.resolve(root, "club-admin-pilots.html"),
         clubAdminCheckouts: path.resolve(root, "club-admin-checkouts.html"),
         clubAdminMap: path.resolve(root, "club-admin-map.html"),
+        clubAdminSettings: path.resolve(root, "club-admin-settings.html"),
+        clubAdminKiosk: path.resolve(root, "club-admin-kiosk.html"),
         clubAdminRequests: path.resolve(root, "club-admin-requests.html"),
         clubAdminCheckinQr: path.resolve(root, "club-admin-checkin-qr.html"),
         clubScreen: path.resolve(root, "club-screen.html"),

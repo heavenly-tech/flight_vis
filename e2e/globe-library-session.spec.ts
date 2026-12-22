@@ -168,6 +168,7 @@ test("library delete dialog updates #delete-title and deletes when canManageLibr
 
   await page.locator('#delete-form button[value="ok"]').click();
   await expect.poll(() => deletedSlug).toBe("vuelo-5");
-  await expect(page.locator("#library-list li")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator("#library-list .library-item")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator("#library-list .library-empty")).toBeVisible();
   expect(pageErrors).toEqual([]);
 });

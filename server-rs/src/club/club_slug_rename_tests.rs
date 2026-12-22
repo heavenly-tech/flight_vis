@@ -10,7 +10,6 @@ use crate::{
 };
 use axum::body::{to_bytes, Body};
 use axum::http::{header, Request, StatusCode};
-use serial_test::serial;
 use std::sync::Arc;
 use tower::Service;
 
@@ -109,7 +108,6 @@ async fn slug_fixture() -> SlugFx {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: std::collections::HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -175,7 +173,6 @@ async fn call(
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_rename_redirects_single_hop_after_two_renames() {
     let mut fx = slug_fixture().await;
     let old0 = db_slug(&fx.db, &fx.club_a).await;
@@ -230,7 +227,6 @@ async fn club_slug_rename_redirects_single_hop_after_two_renames() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_reclaim_redirect_does_not_loop() {
     let mut fx = slug_fixture().await;
     let start = db_slug(&fx.db, &fx.club_a).await;
@@ -258,7 +254,6 @@ async fn club_slug_reclaim_redirect_does_not_loop() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_query_redirect_open_redirect_blocked() {
     let mut fx = slug_fixture().await;
     let old = db_slug(&fx.db, &fx.club_a).await;
@@ -335,7 +330,6 @@ async fn rename_ok(fx: &mut SlugFx, slug: &str) {
 }
 
 #[tokio::test]
-#[serial]
 async fn flight_slugs_never_redirect_as_club_history() {
     let mut fx = slug_fixture().await;
     fx.store
@@ -397,7 +391,6 @@ async fn flight_slugs_never_redirect_as_club_history() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_history_blocks_cross_club_signup_and_rename() {
     let mut fx = slug_fixture().await;
     let old = db_slug(&fx.db, &fx.club_a).await;
@@ -414,7 +407,6 @@ async fn club_slug_history_blocks_cross_club_signup_and_rename() {
 }
 
 #[tokio::test]
-#[serial]
 async fn confusable_slug_rejected_as_taken() {
     let mut fx = slug_fixture().await;
     let base = db_slug(&fx.db, &fx.club_b).await;
@@ -443,7 +435,6 @@ async fn rename_conflict(fx: &mut SlugFx, slug: &str, cookie: &str) {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_same_club_reclaims_old_slug() {
     let mut fx = slug_fixture().await;
     let start = db_slug(&fx.db, &fx.club_a).await;
@@ -461,7 +452,6 @@ async fn club_slug_same_club_reclaims_old_slug() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_rename_authz_matrix() {
     let mut fx = slug_fixture().await;
     let slug = format!("authz-{}", &new_id()[..6]);
@@ -518,7 +508,6 @@ async fn club_slug_rename_authz_matrix() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_rename_csrf_cross_site_rejected() {
     let mut fx = slug_fixture().await;
     let body = r#"{"slug":"csrf-slug-test"}"#;
@@ -537,7 +526,6 @@ async fn club_slug_rename_csrf_cross_site_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_rename_requires_json_content_type() {
     let mut fx = slug_fixture().await;
     let (status, _, _, _) = call(
@@ -554,7 +542,6 @@ async fn club_slug_rename_requires_json_content_type() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_club_cannot_rename() {
     let mut fx = slug_fixture().await;
     let now = now_ms();
@@ -571,7 +558,6 @@ async fn suspended_club_cannot_rename() {
 }
 
 #[tokio::test]
-#[serial]
 async fn checkin_qr_token_minted_before_rename_still_valid() {
     let mut fx = slug_fixture().await;
     let now = now_ms();
@@ -614,7 +600,6 @@ async fn checkin_qr_token_minted_before_rename_still_valid() {
 }
 
 #[tokio::test]
-#[serial]
 async fn club_slug_rename_isolation_between_clubs() {
     let mut fx = slug_fixture().await;
     let b_before = db_slug(&fx.db, &fx.club_b).await;
@@ -631,7 +616,6 @@ async fn club_slug_rename_isolation_between_clubs() {
 }
 
 #[tokio::test]
-#[serial]
 async fn concurrent_renames_to_same_target_slug_one_wins() {
     let fx = slug_fixture().await;
     let target = format!("race-{}", &new_id()[..8]);
@@ -659,7 +643,6 @@ async fn concurrent_renames_to_same_target_slug_one_wins() {
 }
 
 #[tokio::test]
-#[serial]
 async fn concurrent_renames_same_club_preserves_history() {
     if std::env::var("CI").is_ok() {
         eprintln!("skipping concurrent slug rename race test in CI (timing-sensitive)");
