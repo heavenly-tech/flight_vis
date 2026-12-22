@@ -144,6 +144,7 @@ describe("root HTML accessibility and shared styling audit", () => {
         "#status",
         "#live-status",
         "#globe-loading",
+        "#globe-boot-error-msg",
         "#demo-banner",
         "#rename-warn",
         "#admin-qr-status",

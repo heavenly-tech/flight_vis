@@ -42,12 +42,15 @@ export type LibraryHandle = {
 
 export function mountLibrary(opts: {
   getAuth: () => AuthStatus;
+  isSignedIn?: () => boolean;
   currentSlug: () => string | null;
   onOpenFlight: (slug: string) => Promise<void>;
   onRenamed: (from: string, to: FlightListItem) => void;
   onDeleted: (slug: string) => void;
   setStatus: (text: string | null) => void;
 }): LibraryHandle {
+  const isSignedIn = () =>
+    opts.isSignedIn ? opts.isSignedIn() : opts.getAuth().authenticated;
   const panel = document.querySelector<HTMLElement>("#library-panel")!;
   const button = document.querySelector<HTMLButtonElement>("#btn-library")!;
   const closeButton = document.querySelector<HTMLButtonElement>("#btn-library-close")!;
@@ -88,8 +91,9 @@ export function mountLibrary(opts: {
 
   function render(): void {
     const auth = opts.getAuth();
+    const signedIn = isSignedIn();
     loginLink.href = loginUrl();
-    loginLink.hidden = auth.authenticated;
+    loginLink.hidden = signedIn;
     tools.hidden = !auth.canManageLibrary;
     if (!auth.canManageLibrary) {
       if (renaming) {
@@ -103,7 +107,7 @@ export function mountLibrary(opts: {
     }
     if (!auth.configured) {
       hint.textContent = t("globe.uploadLocked");
-    } else if (!auth.authenticated) {
+    } else if (!signedIn) {
       hint.textContent = t("globe.libraryLoginHint");
     } else {
       hint.textContent = items.length
@@ -123,7 +127,7 @@ export function mountLibrary(opts: {
       empty.setAttribute("role", "status");
       const title = document.createElement("p");
       title.className = "fv-empty__title";
-      title.textContent = auth.authenticated ? t("globe.libraryNoSaved") : t("globe.libraryLoginHint");
+      title.textContent = signedIn ? t("globe.libraryNoSaved") : t("globe.libraryLoginHint");
       empty.append(title);
       listEl.append(empty);
     }

@@ -47,6 +47,45 @@ function dispatchFormSubmit(form: HTMLFormElement, submitter: HTMLButtonElement)
   form.dispatchEvent(ev);
 }
 
+describe("library signed-in visibility", () => {
+  beforeEach(() => {
+    patchDialogPolyfill();
+    document.body.innerHTML = loadIndexBody();
+    initI18n({ stored: "es" });
+    applyI18nDocument(document);
+    localMocks.listLocalFlights.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+  });
+
+  it("hides #library-login with the same signed-in test as #btn-login", () => {
+    const auth: AuthStatus = {
+      authenticated: false,
+      configured: true,
+      canManageLibrary: false,
+    };
+    let signedIn = false;
+    const lib = mountLibrary({
+      getAuth: () => auth,
+      isSignedIn: () => signedIn,
+      currentSlug: () => null,
+      onOpenFlight: vi.fn(async () => undefined),
+      onRenamed: vi.fn(),
+      onDeleted: vi.fn(),
+      setStatus: vi.fn(),
+    });
+    const login = document.querySelector<HTMLAnchorElement>("#library-login")!;
+    expect(login.hidden).toBe(false);
+
+    signedIn = true;
+    lib.setAuth(auth);
+    expect(login.hidden).toBe(true);
+  });
+});
+
 describe("library delete modal ID alignment and canManageLibrary gating", () => {
   beforeEach(() => {
     patchDialogPolyfill();

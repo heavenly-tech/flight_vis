@@ -501,7 +501,7 @@ export function createLiveRuntime(host: LiveHost): LiveRuntime {
     liveBtn.hidden = false;
     sessionsBtn.hidden = false;
     host.viewer.setAccuracyDim(ACC_DIM_M);
-    history.replaceState({ live: id }, "", `/live/${id}`);
+    history.replaceState({ live: id }, "", `/live/${id}${window.location.search}`);
     await attachStream(id);
     syncLiveButton();
     timelineEdge.hidden = false;

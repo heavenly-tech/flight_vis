@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  GEO_LOCATE_HARD_TIMEOUT_MS,
   SCTB_TOBALABA,
   fallbackCenter,
   lowAltToggleVisible,
@@ -7,10 +8,12 @@ import {
   parsePublicLiveFlights,
   personalPublicFlightsNotIn,
   publicLiveTrailsUrl,
+  readBrowserCenter,
   readLowAltPref,
   shouldRequestLowAltitude,
   startHomePublicFeed,
   writeLowAltPref,
+  type GeoReader,
 } from "./publicTrails";
 
 describe("public live trails", () => {
@@ -181,5 +184,50 @@ describe("public live trails", () => {
     } finally {
       feed.stop();
     }
+  });
+
+  it("still runs the initial poll when the document starts hidden", async () => {
+    const urls: string[] = [];
+    let demos = 0;
+    const feed = startHomePublicFeed({
+      signedIn: () => false,
+      lowAltitude: () => false,
+      locate: async () => null,
+      intervalMs: 60_000,
+      isHidden: () => true,
+      fetchImpl: async (input) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ flights: [] }), { status: 200 });
+      },
+      onDraw: () => undefined,
+      onDemo: () => {
+        demos += 1;
+      },
+    });
+    try {
+      await feed.ready;
+      expect(urls).toHaveLength(1);
+      expect(demos).toBe(1);
+    } finally {
+      feed.stop();
+    }
+  });
+
+  it("times out locate() when geolocation never answers", async () => {
+    vi.useFakeTimers();
+    const hanging: GeoReader = {
+      getCurrentPosition() {
+        return;
+      },
+    };
+    const pending = readBrowserCenter(hanging, { hardTimeoutMs: GEO_LOCATE_HARD_TIMEOUT_MS });
+    const probe = Promise.race([
+      pending.then((value) => ({ done: true as const, value })),
+      Promise.resolve({ done: false as const, value: null }),
+    ]);
+    await expect(probe).resolves.toEqual({ done: false, value: null });
+    vi.advanceTimersByTime(GEO_LOCATE_HARD_TIMEOUT_MS);
+    await expect(pending).resolves.toBeNull();
+    vi.useRealTimers();
   });
 });

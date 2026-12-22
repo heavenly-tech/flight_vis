@@ -248,6 +248,37 @@ body:not(.globe-loading) .globe-loading {
   display: none !important;
 }
 
+.globe-boot-error {
+  grid-row: 1 / -1;
+  grid-column: 1;
+  justify-self: start;
+  align-self: start;
+  z-index: 12;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--fv-radius-md, 12px);
+  border: 1px solid var(--fv-color-stroke);
+  background: var(--panel);
+  color: var(--text);
+  font: 600 13px Outfit, sans-serif;
+  pointer-events: auto;
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(22rem, calc(100vw - 2rem));
+}
+
+.globe-boot-error[hidden] {
+  display: none !important;
+}
+
+.globe-boot-error-msg {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
 .globe-empty {
   grid-row: 2 / 4;
   align-self: center;
