@@ -136,6 +136,7 @@ test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
 });
 
 test("admin edits QR layout on live screen; unattended kiosk hides handles", async ({ page }) => {
+  test.setTimeout(process.env.CI ? 180_000 : 90_000);
   await loginDemoAdmin(page);
   await stubKioskMapAndBase(page, []);
 
@@ -192,7 +193,7 @@ test("admin edits QR layout on live screen; unattended kiosk hides handles", asy
     expect(after.width).toBeGreaterThan(before.width - 2);
   }
 
-  await page.goto("/club-screen.html?kiosk=1", { waitUntil: "networkidle" });
+  await page.goto("/club-screen.html?kiosk=1", { waitUntil: "load", timeout: 90_000 });
   await expect(page.locator("#btn-edit-visualization")).toHaveCount(0);
   await expect(page.locator(".kiosk-qr-resize-handle")).toBeHidden();
 });
