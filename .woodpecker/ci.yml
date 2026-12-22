@@ -29,7 +29,6 @@ steps:
   - name: ci-images
     image: docker:27.4.1-cli
     pull: false
-    timeout: 15
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
@@ -38,7 +37,6 @@ steps:
   - name: node-deps
     image: node:22.23.5-bookworm
     pull: false
-    timeout: 10
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -51,7 +49,6 @@ steps:
   - name: policy-lints
     image: node:22.23.5-bookworm
     pull: false
-    timeout: 5
     depends_on: [node-deps]
     volumes:
       - flight_vis-ci-cache:/cache
@@ -75,7 +72,6 @@ steps:
   - name: fmt
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
-    timeout: 5
     depends_on: [ci-images]
     volumes:
       - flight_vis-ci-cache:/cache
@@ -90,12 +86,11 @@ steps:
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
         sh scripts/ci-init-cache.sh
-        cargo fmt --manifest-path server-rs/Cargo.toml -- --check
+        timeout 5m cargo fmt --manifest-path server-rs/Cargo.toml -- --check
 
   - name: lint
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
-    timeout: 10
     depends_on: [ci-images]
     volumes:
       - flight_vis-ci-cache:/cache
@@ -113,12 +108,11 @@ steps:
         eval "$cargo_env"
         sh scripts/ci-init-cache.sh
         sh scripts/ci-apt-install.sh rust
-        cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
+        timeout 10m cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
 
   - name: test
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
-    timeout: 15
     depends_on: [ci-images]
     volumes:
       - flight_vis-ci-cache:/cache
@@ -157,14 +151,13 @@ steps:
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
         sh scripts/ci-ensure-tools.sh nextest
-        cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml --profile ci \
+        timeout 15m cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml --profile ci \
           -E 'not test(flightvis_owner_migrations)'
       - sh scripts/log-ci-cache-sizes.sh
 
   - name: release-build
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
-    timeout: 15
     depends_on: [ci-images]
     volumes:
       - flight_vis-ci-cache:/cache
@@ -185,7 +178,6 @@ steps:
   - name: frontend
     image: node:22.23.5-bookworm
     pull: false
-    timeout: 15
     depends_on: [node-deps]
     volumes:
       - flight_vis-ci-cache:/cache
@@ -197,7 +189,6 @@ steps:
   - name: dist-guards
     image: node:22.23.5-bookworm
     pull: false
-    timeout: 5
     depends_on: [frontend]
     volumes:
       - flight_vis-ci-cache:/cache
@@ -229,12 +220,12 @@ steps:
   - name: docker-image
     image: docker:27.4.1-cli
     pull: false
-    timeout: 20
-    # After ci-images so two docker.sock clients do not bake host images and the
-    # app image at once; still overlaps rust/frontend for wall time.
+    # After ci-images (docker.sock) and frontend (vitest already green). Image build
+    # typechecks+bundles only; waiting on frontend avoids CPU contention with the
+    # Vite test run that used to flake docker npm run build under parallel load.
     # Soft path filter via scripts/ci-docker-image.sh always runs this step
     # (build or skip log) so required checks never hang pending.
-    depends_on: [ci-images]
+    depends_on: [ci-images, frontend]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     commands:
@@ -243,7 +234,6 @@ steps:
   - name: e2e
     image: flight_vis-ci-playwright:1.65.1-noble
     pull: false
-    timeout: 20
     # Wait for dist-guards: e2e's npm ci would race shared workspace node_modules
     # if it starts as soon as release-build+frontend finish (before rust ends).
     # Wait for test so DB-heavy nextest is not stacked with Playwright+Postgres reset
@@ -270,7 +260,6 @@ steps:
   - name: ci-artifacts
     image: alpine:3.20
     pull: false
-    timeout: 5
     depends_on: [release-build, frontend]
     when:
       - event: push
@@ -286,7 +275,6 @@ steps:
   - name: cache-trim
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
-    timeout: 10
     when:
       - status: [success, failure]
     depends_on:

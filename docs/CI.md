@@ -13,7 +13,7 @@ Local preflight: root `justfile` recipes `fmt`, `lint`, `test`, `check` (CI invo
 
 `concurrency.limit: 1` / group **`flight_vis-ci`** serializes this workflow on the Woodpecker server (omarchibald capacity is 2, but overlapping `flight_vis` CI runs still contend for the 4 GiB Optane volume and Postgres I/O).
 
-Step timeouts (minutes): `fmt` 5, `lint` 10, `test` 15, plus bounds on frontend/e2e/docker so hung suites fail fast.
+Hung-suite fail-fast: `fmt` / `lint` / `test` wrap cargo with GNU `timeout` (5m / 10m / 15m). Woodpecker step-level `timeout:` is rejected by the server schema, so command-level timeouts are the portable guard.
 
 `kiosk-artifacts` stays on `labels.host: omarchibald` (local Playwright image) with concurrency group **`flight_vis-kiosk`** (separate from `flight_vis-ci`) so a queued PR does not block main screenshots. If `ci` published artifacts on another agent, `scripts/ci-ensure-kiosk-artifacts.sh` rebuilds on omarchibald (arch-tagged cache miss).
 
@@ -42,7 +42,7 @@ The `ci-images` step (`scripts/ci-ensure-host-images.sh`) builds a tag on the ag
 
 - Integration tests clone a per-test DB from a migrated `TEMPLATE` (`ClubDb::open_test`); CI runs `cargo nextest` with `.config/nextest.toml` profile `ci` (`test-threads = 2`). Test pool `acquire_timeout` is 30s so brief Postgres stalls under host load do not surface as `PoolTimedOut`.
 - `fmt`, `lint` (clippy), and `test` (nextest + owner migration smoke) are separate steps with isolated `CI_CARGO_TARGET_SUFFIX` values; `release-build` uses `release-build` under the same per-pipeline target base so it can overlap them without sharing one target tree with another workflow.
-- `e2e` waits for `test` so nextest and Playwright do not share the pipeline Postgres at once; `docker-image` waits for `ci-images` so two docker.sock clients are not baking at once. The docker-image step always runs (build or skip log) when path-filtered.
+- `e2e` waits for `test` so nextest and Playwright do not share the pipeline Postgres at once; `docker-image` waits for `ci-images` and `frontend` (vitest already green; image build uses `npm run build:image` without a second vitest). The docker-image step always runs (build or skip log) when path-filtered.
 
 ## Disabled: ion kiosk screenshots
 
