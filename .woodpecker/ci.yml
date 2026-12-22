@@ -221,8 +221,8 @@ steps:
     image: docker:27.4.1-cli
     pull: false
     # After ci-images (docker.sock) and frontend (vitest already green). Image build
-    # typechecks+bundles only; waiting on frontend avoids CPU contention with the
-    # Vite test run that used to flake docker npm run build under parallel load.
+    # typechecks+bundles only (`build:image`); waiting on frontend avoids CPU
+    # contention that used to flake a second in-image vitest under parallel load.
     # Soft path filter via scripts/ci-docker-image.sh always runs this step
     # (build or skip log) so required checks never hang pending.
     depends_on: [ci-images, frontend]
