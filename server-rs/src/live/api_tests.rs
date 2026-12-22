@@ -263,10 +263,26 @@ mod tests {
             .method("GET")
             .uri(format!("/api/live/{id}/stream"))
             .header(header::COOKIE, &cookie)
+            .header(header::ACCEPT_ENCODING, "br, gzip")
             .body(Body::empty())
             .unwrap();
         let stream_resp = router.clone().oneshot(stream_req).await.unwrap();
         assert_eq!(stream_resp.status(), StatusCode::OK);
+        assert!(
+            stream_resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ct| ct.starts_with("text/event-stream")),
+            "SSE must stay text/event-stream"
+        );
+        assert!(
+            stream_resp
+                .headers()
+                .get(header::CONTENT_ENCODING)
+                .is_none(),
+            "SSE must not be compressed"
+        );
         let body_bytes = stream_resp.into_body().collect().await.unwrap().to_bytes();
         let text = String::from_utf8_lossy(&body_bytes);
         assert!(text.contains("event: end"));
