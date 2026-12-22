@@ -1,8 +1,6 @@
 //! Stable HTTP aliases expected by flightvis-client (I-5).
 
-use crate::club::auth_routes::{
-    post_guest, post_magic_link, webauthn_login_begin, webauthn_login_finish,
-};
+use crate::club::auth_routes::{post_guest, post_magic_link};
 use crate::AppState;
 use axum::{
     extract::{Path, State},
@@ -144,14 +142,6 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/auth/magic/send", post(post_magic_link))
         .route("/api/auth/magic/complete", post(api_magic_complete))
-        .route(
-            "/api/auth/passkey/login/options",
-            post(webauthn_login_begin),
-        )
-        .route(
-            "/api/auth/passkey/login/verify",
-            post(webauthn_login_finish),
-        )
         .route("/api/devices/anonymous", post(post_guest))
         .route("/api/clubs/{slug}", get(api_club_by_slug))
 }

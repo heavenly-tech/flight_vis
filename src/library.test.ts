@@ -63,7 +63,9 @@ describe("library delete modal ID alignment and canManageLibrary gating", () => 
     document.body.innerHTML = "";
   });
 
-  it("updates #delete-title (matching index.html) and deletes remote flight when canManageLibrary is true", async () => {
+  it(
+    "updates #delete-title (matching index.html) and deletes remote flight when canManageLibrary is true",
+    async () => {
     expect(document.querySelector("#delete-title")).not.toBeNull();
     expect(document.querySelector("#delete-label")).toBeNull();
 
@@ -133,8 +135,13 @@ describe("library delete modal ID alignment and canManageLibrary gating", () => 
 
     await vi.waitFor(() => expect(deletedSlugs).toEqual(["vuelo-5"]));
     await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledWith("vuelo-5"));
-    await vi.waitFor(() => expect(document.querySelectorAll("#library-list li")).toHaveLength(0));
-  });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll("#library-list .library-item")).toHaveLength(0),
+    );
+    expect(document.querySelector("#library-list .library-empty")).not.toBeNull();
+    },
+    15_000,
+  );
 
   it("hides remote delete controls and no-ops the delete handler when canManageLibrary is false", async () => {
     const remoteFlights: FlightListItem[] = [

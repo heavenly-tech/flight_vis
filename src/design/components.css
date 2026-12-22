@@ -1,0 +1,210 @@
+/* Shared UI primitives: button, chip, field, card, dialog, badge, empty state */
+
+.fv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fv-space-2);
+  padding: var(--fv-space-3) var(--fv-space-5);
+  border-radius: var(--fv-radius-md);
+  font: 500 var(--fv-text-base) var(--fv-font-sans);
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fv-color-text);
+}
+
+.fv-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.fv-btn--primary {
+  border: 0;
+  background: var(--fv-brand-lavender);
+  color: var(--fv-brand-lavender-fg);
+  font-weight: 650;
+}
+
+.fv-btn--primary:hover:not(:disabled) {
+  background: var(--fv-color-text-inverse);
+  color: var(--fv-brand-lavender-fg);
+}
+
+.fv-btn--secondary {
+  border: 1px solid var(--fv-color-stroke-strong);
+  background: var(--fv-color-surface-overlay);
+}
+
+.fv-btn--secondary:hover:not(:disabled) {
+  border-color: rgba(103, 232, 249, 0.55);
+  background: var(--fv-color-info-bg);
+}
+
+.fv-btn--block {
+  width: 100%;
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fv-space-2);
+  padding: var(--fv-space-3) var(--fv-space-5);
+  border: 0;
+  border-radius: var(--fv-radius-md);
+  background: var(--fv-brand-lavender);
+  color: var(--fv-brand-lavender-fg);
+  font: 650 var(--fv-text-base) var(--fv-font-sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--fv-color-text-inverse);
+  color: var(--fv-brand-lavender-fg);
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary,
+.admin-shell button:not(.btn-primary),
+.auth-card button:not(.btn-primary):not(.primary-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fv-space-2);
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--fv-color-stroke-strong);
+  border-radius: var(--fv-radius-md);
+  background: var(--fv-color-surface-overlay);
+  color: var(--fv-color-text);
+  font: 500 0.92rem var(--fv-font-sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-secondary:hover:not(:disabled),
+.admin-shell button:not(.btn-primary):hover:not(:disabled),
+.auth-card button:not(.btn-primary):not(.primary-btn):hover:not(:disabled) {
+  border-color: rgba(103, 232, 249, 0.55);
+  background: var(--fv-color-info-bg);
+}
+
+.primary-btn {
+  background: var(--fv-brand-lavender);
+  color: var(--fv-brand-lavender-fg);
+  border: 0;
+  border-radius: var(--fv-radius-md);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.fv-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fv-space-1);
+  padding: 0.42rem 0.72rem;
+  border-radius: var(--fv-radius-pill);
+  border: 1px solid var(--fv-color-stroke);
+  background: var(--fv-color-surface-muted);
+  color: var(--fv-color-text);
+  font: 500 0.86rem var(--fv-font-sans);
+  text-decoration: none;
+  cursor: pointer;
+  backdrop-filter: blur(18px);
+}
+
+.fv-chip--danger {
+  color: var(--fv-color-danger);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.fv-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.55rem;
+  border-radius: var(--fv-radius-pill);
+  background: var(--fv-color-info-bg);
+  color: var(--fv-brand-cyan);
+  font-size: var(--fv-text-xs);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--fv-radius-pill);
+  background: var(--fv-color-info-bg);
+  color: var(--fv-brand-cyan);
+  font-size: var(--fv-text-xs);
+  letter-spacing: 0.04em;
+}
+
+.fv-card {
+  border: 1px solid var(--fv-color-stroke);
+  border-radius: var(--fv-radius-xl);
+  padding: var(--fv-space-6) var(--fv-space-7);
+  background: var(--fv-color-surface);
+  color: var(--fv-color-text);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.card {
+  border: 1px solid var(--fv-color-stroke);
+  border-radius: var(--fv-radius-xl);
+  padding: var(--fv-space-6) var(--fv-space-7);
+  background: var(--fv-color-surface-muted);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fv-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fv-space-1);
+  margin: var(--fv-space-3) 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fv-space-1);
+  margin: var(--fv-space-3) 0;
+}
+
+.fv-dialog-actions,
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fv-space-2);
+  margin-top: var(--fv-space-4);
+}
+
+dialog::backdrop {
+  background: rgba(7, 9, 13, 0.72);
+}
+
+.fv-empty {
+  margin: var(--fv-space-5) 0;
+  padding: var(--fv-space-6);
+  border: 1px dashed var(--fv-color-stroke);
+  border-radius: var(--fv-radius-lg);
+  text-align: center;
+  color: var(--fv-color-text-muted);
+  font-size: var(--fv-text-base);
+}
+
+.fv-empty__title {
+  margin: 0 0 var(--fv-space-2);
+  font-size: var(--fv-text-md);
+  font-weight: 600;
+  color: var(--fv-color-text);
+}

@@ -241,8 +241,13 @@ export async function createGlobeScene(
   if (widget.scene.skyAtmosphere) widget.scene.skyAtmosphere.show = true;
   // Fill-rate and geometry budget: the globe is ~95% of every frame, so cap
   // pixel and terrain density where flight altitudes make it invisible.
+  const terrainSseCeiling =
+    typeof opts?.terrainMaximumScreenSpaceError === "number" &&
+    Number.isFinite(opts.terrainMaximumScreenSpaceError)
+      ? opts.terrainMaximumScreenSpaceError
+      : undefined;
   widget.scene.globe.maximumScreenSpaceError =
-    opts?.terrainMaximumScreenSpaceError ?? QUALITY_LEVELS[0].sse;
+    terrainSseCeiling ?? QUALITY_LEVELS[0].sse;
   // 2x MSAA by default (configurable for mobile): lines stay smooth, fill halves.
   widget.scene.msaaSamples = resolved.msaaSamples;
   // Imagery diet for flaky links: fewer parallel fetches competing (default 18/server)
@@ -295,7 +300,8 @@ export async function createGlobeScene(
     if (widget.isDestroyed()) return;
     const q = governor.current();
     widget.resolutionScale = resolutionScaleForOptions(q.pixelCap, resolved.maxResolutionScale);
-    widget.scene.globe.maximumScreenSpaceError = q.sse;
+    widget.scene.globe.maximumScreenSpaceError =
+      terrainSseCeiling !== undefined ? Math.min(q.sse, terrainSseCeiling) : q.sse;
     widget.resize();
     requestRender();
   }

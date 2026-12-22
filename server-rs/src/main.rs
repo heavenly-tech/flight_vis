@@ -51,7 +51,6 @@ pub(crate) struct AppState {
     pub(crate) account_magic_redeem_throttle: LoginThrottle,
     pub(crate) club_magic_redeem_throttle: LoginThrottle,
     pub(crate) mailer: club::mail::Mailer,
-    pub(crate) webauthn: Option<club::webauthn::WebauthnState>,
     pub(crate) sse_limiter: std::sync::Arc<club::sse_limit::SseLimiter>,
     pub(crate) superadmin_emails: std::collections::HashSet<String>,
     pub(crate) distress_throttle: LoginThrottle,
@@ -86,7 +85,6 @@ fn app_state(
             account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             mailer: club::mail::Mailer::from_env(club::mail::MailOutbox::default()),
-            webauthn: club::webauthn::WebauthnState::from_env(),
             sse_limiter: std::sync::Arc::new(club::sse_limit::SseLimiter::default()),
             superadmin_emails: club::superadmin::superadmin_emails_from_env(),
             distress_throttle: LoginThrottle::with_max_keys(4096),
@@ -443,6 +441,16 @@ async fn club_admin_kiosk_layout_html_redirect(uri: Uri) -> impl IntoResponse {
     redirect_found(&location)
 }
 
+async fn club_admin_checkin_qr_html_redirect(uri: Uri) -> impl IntoResponse {
+    let location = match uri.query() {
+        Some(q) if !q.is_empty() && !q.bytes().any(|b| b < 0x20 || b == 0x7f) => {
+            format!("/club-admin-kiosk.html?{q}")
+        }
+        _ => "/club-admin-kiosk.html".to_string(),
+    };
+    redirect_found(&location)
+}
+
 async fn login_legacy_redirect(Query(query): Query<HashMap<String, String>>) -> impl IntoResponse {
     redirect_found(&login_redirect_query(&query, true))
 }
@@ -452,8 +460,8 @@ fn apply_login_mode_html(html: &str, query: &HashMap<String, String>) -> String 
         return html.to_string();
     }
     html.replace(
-        r#"id="login-lead" class="lead" data-i18n="entrar.magicLead""#,
-        r#"id="login-lead" class="lead" data-i18n="entrar.passwordLead""#,
+        r#"id="login-lead" class="auth-lead" data-i18n="entrar.magicLead""#,
+        r#"id="login-lead" class="auth-lead" data-i18n="entrar.passwordLead""#,
     )
     .replace(
         "Ingresa tu correo y te enviaremos un enlace para iniciar sesión.",
@@ -473,12 +481,12 @@ fn apply_login_mode_html(html: &str, query: &HashMap<String, String>) -> String 
         r#"id="submit-password" class="primary-btn" data-i18n="club.login.submit""#,
     )
     .replace(
-        r#"id="use-password" class="muted-link""#,
-        r#"id="use-password" class="muted-link" hidden"#,
+        r#"id="use-password" class="auth-muted-link""#,
+        r#"id="use-password" class="auth-muted-link" hidden"#,
     )
     .replace(
-        r#"id="back-magic" class="muted-link" href="/login" hidden"#,
-        r#"id="back-magic" class="muted-link" href="/login""#,
+        r#"id="back-magic" class="auth-muted-link" href="/login" hidden"#,
+        r#"id="back-magic" class="auth-muted-link" href="/login""#,
     )
     .replace(
         r#"id="legacy-details" class="muted" hidden"#,
@@ -557,7 +565,7 @@ async fn login_page(
         .unwrap_or(false)
     {
         let next = query.get("next").map(String::as_str).unwrap_or("/");
-        return redirect_found(&auth::login_destination_after_account_auth(next)).into_response();
+        return redirect_found(&auth::account_login_landing_path(next)).into_response();
     }
     let raw = read_login_page(&state.dist_dir, state.auth.configured()).await;
     let html = apply_login_mode_html(&raw, &query);
@@ -1121,6 +1129,13 @@ fn auth_denied(state: &AppState) -> axum::response::Response {
 }
 
 fn build_router(state: AppState) -> Router {
+    // nextest runs each test in its own process; mail/i18n helpers need catalogs without
+    // relying on another test having called init_global first (serial cargo test did).
+    #[cfg(test)]
+    {
+        let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../locales");
+        let _ = crate::i18n::init_global(&locales);
+    }
     let mut app = Router::new()
         .route("/api/health", get(health))
         .route("/api/auth/me", get(auth_me))
@@ -1136,6 +1151,10 @@ fn build_router(state: AppState) -> Router {
         .route(
             "/club-admin-kiosk-layout.html",
             get(club_admin_kiosk_layout_html_redirect),
+        )
+        .route(
+            "/club-admin-checkin-qr.html",
+            get(club_admin_checkin_qr_html_redirect),
         )
         .route("/logout", get(logout).post(logout));
     if state.club.is_some() {
@@ -1419,18 +1438,7 @@ async fn run_server() {
             }
         });
     }
-    state
-        .store
-        .seed(
-            vec![
-                root.join("../samples/vuelo5.gpx"),
-                root.join("../public/samples/vuelo5.gpx"),
-                root.join("../dist/samples/vuelo5.gpx"),
-            ],
-            None,
-        )
-        .await
-        .expect("seed sample flight");
+    let _root = root;
     let worker_store = state.store.clone();
     video::spawn_transcode_worker(worker_store, queue_rx);
     video::requeue_transcoding(&state.store, &state.video_queue).await;
@@ -1623,9 +1631,8 @@ mod tests {
 
         // Default magic-link mode: magic lead intact, legacy details hidden, secondary pilot CTA.
         let default_html = apply_login_mode_html(raw, &HashMap::new());
-        assert!(
-            default_html.contains(r#"id="login-lead" class="lead" data-i18n="entrar.magicLead""#)
-        );
+        assert!(default_html
+            .contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.magicLead""#));
         assert!(default_html
             .contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión."));
         assert!(default_html.contains(r#"id="legacy-details" class="muted" hidden"#));
@@ -1648,7 +1655,8 @@ mod tests {
         let mut pw_query = HashMap::new();
         pw_query.insert("mode".to_string(), "password".to_string());
         let pw_html = apply_login_mode_html(raw, &pw_query);
-        assert!(pw_html.contains(r#"id="login-lead" class="lead" data-i18n="entrar.passwordLead""#));
+        assert!(pw_html
+            .contains(r#"id="login-lead" class="auth-lead" data-i18n="entrar.passwordLead""#));
         assert!(pw_html.contains("Inicia sesión con tu contraseña."));
         assert!(
             !pw_html.contains("Ingresa tu correo y te enviaremos un enlace para iniciar sesión.")

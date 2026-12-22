@@ -1,0 +1,50 @@
+/* Legibility at TV / projector distance — uses design tokens from PR #79. */
+.kiosk-viewport {
+  color: var(--fv-color-text, #f4f7fb);
+}
+
+.kiosk-header {
+  background: var(--fv-color-bg-raised, #0b0f16);
+  border-bottom-color: var(--fv-color-stroke-strong, rgba(255, 255, 255, 0.18));
+}
+
+.kiosk-club-name {
+  font-size: var(--fv-text-md, 1rem);
+  color: var(--fv-brand-cyan, #67e8f9);
+}
+
+.kiosk-header-main h2 {
+  font-size: var(--fv-text-xl, 1.5rem);
+}
+
+#status-bar {
+  font-size: var(--fv-text-base, 0.95rem);
+  color: var(--fv-color-text-credits, #d7dee8);
+  opacity: 1;
+}
+
+.kiosk-empty {
+  font-size: var(--fv-text-md, 1rem);
+  color: var(--fv-color-text, #f4f7fb);
+  border-color: var(--fv-color-stroke-strong, rgba(255, 255, 255, 0.18));
+  background: var(--fv-color-surface-muted, rgba(11, 15, 20, 0.84));
+}
+
+.kiosk-tail-chip {
+  font-size: var(--fv-text-md, 1rem);
+  color: var(--fv-color-text, #f4f7fb);
+  border-color: var(--fv-color-stroke-strong, rgba(255, 255, 255, 0.24));
+}
+
+.kiosk-focus-detail {
+  font-size: var(--fv-text-base, 0.95rem);
+  color: var(--fv-color-text, #f4f7fb);
+}
+
+.kiosk-map-aircraft {
+  font-size: var(--fv-text-sm, 0.86rem);
+}
+
+#toolbar-local button {
+  font-size: var(--fv-text-base, 0.95rem);
+}

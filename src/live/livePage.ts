@@ -28,7 +28,7 @@ export class LivePage {
         onFix: () => {
           this.fixCount += 1;
           this.opts.countEl.textContent = String(this.fixCount);
-          this.setStatus(`fixes:${this.fixCount}`);
+          this.setStatus(msg("fixCount", locale, { count: this.fixCount }));
         },
         onEnd: () => {
           this.setStatus(msg("sessionEnded", locale));

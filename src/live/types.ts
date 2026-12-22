@@ -16,6 +16,9 @@ export type LiveFix = {
 
 export type SessionPhase = "active" | "ended";
 
+/** `flight` ids are Postgres flight UUIDs. Missing on the wire means `legacy`. */
+export type LiveSource = "legacy" | "flight";
+
 export type LiveSessionSummary = {
   id: string;
   device: string;
@@ -24,4 +27,5 @@ export type LiveSessionSummary = {
   ended_at?: FixTime | null;
   last_fix_at?: FixTime | null;
   fix_count: number;
+  source: LiveSource;
 };

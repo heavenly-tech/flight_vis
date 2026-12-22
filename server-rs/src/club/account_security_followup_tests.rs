@@ -8,7 +8,6 @@ use sqlx::Row;
 use std::collections::HashSet;
 
 #[tokio::test]
-#[serial]
 async fn first_magic_verify_wipes_precreated_password_and_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -47,7 +46,6 @@ async fn first_magic_verify_wipes_precreated_password_and_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn superadmin_account_global_role_requires_verified_approved_pilot() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -89,7 +87,6 @@ async fn superadmin_account_global_role_requires_verified_approved_pilot() {
 }
 
 #[tokio::test]
-#[serial]
 async fn approve_membership_rejects_non_pending() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -121,7 +118,6 @@ async fn approve_membership_rejects_non_pending() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_account_blocks_legacy_pilot_password_login() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -169,7 +165,6 @@ async fn suspended_account_blocks_legacy_pilot_password_login() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pilot_session_for_account_reuses_one_row_per_account_session() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -240,7 +235,6 @@ async fn pilot_session_for_account_reuses_one_row_per_account_session() {
 }
 
 #[tokio::test]
-#[serial]
 async fn admin_invite_ignores_pending_lookalike_pilot() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -291,7 +285,6 @@ async fn admin_invite_ignores_pending_lookalike_pilot() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_magic_get_does_not_consume_token() {
     use crate::{
         auth::Auth, build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState,
@@ -339,7 +332,6 @@ async fn account_magic_get_does_not_consume_token() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -377,7 +369,6 @@ async fn account_magic_get_does_not_consume_token() {
 }
 
 #[tokio::test]
-#[serial]
 async fn membership_remove_revokes_pilot_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -425,7 +416,6 @@ async fn membership_remove_revokes_pilot_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn staff_may_approve_checkins_admin_only_for_types() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -452,7 +442,6 @@ async fn staff_may_approve_checkins_admin_only_for_types() {
 }
 
 #[tokio::test]
-#[serial]
 async fn last_admin_guard_counts_after_018_normalize() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -514,7 +503,6 @@ async fn last_admin_guard_counts_after_018_normalize() {
 }
 
 #[tokio::test]
-#[serial]
 async fn suspended_membership_stops_account_compat_session() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -572,7 +560,6 @@ async fn suspended_membership_stops_account_compat_session() {
 }
 
 #[tokio::test]
-#[serial]
 async fn backfill_startup_uses_max_pilot_email_verified_at() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -629,7 +616,6 @@ async fn backfill_startup_uses_max_pilot_email_verified_at() {
 }
 
 #[tokio::test]
-#[serial]
 async fn backfill_on_conflict_keeps_existing_membership_role() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -673,75 +659,6 @@ async fn backfill_on_conflict_keeps_existing_membership_role() {
 
 #[tokio::test]
 #[serial]
-async fn webauthn_login_finish_rejects_invalid_nonce_via_http() {
-    use crate::auth::Auth;
-    use crate::club::webauthn::WebauthnState;
-    use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
-    use axum::http::{header, Request, StatusCode};
-    use std::sync::Arc;
-    use tower::Service;
-    std::env::set_var("WEBAUTHN_RP_ID", "localhost");
-    std::env::set_var("FLIGHT_CLUB_PUBLIC_URL", "http://localhost:8080");
-    let webauthn = WebauthnState::from_env().expect("webauthn test rp");
-    let data_dir = tempfile::tempdir().unwrap();
-    let db = ClubDb::open_test().await.unwrap();
-    let (video_queue, _) = tokio::sync::mpsc::channel(4);
-    let state = AppState {
-        dist_dir: data_dir.path().join("dist"),
-        auth: Auth::with_password("x"),
-        device_auth: DeviceAuth::empty(),
-        live: Arc::new(LiveEngine::new(data_dir.path())),
-        store: Store::new(data_dir.path()),
-        club: Some(db),
-        video_queue,
-        login_throttle: crate::LoginThrottle::default(),
-        device_register_throttle: crate::LoginThrottle::default(),
-        share_lookup_throttle: crate::LoginThrottle::default(),
-        account_password_throttle: crate::LoginThrottle::default(),
-        account_password_account_throttle: crate::LoginThrottle::default(),
-        public_live_trails_throttle: crate::LoginThrottle::with_policy(
-            crate::OverflowPolicy::RejectNew,
-        ),
-        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
-            crate::OverflowPolicy::RejectNew,
-        ),
-        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
-        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
-            crate::OverflowPolicy::RejectNew,
-        ),
-        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
-            crate::OverflowPolicy::RejectNew,
-        ),
-        mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: Some(webauthn),
-        sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
-        superadmin_emails: HashSet::new(),
-        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
-        web_push: None,
-    };
-    let mut router = build_router(state);
-    let res = router
-        .call(
-            Request::builder()
-                .method("POST")
-                .uri("/api/club/auth/webauthn/login/finish")
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(axum::body::Body::from(
-                    r#"{"nonce":"not-a-real-nonce","credential":{"id":"x","rawId":"x","type":"public-key","response":{"authenticatorData":"e","clientDataJSON":"e","signature":"e"}}}"#,
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert!(
-        res.status() == StatusCode::BAD_REQUEST || res.status() == StatusCode::UNPROCESSABLE_ENTITY,
-        "unexpected status {}",
-        res.status()
-    );
-}
-
-#[tokio::test]
-#[serial]
 async fn l81_account_magic_login_matching_nonce_sets_nonce_matched() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -762,7 +679,6 @@ async fn l81_account_magic_login_matching_nonce_sets_nonce_matched() {
 }
 
 #[tokio::test]
-#[serial]
 async fn l81_account_magic_login_wrong_nonce_invalid_without_consume() {
     use crate::club::db::MagicConsumeError;
     let db = ClubDb::open_test().await.unwrap();
@@ -791,7 +707,6 @@ async fn l81_account_magic_login_wrong_nonce_invalid_without_consume() {
 }
 
 #[tokio::test]
-#[serial]
 async fn l81_account_magic_login_unnonced_token_redeems_without_body_nonce() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -810,7 +725,6 @@ async fn l81_account_magic_login_unnonced_token_redeems_without_body_nonce() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_nonce_same_browser_applies_pending_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -833,7 +747,6 @@ async fn account_signup_nonce_same_browser_applies_pending_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_without_matching_nonce_skips_pending_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -857,7 +770,6 @@ async fn account_signup_without_matching_nonce_skips_pending_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn victim_signup_token_wins_over_attacker_pending_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -891,7 +803,6 @@ async fn victim_signup_token_wins_over_attacker_pending_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn attacker_signup_victim_login_magic_clears_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -926,7 +837,6 @@ async fn attacker_signup_victim_login_magic_clears_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn honest_signup_set_password_after_verify_works() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -956,7 +866,6 @@ async fn honest_signup_set_password_after_verify_works() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_login_magic_http_roundtrip_sets_session_cookie() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -1007,7 +916,6 @@ async fn account_login_magic_http_roundtrip_sets_session_cookie() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -1049,7 +957,6 @@ async fn account_login_magic_http_roundtrip_sets_session_cookie() {
 }
 
 #[tokio::test]
-#[serial]
 async fn post_account_magic_without_cookies_requires_csrf() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -1091,7 +998,6 @@ async fn post_account_magic_without_cookies_requires_csrf() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -1134,7 +1040,6 @@ async fn apply_migration_016_accounts_insert(pool: &sqlx::PgPool) {
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_016_pending_lookalike_password_not_on_account() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1223,7 +1128,6 @@ async fn migration_016_pending_lookalike_password_not_on_account() {
 }
 
 #[tokio::test]
-#[serial]
 async fn legacy_register_allowed_when_account_unverified() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1243,7 +1147,6 @@ async fn legacy_register_allowed_when_account_unverified() {
 }
 
 #[tokio::test]
-#[serial]
 async fn pilot_magic_login_rejects_suspended_account() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1279,139 +1182,6 @@ async fn pilot_magic_login_rejects_suspended_account() {
         .unwrap()
         .unwrap();
     assert!(db.consume_magic_login(&raw, &club_id, now).await.is_err());
-}
-
-#[tokio::test]
-#[serial]
-async fn passkey_complete_login_rejects_suspended_account() {
-    use crate::club::db::PilotRow;
-    use crate::club::webauthn::WebauthnState;
-    let db = ClubDb::open_test().await.unwrap();
-    let now = now_ms();
-    let club_id = db.default_club_id().await.unwrap();
-    let email = "suspended-pk@test";
-    let acct = new_id();
-    sqlx::query(
-        "INSERT INTO accounts (id, email, created_at, email_verified_at, suspended_at)
-         VALUES ($1, $2, $3, $3, $3)",
-    )
-    .bind(&acct)
-    .bind(email)
-    .bind(now)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    let pilot = PilotRow {
-        id: new_id(),
-        club_id,
-        name: "PK".to_string(),
-        email: email.to_string(),
-        license_no: String::new(),
-        status: "approved".to_string(),
-        role: "pilot".to_string(),
-        locale: None,
-    };
-    sqlx::query(
-        "INSERT INTO pilots (id, club_id, account_id, name, email, license_no, status, role, password_hash, created_at)
-         VALUES ($1, $2, $3, 'PK', $4, '', 'approved', 'pilot', '', $5)",
-    )
-    .bind(&pilot.id)
-    .bind(&pilot.club_id)
-    .bind(&acct)
-    .bind(&pilot.email)
-    .bind(now)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    assert!(WebauthnState::complete_passkey_login(&db, &pilot)
-        .await
-        .is_err());
-}
-
-#[tokio::test]
-#[serial]
-async fn webauthn_login_begin_returns_public_key_via_http() {
-    use crate::auth::Auth;
-    use crate::club::webauthn::WebauthnState;
-    use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
-    use axum::http::{header, Request, StatusCode};
-    use std::sync::Arc;
-    use tower::Service;
-    std::env::set_var("WEBAUTHN_RP_ID", "localhost");
-    std::env::set_var("FLIGHT_CLUB_PUBLIC_URL", "http://localhost:8080");
-    let webauthn = WebauthnState::from_env().expect("webauthn test rp");
-    let data_dir = tempfile::tempdir().unwrap();
-    let db = ClubDb::open_test().await.unwrap();
-    let club_id = db.default_club_id().await.unwrap();
-    let now = now_ms();
-    let pilot_id = new_id();
-    sqlx::query(
-        "INSERT INTO pilots (id, club_id, name, email, license_no, status, role, password_hash, created_at)
-         VALUES ($1, $2, 'PK', 'pk-begin@test', '', 'approved', 'pilot', '', $3)",
-    )
-    .bind(&pilot_id)
-    .bind(&club_id)
-    .bind(now)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO webauthn_credentials (id, pilot_id, credential_id, public_key, counter, created_at)
-         VALUES ($1, $2, '\\x01', '\\x01', 0, $3)",
-    )
-    .bind(new_id())
-    .bind(&pilot_id)
-    .bind(now)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    let (video_queue, _) = tokio::sync::mpsc::channel(4);
-    let state = AppState {
-        dist_dir: data_dir.path().join("dist"),
-        auth: Auth::with_password("x"),
-        device_auth: DeviceAuth::empty(),
-        live: Arc::new(LiveEngine::new(data_dir.path())),
-        store: Store::new(data_dir.path()),
-        club: Some(db),
-        video_queue,
-        login_throttle: crate::LoginThrottle::default(),
-        device_register_throttle: crate::LoginThrottle::default(),
-        share_lookup_throttle: crate::LoginThrottle::default(),
-        account_password_throttle: crate::LoginThrottle::default(),
-        account_password_account_throttle: crate::LoginThrottle::default(),
-        public_live_trails_throttle: crate::LoginThrottle::with_policy(
-            crate::OverflowPolicy::RejectNew,
-        ),
-        gpx_import_account_throttle: crate::LoginThrottle::with_policy(
-            crate::OverflowPolicy::RejectNew,
-        ),
-        gpx_import_ip_throttle: crate::LoginThrottle::with_policy(crate::OverflowPolicy::RejectNew),
-        account_magic_redeem_throttle: crate::LoginThrottle::with_policy(
-            crate::OverflowPolicy::RejectNew,
-        ),
-        club_magic_redeem_throttle: crate::LoginThrottle::with_policy(
-            crate::OverflowPolicy::RejectNew,
-        ),
-        mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: Some(webauthn),
-        sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
-        superadmin_emails: HashSet::new(),
-        distress_throttle: crate::LoginThrottle::with_max_keys(4096),
-        web_push: None,
-    };
-    let mut router = build_router(state);
-    let res = router
-        .call(
-            Request::builder()
-                .method("POST")
-                .uri("/api/club/auth/webauthn/login/begin")
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(axum::body::Body::from(r#"{"email":"pk-begin@test"}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
 }
 
 #[tokio::test]
@@ -1473,7 +1243,6 @@ async fn compat_pilot_session_stored_hashed_not_raw() {
 }
 
 #[tokio::test]
-#[serial]
 async fn parallel_pilot_for_active_membership_no_session_churn() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1542,7 +1311,6 @@ async fn parallel_pilot_for_active_membership_no_session_churn() {
 }
 
 #[tokio::test]
-#[serial]
 async fn admin_invite_clears_legacy_pilot_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1578,7 +1346,6 @@ async fn admin_invite_clears_legacy_pilot_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn legacy_register_does_not_copy_password_to_verified_account() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1616,7 +1383,6 @@ async fn legacy_register_does_not_copy_password_to_verified_account() {
 }
 
 #[tokio::test]
-#[serial]
 async fn approve_membership_rejects_unverified_account_leaves_membership_pending() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1673,7 +1439,6 @@ async fn approve_membership_rejects_unverified_account_leaves_membership_pending
 }
 
 #[tokio::test]
-#[serial]
 async fn legacy_register_verified_account_pilot_has_no_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1709,7 +1474,6 @@ async fn legacy_register_verified_account_pilot_has_no_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_magic_fresh_session_sets_new_without_current() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1744,7 +1508,6 @@ async fn set_account_password_magic_fresh_session_sets_new_without_current() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_stale_magic_session_requires_current() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -1786,7 +1549,6 @@ async fn set_account_password_stale_magic_session_requires_current() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_fresh_password_login_session_requires_current() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -1815,7 +1577,6 @@ async fn set_account_password_fresh_password_login_session_requires_current() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_wrong_current_rejected() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -1840,7 +1601,6 @@ async fn set_account_password_wrong_current_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_revokes_other_account_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -1882,7 +1642,6 @@ async fn set_account_password_revokes_other_account_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_rejects_over_max_length() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -1904,7 +1663,6 @@ async fn set_account_password_rejects_over_max_length() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_signup_nonce_cookie_http_set_and_cleared() {
     use crate::auth::Auth;
     use crate::club::auth;
@@ -1951,7 +1709,6 @@ async fn account_signup_nonce_cookie_http_set_and_cleared() {
                 crate::OverflowPolicy::RejectNew,
             ),
             mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-            webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: HashSet::new(),
             distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -2017,7 +1774,6 @@ async fn account_signup_nonce_cookie_http_set_and_cleared() {
 }
 
 #[tokio::test]
-#[serial]
 async fn legacy_register_backfill_verify_http_approve_blocks_attacker_club_login() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -2102,7 +1858,6 @@ async fn legacy_register_backfill_verify_http_approve_blocks_attacker_club_login
                 crate::OverflowPolicy::RejectNew,
             ),
             mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-            webauthn: None,
             sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
             superadmin_emails: HashSet::new(),
             distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -2193,7 +1948,6 @@ async fn legacy_register_backfill_verify_http_approve_blocks_attacker_club_login
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_revokes_linked_pilot_sessions() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -2242,7 +1996,6 @@ async fn set_account_password_revokes_linked_pilot_sessions() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_http_sends_notice_email() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -2300,7 +2053,6 @@ async fn set_account_password_http_sends_notice_email() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer,
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -2334,7 +2086,6 @@ async fn set_account_password_http_sends_notice_email() {
 }
 
 #[tokio::test]
-#[serial]
 async fn backfill_does_not_clear_unverified_pilot_password_on_restart() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -2365,7 +2116,6 @@ async fn backfill_does_not_clear_unverified_pilot_password_on_restart() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_wrong_current_on_magic_fresh_rejected() {
     use crate::club::db_account::AccountSignupError;
     let db = ClubDb::open_test().await.unwrap();
@@ -2402,7 +2152,6 @@ async fn set_account_password_wrong_current_on_magic_fresh_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn set_account_password_flips_session_auth_method_to_password() {
     let db = ClubDb::open_test().await.unwrap();
     let now = now_ms();
@@ -2442,7 +2191,6 @@ async fn set_account_password_flips_session_auth_method_to_password() {
 }
 
 #[tokio::test]
-#[serial]
 async fn account_recent_auth_window_inside_passes_outside_rejected() {
     use crate::club::db_account::{AccountSignupError, ACCOUNT_PASSWORD_RECENT_AUTH_MS};
     let db = ClubDb::open_test().await.unwrap();
@@ -2480,7 +2228,6 @@ async fn account_recent_auth_window_inside_passes_outside_rejected() {
 }
 
 #[tokio::test]
-#[serial]
 async fn login_throttle_per_email_blocks_password_login() {
     use crate::club::db_auth_pg::LOGIN_THROTTLE_MAX;
     let db = ClubDb::open_test().await.unwrap();
@@ -2503,7 +2250,6 @@ async fn login_throttle_per_email_blocks_password_login() {
 }
 
 #[tokio::test]
-#[serial]
 async fn migration_025_account_session_auth_method_check() {
     let db = ClubDb::open_test().await.unwrap();
     let err = sqlx::query(
@@ -2524,7 +2270,6 @@ async fn migration_025_account_session_auth_method_check() {
 }
 
 #[tokio::test]
-#[serial]
 async fn http_account_me_skip_current_password_magic_vs_password() {
     use crate::auth::Auth;
     use crate::{build_router, device_auth::DeviceAuth, live::LiveEngine, store::Store, AppState};
@@ -2588,7 +2333,6 @@ async fn http_account_me_skip_current_password_magic_vs_password() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: std::collections::HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -2644,7 +2388,6 @@ async fn http_account_me_skip_current_password_magic_vs_password() {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: std::sync::Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: std::collections::HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),

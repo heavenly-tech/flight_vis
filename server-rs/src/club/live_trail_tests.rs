@@ -22,7 +22,6 @@ use axum::{
     http::{header, Request, StatusCode},
 };
 use serde_json::{json, Value};
-use serial_test::serial;
 use std::{collections::HashSet, sync::Arc};
 use tower::Service;
 
@@ -165,7 +164,6 @@ async fn http_stack(db: ClubDb) -> (tempfile::TempDir, axum::Router) {
             crate::OverflowPolicy::RejectNew,
         ),
         mailer: crate::club::mail::Mailer::from_env(crate::club::mail::MailOutbox::default()),
-        webauthn: None,
         sse_limiter: Arc::new(crate::club::sse_limit::SseLimiter::default()),
         superadmin_emails: HashSet::new(),
         distress_throttle: crate::LoginThrottle::with_max_keys(4096),
@@ -331,7 +329,6 @@ async fn seed_fixes_minutes_back(
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn post_flights_trail_minutes_and_effective_resolution() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
@@ -510,7 +507,6 @@ async fn post_flights_trail_minutes_and_effective_resolution() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn patch_flight_trail_auth_matrix_and_validation() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
@@ -730,7 +726,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn patch_admin_club_trail_auth_csrf_and_validation() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
@@ -861,7 +856,6 @@ async fn patch_admin_club_trail_auth_csrf_and_validation() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-#[serial]
 async fn trails_endpoints_enforce_cross_club_isolation() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
