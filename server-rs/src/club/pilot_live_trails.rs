@@ -16,8 +16,9 @@
 //!   feed: requests including `public` MUST supply finite `lat` (`[-90, 90]`) and `lon`
 //!   (`[-180, 180]`), may supply optional finite `radius_km` (default 20 km, clamped to
 //!   `5..=500` km), and applies the public AGL floor (default `300.0` ft AGL). This route is
-//!   authenticated, so `min_agl_ft` is honoured down to `0` (clamped `0..=20000`); omitted
-//!   `min_agl_ft` stays `300`. Only `AltitudeEval::Pass` is admitted (null altitude or missing
+//!   platform superadmins may lower `min_agl_ft` below `300` (down to `0`, clamped `0..=20000`);
+//!   all other authenticated callers are clamped to at least `300`. Omitted `min_agl_ft` stays
+//!   `300`. Only `AltitudeEval::Pass` is admitted (null altitude or missing
 //!   DEM coverage still excludes the flight). The floor applies to the public layer only — the
 //!   `club` layer is unaffected. Public candidates are
 //!   prefiltered in SQL by a spherical-cap bounding box on each flight's latest fix (skipping the
@@ -57,9 +58,13 @@
 //!   - Omitted `min_agl_ft` is `DEFAULT_PUBLIC_ALTITUDE_MIN_FT` (`300.0` ft AGL) for everyone.
 //!   - Anonymous callers cannot go below 300 ft. `effective = clamp(requested_or_300, 300, 20000)`
 //!     so `0` and `150` become `300`, and values above `20000` become `20000`.
-//!   - Signed-in callers honour `min_agl_ft` down to `0` (`clamp(requested, 0, 20000)`). The
-//!     candidate set does not grow: still `visibility = public` only. A private flight does not
-//!     become visible because the caller is signed in.
+//!   - Only platform superadmins may set `min_agl_ft` below `300` (`clamp(requested, 0, 20000)`).
+//!     Other signed-in callers are raised to at least `300`. The candidate set does not grow:
+//!     still `visibility = public` only. A private flight does not become visible because the
+//!     caller is signed in.
+//!   - Club `public` flights additionally require each fix to clear
+//!     `max(requested_floor, DEFAULT_PUBLIC_ALTITUDE_MIN_FT, club.public_altitude_min_ft)` using
+//!     the club's `public_altitude_mode` (fail-closed AGL on live-trails).
 //!   - Negative, non-numeric, `NaN`, `inf`, empty, or repeated `min_agl_ft` is
 //!     `400 {"error":"invalid min_agl_ft"}` for every caller.
 //!   - `publicArea.minAglFt` is ALWAYS present and reports the effective floor.
@@ -548,16 +553,97 @@ fn sanitize_point(t: i64, lat: f64, lon: f64, alt: Option<f64>) -> Option<TrailP
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PublicAltitudePolicy {
-    /// Fail-closed AGL check. `area.min_agl_ft` is the already-resolved effective floor
-    /// (`0` only when a signed-in caller asked for it; otherwise at least 300). Only
-    /// `AltitudeEval::Pass` is admitted; missing `alt` or `DemSample::NoCoverage` excludes
-    /// the flight, personal and club alike.
-    FailClosedFloor,
+#[derive(Debug, Clone)]
+struct ClubPublicAltitudeSetting {
+    mode: AltitudeMode,
+    min_ft: f64,
+}
+
+/// Optional per-club `public_altitude_min_ft` on top of the request floor (M-58).
+///
+/// Non–platform-admin callers are clamped to at least [`DEFAULT_PUBLIC_ALTITUDE_MIN_FT`] before
+/// this runs. Club aircraft always use `max(query, club_min, 300)`; club-less personal flights
+/// use the query floor directly.
+fn effective_public_altitude_floor_ft(query_floor: f64, club_min_ft: Option<f64>) -> f64 {
+    match club_min_ft {
+        Some(club_min) => query_floor.max(club_min.max(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)),
+        None => query_floor,
+    }
+}
+
+fn public_altitude_gate_for_flight(
+    candidate: &CandidateLiveFlight,
+    query_floor: f64,
+    club_settings: &HashMap<String, ClubPublicAltitudeSetting>,
+) -> (AltitudeMode, f64) {
+    if candidate.tail_source == TAIL_SOURCE_CLUB {
+        if let Some(cid) = candidate.club_id.as_deref() {
+            if let Some(s) = club_settings.get(cid) {
+                return (
+                    s.mode,
+                    effective_public_altitude_floor_ft(query_floor, Some(s.min_ft)),
+                );
+            }
+        }
+    }
+    (
+        AltitudeMode::Agl,
+        effective_public_altitude_floor_ft(query_floor, None),
+    )
+}
+
+fn latest_fix_passes_public_altitude(
+    candidate: &CandidateLiveFlight,
+    query_floor: f64,
+    club_settings: &HashMap<String, ClubPublicAltitudeSetting>,
+    dem: &crate::club::dem::DemIndex,
+) -> bool {
+    let (mode, min_ft) = public_altitude_gate_for_flight(candidate, query_floor, club_settings);
+    let fix = crate::live::LiveFix {
+        t: candidate.latest_t,
+        lat: candidate.latest_lat,
+        lon: candidate.latest_lon,
+        alt: candidate.latest_alt,
+        alt_ref: candidate.latest_alt_ref.clone(),
+        speed: None,
+        course: None,
+        accuracy: None,
+    };
+    matches!(
+        evaluate_public_altitude(&fix, mode, min_ft, dem),
+        AltitudeEval::Pass
+    )
 }
 
 impl ClubDb {
+    async fn club_public_altitude_settings_for(
+        &self,
+        club_ids: &[String],
+    ) -> HashMap<String, ClubPublicAltitudeSetting> {
+        if club_ids.is_empty() {
+            return HashMap::new();
+        }
+        let rows = sqlx::query(
+            "SELECT id, public_altitude_mode, public_altitude_min_ft
+             FROM clubs
+             WHERE id = ANY($1::text[])",
+        )
+        .bind(club_ids)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+        rows.into_iter()
+            .filter_map(|r| {
+                let id: String = r.try_get(0).ok()?;
+                let mode = AltitudeMode::parse(
+                    &r.try_get::<String, _>(1)
+                        .unwrap_or_else(|_| "agl".to_string()),
+                );
+                let min_ft: f64 = r.try_get(2).unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT);
+                Some((id, ClubPublicAltitudeSetting { mode, min_ft }))
+            })
+            .collect()
+    }
     async fn pilot_account_and_suspended(&self, pilot_id: &str) -> Option<(Option<String>, bool)> {
         let row = sqlx::query(
             "SELECT p.account_id, a.suspended_at
@@ -760,23 +846,24 @@ impl ClubDb {
         rows_to_candidates(rows, TrailLayer::Club, false)
     }
 
-    fn filter_public_candidates(
+    async fn filter_public_candidates(
         &self,
         candidates: Vec<CandidateLiveFlight>,
         area: PublicArea,
-        altitude_policy: PublicAltitudePolicy,
     ) -> Vec<CandidateLiveFlight> {
-        // The HTTP layer has already applied the anonymous 300 ft clamp. Do not raise a
-        // signed-in `0` back to 300. Still reject a negative floor if one is ever passed in.
-        let effective_min_agl_ft = match altitude_policy {
-            PublicAltitudePolicy::FailClosedFloor => area
-                .min_agl_ft
-                .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
-                .clamp(
-                    PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT,
-                    PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
-                ),
-        };
+        let query_floor = area
+            .min_agl_ft
+            .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
+            .clamp(
+                PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT,
+                PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
+            );
+        let club_ids: Vec<String> = candidates
+            .iter()
+            .filter(|c| c.tail_source == TAIL_SOURCE_CLUB)
+            .filter_map(|c| c.club_id.clone())
+            .collect();
+        let club_settings = self.club_public_altitude_settings_for(&club_ids).await;
         let dem = self.dem_index();
         let mut filtered: Vec<CandidateLiveFlight> = candidates
             .into_iter()
@@ -787,19 +874,7 @@ impl ClubDb {
                 {
                     return false;
                 }
-                let fix = crate::live::LiveFix {
-                    t: c.latest_t,
-                    lat: c.latest_lat,
-                    lon: c.latest_lon,
-                    alt: c.latest_alt,
-                    alt_ref: c.latest_alt_ref.clone(),
-                    speed: None,
-                    course: None,
-                    accuracy: None,
-                };
-                let eval =
-                    evaluate_public_altitude(&fix, AltitudeMode::Agl, effective_min_agl_ft, &dem);
-                matches!(eval, AltitudeEval::Pass)
+                latest_fix_passes_public_altitude(c, query_floor, &club_settings, &dem)
             })
             .collect();
         filtered.truncate(PILOT_LIVE_TRAILS_MAX_FLIGHTS);
@@ -914,7 +989,7 @@ impl ClubDb {
         .unwrap_or_default();
 
         let candidates = rows_to_candidates(rows, TrailLayer::Public, false);
-        self.filter_public_candidates(candidates, area, PublicAltitudePolicy::FailClosedFloor)
+        self.filter_public_candidates(candidates, area).await
     }
 
     async fn query_anonymous_public_live_flights(
@@ -1014,7 +1089,7 @@ impl ClubDb {
         .unwrap_or_default();
 
         let candidates = rows_to_candidates(rows, TrailLayer::Public, true);
-        self.filter_public_candidates(candidates, area, PublicAltitudePolicy::FailClosedFloor)
+        self.filter_public_candidates(candidates, area).await
     }
 
     async fn batch_fixes_with_alt(
@@ -1136,12 +1211,34 @@ async fn build_live_trail_flights(
     db: &ClubDb,
     candidates: Vec<CandidateLiveFlight>,
     include_pilot_name: bool,
+    public_area: Option<PublicArea>,
 ) -> Vec<PilotLiveTrailFlight> {
     let by_flight = db.batch_fixes_with_alt(&candidates).await;
+    let query_floor = public_area
+        .as_ref()
+        .and_then(|a| a.min_agl_ft)
+        .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
+        .clamp(
+            PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT,
+            PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
+        );
+    let club_ids: Vec<String> = candidates
+        .iter()
+        .filter(|c| c.layer == TrailLayer::Public && c.tail_source == TAIL_SOURCE_CLUB)
+        .filter_map(|c| c.club_id.clone())
+        .collect();
+    let club_settings = db.club_public_altitude_settings_for(&club_ids).await;
+    let dem = db.dem_index();
+    let filter_public_points = public_area.is_some();
     candidates
         .into_iter()
         .map(|c| {
-            let points = if c.effective_trail == TrailMinutes::Off {
+            let (alt_mode, min_ft) = if filter_public_points && c.layer == TrailLayer::Public {
+                public_altitude_gate_for_flight(&c, query_floor, &club_settings)
+            } else {
+                (AltitudeMode::Agl, 0.0)
+            };
+            let mut points = if c.effective_trail == TrailMinutes::Off {
                 // Off flights return their latest point only so the app can still draw a marker.
                 sanitize_point(c.latest_t, c.latest_lat, c.latest_lon, c.latest_alt)
                     .into_iter()
@@ -1162,6 +1259,24 @@ async fn build_live_trail_flights(
                 }
                 windowed
             };
+            if filter_public_points && c.layer == TrailLayer::Public {
+                points.retain(|(t, lat, lon, alt)| {
+                    let fix = crate::live::LiveFix {
+                        t: *t,
+                        lat: *lat,
+                        lon: *lon,
+                        alt: *alt,
+                        alt_ref: None,
+                        speed: None,
+                        course: None,
+                        accuracy: None,
+                    };
+                    matches!(
+                        evaluate_public_altitude(&fix, alt_mode, min_ft, &dem),
+                        AltitudeEval::Pass
+                    )
+                });
+            }
             PilotLiveTrailFlight {
                 flight_id: c.flight_id,
                 tail: c.tail,
@@ -1209,12 +1324,15 @@ pub(crate) async fn get_me_live_trails(
             return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
         }
     };
-    let query = match LiveTrailsQuery::parse_query(uri.query()) {
+    let mut query = match LiveTrailsQuery::parse_query(uri.query()) {
         Ok(q) => q,
         Err(msg) => {
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response();
         }
     };
+    if query.public_area.is_some() && !may_lower_public_live_agl_floor(&state, &headers).await {
+        query.public_area = query.public_area.map(PublicArea::with_anonymous_floor);
+    }
     let layers = query.layers;
     let public_area = query.public_area;
 
@@ -1276,7 +1394,7 @@ pub(crate) async fn get_me_live_trails(
             .into_response();
     }
 
-    let flights = build_live_trail_flights(db, candidates, false).await;
+    let flights = build_live_trail_flights(db, candidates, false, public_area).await;
     let payload = PilotLiveTrailsResponse {
         flights,
         caps: PilotLiveTrailsCaps {
@@ -1298,11 +1416,46 @@ pub(crate) async fn get_me_live_trails(
         .into_response()
 }
 
-/// True when the public live-trails caller may lower `min_agl_ft` below 300 ft.
-///
-/// Accepts the same sessions as the rest of the API (legacy password cookie, account cookie,
-/// club-pilot cookie) plus a device bearer the me live-trails resolver already accepts.
-/// A missing or invalid credential is anonymous, not an error.
+/// Platform superadmins (account role, pilot/env allowlist) may request `min_agl_ft` below 300 ft.
+async fn may_lower_public_live_agl_floor(state: &AppState, headers: &HeaderMap) -> bool {
+    let Some(db) = state.club.as_ref() else {
+        return false;
+    };
+    let now = now_ms();
+    if let Some(sess) = auth::parse_account_session_cookie(headers) {
+        if let Some((account, _)) = db.account_from_session(&sess, now).await {
+            if db.account_is_platform_superadmin(&account.id).await {
+                return true;
+            }
+            if crate::club::superadmin::is_superadmin_email(
+                &state.superadmin_emails,
+                &account.email,
+            ) {
+                return true;
+            }
+        }
+    }
+    let Ok(caller) = db.resolve_live_trails_caller(headers, now).await else {
+        return false;
+    };
+    if let Some(ref account_id) = caller.account_id {
+        if db.account_is_platform_superadmin(account_id).await {
+            return true;
+        }
+    }
+    for pilot_id in &caller.own_pilot_ids {
+        if db
+            .is_platform_superadmin(pilot_id, &state.superadmin_emails)
+            .await
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// True when the public live-trails request carries any credential the resolver accepts.
+/// Used only for cache headers; it does not relax the altitude floor.
 async fn public_live_trails_signed_in(state: &AppState, headers: &HeaderMap) -> bool {
     if crate::signed_in(state, headers).await {
         return true;
@@ -1323,9 +1476,10 @@ const SIGNED_IN_LIVE_TRAILS_CACHE_CONTROL: &str = "private, no-cache";
 
 /// Anonymous `GET /api/public/live-trails` handler.
 ///
-/// Default floor is 300 ft AGL for every caller. Anonymous `min_agl_ft` cannot go below 300.
-/// A signed-in caller may set `min_agl_ft` down to 0; personal and club public flights both
-/// follow that value. The candidate query is unchanged (`visibility = public` only).
+/// Default floor is 300 ft AGL for every caller. Anonymous and non–platform-admin signed-in
+/// callers cannot lower `min_agl_ft` below 300. Platform superadmins may set `min_agl_ft` down
+/// to 0. Club flights also honour each club's `public_altitude_min_ft` on top of the platform
+/// floor. The candidate query is unchanged (`visibility = public` only).
 /// Only `AltitudeEval::Pass` is admitted, so a null altitude or a missing DEM tile excludes
 /// the flight even at `min_agl_ft=0`. Personal flights are not exempt from a missing DEM.
 pub(crate) async fn get_public_live_trails(
@@ -1347,12 +1501,12 @@ pub(crate) async fn get_public_live_trails(
             .into_response();
     }
     let signed_in = public_live_trails_signed_in(&state, &headers).await;
-    let parsed = if signed_in {
+    let may_lower_floor = may_lower_public_live_agl_floor(&state, &headers).await;
+    let area = match if may_lower_floor {
         PublicArea::parse_query(uri.query())
     } else {
         PublicArea::parse_anonymous_query(uri.query())
-    };
-    let area = match parsed {
+    } {
         Ok(area) => area,
         Err(msg) => {
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response();
@@ -1395,7 +1549,7 @@ pub(crate) async fn get_public_live_trails(
             .into_response();
     }
 
-    let flights = build_live_trail_flights(db, candidates, true).await;
+    let flights = build_live_trail_flights(db, candidates, true, Some(area)).await;
     let payload = PilotLiveTrailsResponse {
         flights,
         caps: PilotLiveTrailsCaps {
