@@ -1,5 +1,6 @@
 import { clearClubSessionCaches } from "../club/clubSession";
 import { startClubPage } from "../club/i18nPage";
+import { bootAppShell } from "../design/appShell";
 import { applyI18nDocument, apiErrorMessage, t } from "../i18n/index";
 
 type AccountMe = {
@@ -20,6 +21,7 @@ export async function bootAccountPage(): Promise<void> {
     location.replace(`/login?next=${encodeURIComponent("/account.html")}`);
     return;
   }
+  await bootAppShell();
   const me = (await meRes.json()) as AccountMe;
   const email = me.account?.email ?? "";
   const emailLine = document.getElementById("email-line");

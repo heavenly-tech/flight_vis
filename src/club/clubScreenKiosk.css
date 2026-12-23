@@ -12,6 +12,23 @@
 #qr-wrap.is-visualization-editing img {
   pointer-events: none;
 }
+body:has(.app-shell-header-slot):has(.kiosk-viewport) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+body:has(.app-shell-header-slot):has(.kiosk-viewport) .kiosk-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+}
+
+body.app-shell-chrome-hidden:has(.kiosk-viewport) .kiosk-viewport {
+  height: 100dvh;
+}
+
 .kiosk-qr-resize-handle {
   position: absolute;
   right: 4px;

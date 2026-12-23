@@ -1,5 +1,10 @@
 import { getFlight, listFlights, uploadFlights, type FlightListItem } from "../api";
-import { mountAppShell, loadAppShellState, type AppShellState } from "../design/appShell";
+import {
+  bindAppShellMapChrome,
+  mountAppShell,
+  loadAppShellState,
+  type AppShellState,
+} from "../design/appShell";
 import { wireSkipLink } from "../design/pageShell";
 import {
   findSoleAutoActivateMembershipId,
@@ -315,6 +320,7 @@ async function boot(): Promise<void> {
     return;
   }
   mountAppShell(shellState);
+  bindAppShellMapChrome(document.getElementById("home-map-stage"));
 
   const active = activeMembership(me);
   const memberships = me.memberships ?? [];

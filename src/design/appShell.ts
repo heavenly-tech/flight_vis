@@ -10,6 +10,12 @@ import type { AccountMembership } from "../entrar/misClubs";
 import { ACCOUNT_HOME_PATH } from "../club/accountLanding";
 import { getAuth, type AuthStatus } from "../api";
 import { t } from "../i18n/index";
+import {
+  bindPointerMapHide,
+  bindTopEdgeReveal,
+  createChromeAutoHide,
+  ensureChromeRestoreButton,
+} from "./chromeAutoHide";
 
 export type AppShellRole = "pilot" | "admin" | "noclub" | "pending";
 
@@ -23,9 +29,52 @@ export type AppShellState = {
   pendingRequests: number;
 };
 
+export type AppShellContextAction = {
+  id: string;
+  label: string;
+  href?: string;
+  onClick?: () => void;
+};
+
+export type AppShellOptions = {
+  hideUpload?: boolean;
+  contextActions?: AppShellContextAction[];
+  activePath?: string;
+};
+
 export type AppShellMount = {
   refresh: (partial?: Partial<AppShellState>) => void;
 };
+
+export const APP_SHELL_CHROME_HIDDEN = "app-shell-chrome-hidden";
+
+function pathIsHome(path: string): boolean {
+  return path.includes("home.html");
+}
+
+function pathIsFlights(path: string): boolean {
+  return path.includes("club-pilot.html") || path.includes("club-flight.html");
+}
+
+function pathIsAdmin(path: string): boolean {
+  return path.includes("club-admin-");
+}
+
+function pathIsScreen(path: string): boolean {
+  return path.includes("club-screen.html");
+}
+
+function pathIsAccount(path: string): boolean {
+  return path.includes("account.html") || path.includes("account-clubs.html");
+}
+
+function navClass(active: boolean): string {
+  return active ? "is-active" : "";
+}
+
+function ariaCurrent(active: boolean): string {
+  return active ? 'aria-current="page"' : "";
+}
 
 function initialsFromEmail(email: string): string {
   const local = email.split("@")[0] ?? "";
@@ -162,10 +211,27 @@ function clubSwitcherLabel(state: AppShellState): string {
   return name;
 }
 
-function paintShell(state: AppShellState, activePath: string): void {
+function contextActionsHtml(actions: AppShellContextAction[]): string {
+  return actions
+    .map((action) => {
+      if (action.href) {
+        return `<a class="btn-secondary app-shell-context" data-shell-action="${action.id}" href="${action.href}">${action.label}</a>`;
+      }
+      return `<button type="button" class="btn-secondary app-shell-context" data-shell-action="${action.id}">${action.label}</button>`;
+    })
+    .join("");
+}
+
+function paintShell(state: AppShellState, activePath: string, options: AppShellOptions): void {
   const { header, tabbar } = ensureShellSlots();
   const showClubSwitcher = state.memberships.filter((m) => m.status === "active").length >= 2;
-  const isHome = activePath.includes("home.html");
+  const isHome = pathIsHome(activePath);
+  const isFlights = pathIsFlights(activePath);
+  const isAdmin = pathIsAdmin(activePath);
+  const isScreen = pathIsScreen(activePath);
+  const isAccount = pathIsAccount(activePath);
+  const hideUpload = Boolean(options.hideUpload);
+  const contextActions = options.contextActions ?? [];
   const pendingBadge =
     state.pendingRequests > 0
       ? `<span class="badge" aria-label="${t("home.shell.pendingBadge", { count: String(state.pendingRequests) })}">${state.pendingRequests}</span>`
@@ -178,14 +244,15 @@ function paintShell(state: AppShellState, activePath: string): void {
         <span>flight_vis</span>
       </a>
       <nav class="app-shell-nav" aria-label="${t("home.shell.mainNavAria")}">
-        <a href="${ACCOUNT_HOME_PATH}" class="${isHome ? "is-active" : ""}" ${isHome ? 'aria-current="page"' : ""}>${t("home.shell.liveMap")}</a>
-        <a href="/club-pilot.html">${t("home.shell.myFlights")}</a>
-        ${state.role === "admin" ? `<a href="/club-admin-map.html">${t("home.shell.administer")}${pendingBadge}</a>` : ""}
-        ${state.role === "admin" ? `<a href="/club-screen.html">${t("home.shell.screen")}</a>` : ""}
+        <a href="${ACCOUNT_HOME_PATH}" class="${navClass(isHome)}" ${ariaCurrent(isHome)}>${t("home.shell.liveMap")}</a>
+        <a href="/club-pilot.html" class="${navClass(isFlights)}" ${ariaCurrent(isFlights)}>${t("home.shell.myFlights")}</a>
+        ${state.role === "admin" ? `<a href="/club-admin-map.html" class="${navClass(isAdmin)}" ${ariaCurrent(isAdmin)}>${t("home.shell.administer")}${pendingBadge}</a>` : ""}
+        ${state.role === "admin" ? `<a href="/club-screen.html" class="${navClass(isScreen)}" ${ariaCurrent(isScreen)}>${t("home.shell.screen")}</a>` : ""}
       </nav>
       <div class="app-shell-actions">
         ${showClubSwitcher ? `<button type="button" class="app-shell-club-chip" id="app-shell-club" aria-haspopup="listbox">${clubSwitcherLabel(state)} ▾</button>` : `<span class="app-shell-club-chip" id="app-shell-club-static">${clubSwitcherLabel(state)}</span>`}
-        <a class="btn-primary app-shell-upload-desktop" href="${ACCOUNT_HOME_PATH}?upload=1">${t("home.shell.upload")}</a>
+        ${contextActionsHtml(contextActions)}
+        ${hideUpload ? "" : `<a class="btn-primary app-shell-upload-desktop" href="${ACCOUNT_HOME_PATH}?upload=1">${t("home.shell.upload")}</a>`}
         <div class="app-shell-menu">
           <button type="button" class="app-shell-avatar" id="app-shell-avatar" aria-haspopup="menu" aria-expanded="false">${state.initials}</button>
           <div id="app-shell-menu-panel" class="app-shell-menu-panel" hidden role="menu">
@@ -197,13 +264,15 @@ function paintShell(state: AppShellState, activePath: string): void {
       </div>
     </header>`;
 
-  const tabHome = isHome ? "is-active" : "";
+  const fab = hideUpload
+    ? ""
+    : `<a class="app-shell-tab app-shell-tab-fab" href="${ACCOUNT_HOME_PATH}?upload=1" aria-label="${t("home.shell.upload")}">↑</a>`;
   tabbar.innerHTML = `
     <nav class="app-shell-tabbar" aria-label="${t("home.shell.mobileNavAria")}">
-      <a class="app-shell-tab ${tabHome}" href="${ACCOUNT_HOME_PATH}" ${isHome ? 'aria-current="page"' : ""}>${t("home.shell.tabMap")}</a>
-      <a class="app-shell-tab" href="/club-pilot.html">${t("home.shell.tabFlights")}</a>
-      <a class="app-shell-tab app-shell-tab-fab" href="${ACCOUNT_HOME_PATH}?upload=1" aria-label="${t("home.shell.upload")}">↑</a>
-      <button type="button" class="app-shell-tab" id="app-shell-tab-account">${t("home.shell.tabAccount")}</button>
+      <a class="app-shell-tab ${navClass(isHome)}" href="${ACCOUNT_HOME_PATH}" ${ariaCurrent(isHome)}>${t("home.shell.tabMap")}</a>
+      <a class="app-shell-tab ${navClass(isFlights)}" href="/club-pilot.html" ${ariaCurrent(isFlights)}>${t("home.shell.tabFlights")}</a>
+      ${fab}
+      <button type="button" class="app-shell-tab ${navClass(isAccount)}" id="app-shell-tab-account">${t("home.shell.tabAccount")}</button>
     </nav>`;
 
   const avatar = header.querySelector<HTMLButtonElement>("#app-shell-avatar");
@@ -236,6 +305,17 @@ function paintShell(state: AppShellState, activePath: string): void {
   clubBtn?.addEventListener("click", () => {
     void openClubSwitcher(state, clubBtn);
   });
+
+  for (const action of contextActions) {
+    if (!action.onClick) continue;
+    header
+      .querySelector<HTMLElement>(`[data-shell-action="${action.id}"]`)
+      ?.addEventListener("click", (event) => {
+        if (action.href) return;
+        event.preventDefault();
+        action.onClick?.();
+      });
+  }
 }
 
 async function openClubSwitcher(state: AppShellState, anchor: HTMLElement): Promise<void> {
@@ -277,12 +357,46 @@ async function openClubSwitcher(state: AppShellState, anchor: HTMLElement): Prom
   window.setTimeout(() => document.addEventListener("click", close, true), 0);
 }
 
-export function mountAppShell(initial: AppShellState): AppShellMount {
-  const activePath = `${location.pathname}`;
-  paintShell(initial, activePath);
+export function mountAppShell(
+  initial: AppShellState,
+  options: AppShellOptions = {},
+): AppShellMount {
+  const activePath = options.activePath ?? `${location.pathname}`;
+  let current = initial;
+  let currentOptions = options;
+  paintShell(current, activePath, currentOptions);
   return {
     refresh(next) {
-      paintShell({ ...initial, ...next }, activePath);
+      current = { ...current, ...next };
+      paintShell(current, activePath, currentOptions);
     },
+  };
+}
+
+export async function bootAppShell(
+  options: AppShellOptions = {},
+): Promise<AppShellMount | null> {
+  const shell = await loadAppShellState();
+  if (!shell) return null;
+  return mountAppShell(shell, options);
+}
+
+export function bindAppShellMapChrome(mapRoot: HTMLElement | null): () => void {
+  if (!mapRoot) return () => {};
+  const restore = ensureChromeRestoreButton({
+    id: "btn-app-shell-chrome-restore",
+    label: "UI",
+    ariaLabel: t("home.shell.chromeRestore"),
+  });
+  const chrome = createChromeAutoHide({
+    hiddenClass: APP_SHELL_CHROME_HIDDEN,
+    restoreButton: restore,
+  });
+  const unbindHide = bindPointerMapHide(mapRoot, chrome);
+  const unbindReveal = bindTopEdgeReveal(chrome);
+  return () => {
+    unbindHide();
+    unbindReveal();
+    chrome.dispose();
   };
 }

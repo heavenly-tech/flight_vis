@@ -2,6 +2,7 @@ import { performAccountLogout } from "../club/adminCommon";
 import { clearClubSessionCaches } from "../club/clubSession";
 import { startClubPage } from "../club/i18nPage";
 import { loginDestinationAfterAccountAuth, safeNextPath } from "../club/safeNext";
+import { bootAppShell } from "../design/appShell";
 import { apiErrorMessage, applyI18nDocument, t } from "../i18n/index";
 
 export interface AccountMembership {
@@ -104,6 +105,7 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
     replace(`/login?next=${encodeURIComponent(nextAfterLogin)}`);
     return;
   }
+  await bootAppShell();
 
   let initialData = (await meRes.json()) as AccountMeResponse;
   const autoActivateId = findSoleAutoActivateMembershipId(

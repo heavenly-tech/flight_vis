@@ -13,6 +13,7 @@ import {
 import { createKioskLayoutDrawPanel, type KioskLayoutDrawPanel } from "./kioskLayoutDrawPanel";
 import { clampKioskDrawDistanceKm } from "./kioskDrawDistance";
 import { startClubPage } from "./i18nPage";
+import { bindAppShellMapChrome, bootAppShell } from "../design/appShell";
 import { mountCopernicusDemCredit } from "../viz/copernicusCredit";
 import {
   computeKioskView,
@@ -1383,6 +1384,10 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
   void (async () => {
     await startClubPage();
     if (sessionEnded) return;
+    if (!unattendedKiosk) {
+      await bootAppShell({ hideUpload: true });
+      bindAppShellMapChrome(mapLayer);
+    }
     await startActiveLoop();
   })();
 }

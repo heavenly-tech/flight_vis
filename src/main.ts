@@ -19,7 +19,11 @@ import { isValidSlug, normalizeSlug, slugFromFileName, slugFromPath } from "./tr
 import type { ColorMode, Flight, FlightTag, TrimRange } from "./track/types";
 import { clampTrim, fullRange, newTagId, rangeStats, suggestTrim } from "./track/trim";
 import { cssForUnit } from "./viz/colors";
-import { nextChromeTap, shouldToggleChrome, type ChromeTap } from "./viz/globeChrome";
+import {
+  bindPointerMapHide,
+  bindTopEdgeReveal,
+  createChromeAutoHide,
+} from "./design/chromeAutoHide";
 import {
   bindGlobeDisclosureMenus,
   closeOtherDisclosureMenus,
@@ -770,7 +774,12 @@ async function boot(): Promise<void> {
   }
 
   const globePointers = new Set<number>();
-  let chromeTap: ChromeTap | null = null;
+  const globeChrome = createChromeAutoHide({
+    hiddenClass: "chrome-hidden",
+    restoreButton: chromeRestore,
+  });
+  const unbindGlobeChromeHide = bindPointerMapHide(cesiumContainer, globeChrome);
+  const unbindGlobeChromeReveal = bindTopEdgeReveal(globeChrome);
 
   cesiumContainer.addEventListener(
     "pointerdown",
@@ -778,7 +787,6 @@ async function boot(): Promise<void> {
       const onGlobe =
         event.target === event.currentTarget || Boolean((event.target as Element).closest(".cesium-widget"));
       if (!onGlobe) return;
-      chromeTap = nextChromeTap(chromeTap, globePointers.size, event, performance.now());
       globePointers.add(event.pointerId);
       globeInteracting = globePointers.size > 0;
     },
@@ -791,27 +799,17 @@ async function boot(): Promise<void> {
     }
   }
 
-  function endGlobePointerChrome(event: PointerEvent): void {
-    endGlobePointer(event);
-    const tap = chromeTap;
-    if (tap?.pointerId === event.pointerId) chromeTap = null;
-    if (!shouldToggleChrome(tap, event, performance.now())) return;
-    const hidden = document.body.classList.toggle("chrome-hidden");
-    chromeRestore.hidden = !hidden;
-  }
-
-  function cancelChromeTap(event: PointerEvent): void {
-    endGlobePointer(event);
-    if (chromeTap?.pointerId === event.pointerId) chromeTap = null;
-  }
-
-  window.addEventListener("pointerup", endGlobePointerChrome, true);
-  window.addEventListener("pointercancel", cancelChromeTap, true);
-
-  chromeRestore.addEventListener("click", () => {
-    document.body.classList.remove("chrome-hidden");
-    chromeRestore.hidden = true;
-  });
+  window.addEventListener("pointerup", endGlobePointer, true);
+  window.addEventListener("pointercancel", endGlobePointer, true);
+  window.addEventListener(
+    "pagehide",
+    () => {
+      unbindGlobeChromeHide();
+      unbindGlobeChromeReveal();
+      globeChrome.dispose();
+    },
+    { once: true },
+  );
 
   hudGrid.addEventListener("click", () => {
     if (!isMobileLayout()) return;

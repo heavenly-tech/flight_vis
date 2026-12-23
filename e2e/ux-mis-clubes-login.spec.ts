@@ -39,6 +39,7 @@ test("Mis clubes auto-activates sole active club, hides Continuar without next, 
 
   // Signed-in email shown at top; manual-slug form and button removed.
   await expect(page.locator("#account-email")).toHaveText("admin@demo.test");
+  await expect(page.locator(".app-shell-topbar")).toBeVisible();
   await expect(page.locator("#admin-panel")).toHaveCount(0);
   await expect(page.locator("#admin-open")).toHaveCount(0);
 
@@ -71,7 +72,7 @@ test("Mis clubes auto-activates sole active club, hides Continuar without next, 
   // Go back to Mis clubes and click Administrar -> enters /club-admin-map.html without typing a slug.
   await Promise.all([
     page.waitForURL(/\/account-clubs\.html/),
-    page.locator('a[href="/account-clubs.html"]').click(),
+    page.locator('#main-content a[href="/account-clubs.html"]').click(),
   ]);
   const adminBtn = page.locator("li.club-card .club-card-admin").first();
   await expect(adminBtn).toHaveText("Administrar");

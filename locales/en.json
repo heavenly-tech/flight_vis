@@ -115,7 +115,9 @@
       "tabMap": "Map",
       "tabFlights": "Flights",
       "tabAccount": "Account",
-      "pendingBadge": "{count} pending requests"
+      "pendingBadge": "{count} pending requests",
+      "chromeRestore": "Show navigation",
+      "exitFlight": "Exit flight"
     }
   },
   "api": {
