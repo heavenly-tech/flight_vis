@@ -267,6 +267,13 @@
 }
 
 /* App shell */
+.app-shell-header-slot {
+  position: sticky;
+  top: 0;
+  z-index: var(--fv-z-panel, 20);
+  flex: none;
+}
+
 .app-shell-topbar {
   flex: none;
   display: flex;
@@ -274,8 +281,29 @@
   gap: var(--fv-space-3);
   padding: 0 var(--fv-space-4);
   min-height: 64px;
+  max-width: none;
+  margin: 0;
   background: var(--fv-color-surface-raised, #0b0f16);
   border-bottom: 1px solid var(--fv-color-border);
+}
+
+.app-shell-context {
+  white-space: nowrap;
+}
+
+body.app-shell-chrome-hidden .app-shell-header-slot,
+body.app-shell-chrome-hidden .app-shell-tabbar-slot {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body.app-shell-chrome-hidden .home-flight-panel,
+body.app-shell-chrome-hidden .home-live-badge,
+body.app-shell-chrome-hidden .home-admin-attention,
+body.app-shell-chrome-hidden .home-hud,
+body.app-shell-chrome-hidden .home-empty-card {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .app-shell-brand {
@@ -439,8 +467,16 @@
 
 @media (max-width: 767.98px) {
   .app-shell-topbar .app-shell-nav,
-  .app-shell-topbar .app-shell-upload-desktop {
+  .app-shell-topbar .app-shell-upload-desktop,
+  .app-shell-topbar .app-shell-context {
     display: none;
+  }
+
+  body:has(.app-shell-tabbar-slot) .fv-shell__main,
+  body:has(.app-shell-tabbar-slot) .admin-shell,
+  body:has(.app-shell-tabbar-slot) .auth-card,
+  body:has(.app-shell-tabbar-slot) .fv-padded-main {
+    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
   }
 
   .home-flight-panel {

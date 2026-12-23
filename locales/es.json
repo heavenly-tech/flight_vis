@@ -112,7 +112,9 @@
       "tabMap": "Mapa",
       "tabFlights": "Vuelos",
       "tabAccount": "Cuenta",
-      "pendingBadge": "{count} solicitudes pendientes"
+      "pendingBadge": "{count} solicitudes pendientes",
+      "chromeRestore": "Mostrar navegación",
+      "exitFlight": "Salir del vuelo"
     }
   },
   "auth": {

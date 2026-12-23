@@ -132,7 +132,7 @@ body.chrome-hidden #ui {
   pointer-events: auto;
 }
 
-body:not(.chrome-hidden) .chrome-restore {
+body:not(.chrome-hidden):not(.app-shell-chrome-hidden) .chrome-restore {
   display: none !important;
 }
 

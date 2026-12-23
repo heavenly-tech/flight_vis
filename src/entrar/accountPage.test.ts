@@ -70,6 +70,7 @@ describe("accountPage password save feedback", () => {
 
     await bootAccountPage();
     expect(document.getElementById("email-line")?.textContent).toBe("admin@demo.test");
+    expect(document.querySelector(".app-shell-topbar")).not.toBeNull();
 
     document.querySelector<HTMLInputElement>("#current")!.value = "password12";
     document.querySelector<HTMLInputElement>("#new-password")!.value = "newpassword99";

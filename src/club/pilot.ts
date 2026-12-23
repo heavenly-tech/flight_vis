@@ -1,6 +1,7 @@
 import { clearClubSessionCaches, getClubMe } from "./clubSession";
 import { startClubPage } from "./i18nPage";
 import { notifyKioskLogout } from "./kioskSync";
+import { bootAppShell } from "../design/appShell";
 import { t } from "../i18n/index";
 
 const who = document.querySelector<HTMLParagraphElement>("#who")!;
@@ -125,7 +126,7 @@ logoutBtn?.addEventListener("click", async () => {
 });
 
 void (async () => {
-  await Promise.all([startClubPage(), getClubMe()]);
+  await Promise.all([startClubPage(), getClubMe(), bootAppShell()]);
   await boot();
   const onLocale = () => {
     void boot();
