@@ -22,6 +22,8 @@ use axum::{
 use device_auth::DeviceAuth;
 use live::LiveEngine;
 use serde_json::json;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
@@ -48,6 +50,7 @@ pub(crate) struct AppState {
     pub(crate) public_live_trails_throttle: LoginThrottle,
     pub(crate) gpx_import_account_throttle: LoginThrottle,
     pub(crate) gpx_import_ip_throttle: LoginThrottle,
+    pub(crate) gpx_import_inflight: std::sync::Arc<club::GpxImportInflight>,
     pub(crate) account_magic_redeem_throttle: LoginThrottle,
     pub(crate) club_magic_redeem_throttle: LoginThrottle,
     pub(crate) mailer: club::mail::Mailer,
@@ -82,6 +85,7 @@ fn app_state(
             public_live_trails_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             gpx_import_account_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             gpx_import_ip_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
+            gpx_import_inflight: std::sync::Arc::new(club::GpxImportInflight::default()),
             account_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             club_magic_redeem_throttle: LoginThrottle::with_policy(OverflowPolicy::RejectNew),
             mailer: club::mail::Mailer::from_env(club::mail::MailOutbox::default()),
@@ -702,6 +706,8 @@ pub(crate) struct LoginThrottle {
     hits: Arc<Mutex<HashMap<String, Vec<u64>>>>,
     max_keys: usize,
     policy: OverflowPolicy,
+    #[cfg(test)]
+    test_window_max: Arc<AtomicUsize>,
 }
 
 impl Default for LoginThrottle {
@@ -724,7 +730,19 @@ impl LoginThrottle {
             hits: Arc::new(Mutex::new(HashMap::new())),
             max_keys,
             policy,
+            #[cfg(test)]
+            test_window_max: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_window_max(&self, max: usize) {
+        self.test_window_max.store(max, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_window_max(&self) -> usize {
+        self.test_window_max.load(Ordering::Relaxed)
     }
 
     /// Sliding-window check with caller-supplied `window_secs`, returning `Ok(())` if allowed or
