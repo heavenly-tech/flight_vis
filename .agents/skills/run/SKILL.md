@@ -5,15 +5,11 @@ description: Run flight_vis locally. Use when starting the Rust API, the Vite UI
 
 # Run
 
-From the repo root:
-
 ```bash
-cp .env.example .env   # set FLIGHT_VIS_PASSWORD (see env skill)
+cp .env.example .env
 npm install
-npm run dev:api        # API (cargo run)
-npm run dev            # Vite UI; proxies /api, /login, /logout
+npm run dev:api
+npm run dev
 ```
 
-Release: `npm start`. After login, open `http://localhost:5173/home.html`.
-
-Video upload/transcode needs `ffmpeg` and `ffprobe` on `PATH`. Without them, track routes still run; video integration tests skip (test skill).
+Release: `npm start`. After login: `http://localhost:5173/home.html`. Video upload needs `ffmpeg`/`ffprobe` on `PATH`; without them, track routes still run and video integration tests skip.

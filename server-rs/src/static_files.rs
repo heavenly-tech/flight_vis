@@ -379,6 +379,15 @@ mod tests {
                 .unwrap_or(0)
         ));
         std::fs::create_dir_all(dir.join("geoid")).unwrap();
+        let canon = std::fs::canonicalize(&dir).expect("temp dist must resolve");
+        if let Ok(cwd) = std::env::current_dir() {
+            if let Ok(repo_dist) = std::fs::canonicalize(cwd.join("dist")) {
+                assert_ne!(
+                    canon, repo_dist,
+                    "static_files tests must use an isolated temp dist, not the repo dist/"
+                );
+            }
+        }
         dir
     }
 

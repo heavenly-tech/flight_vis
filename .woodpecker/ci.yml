@@ -68,6 +68,11 @@ steps:
       - npm run lint:woodpecker-triggers
       - sh scripts/check-kiosk-workflow.sh
       - node scripts/check-url-only-comments.mjs
+      - npm run lint:agent-skills
+      - npm run lint:dockerfile-runtime
+      - npm run lint:node-parity
+      - npm run lint:woodpecker-only-ci
+      - npm run lint:spec-anchors
 
   - name: fmt
     image: flight_vis-ci-rust:1.100.1-bookworm
