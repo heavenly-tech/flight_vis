@@ -130,6 +130,8 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
   let mapPanController: KioskMapPanController | null = null;
   let recenterBtn: HTMLButtonElement | null = null;
   let editLayoutBtn: HTMLButtonElement | null = null;
+  let backToAdminLink: HTMLAnchorElement | null = null;
+  let appliedOpenInLayoutEdit = false;
   const urlParams = new URLSearchParams(window.location.search);
   const unattendedKiosk = urlParams.get("kiosk") === "1";
   const openInLayoutEdit = urlParams.get("layoutEdit") === "1";
@@ -325,8 +327,47 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     layoutEditor?.syncChrome();
   }
 
+  function clearLayoutEditQueryParam(): void {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("layoutEdit")) return;
+    url.searchParams.delete("layoutEdit");
+    const qs = url.searchParams.toString();
+    window.history.replaceState({}, "", qs ? `${url.pathname}?${qs}` : url.pathname);
+  }
+
+  function syncEditLayoutBtnLabel(): void {
+    if (!editLayoutBtn) return;
+    const on = editLayoutBtn.getAttribute("aria-pressed") === "true";
+    editLayoutBtn.textContent = on
+      ? t("kiosk.editVisualizationDone")
+      : t("kiosk.editVisualization");
+    editLayoutBtn.title = t("kiosk.editVisualizationToggleAria");
+    editLayoutBtn.setAttribute("aria-label", t("kiosk.editVisualizationToggleAria"));
+  }
+
+  function setLayoutEditMode(on: boolean): void {
+    if (!canEditKioskLayout || unattendedKiosk) return;
+    if (editLayoutBtn) {
+      editLayoutBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      syncEditLayoutBtnLabel();
+    }
+    layoutEditor?.setEditMode(on);
+    layoutEditor?.syncChrome();
+    drawDistancePanel?.syncChrome();
+    if (!on) clearLayoutEditQueryParam();
+  }
+
   function ensureLayoutChrome(): void {
     if (!toolbarLocal || unattendedKiosk) return;
+
+    if (canEditKioskLayout && !backToAdminLink) {
+      backToAdminLink = document.createElement("a");
+      backToAdminLink.id = "kiosk-back-to-admin";
+      backToAdminLink.className = "btn-secondary kiosk-back-to-admin";
+      backToAdminLink.href = "/club-admin-kiosk.html";
+      backToAdminLink.textContent = t("kiosk.backToAdmin");
+      toolbarLocal.prepend(backToAdminLink);
+    }
 
     if (!recenterBtn) {
       recenterBtn = document.createElement("button");
@@ -350,9 +391,7 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     if (canEditKioskLayout && !editLayoutBtn) {
       toolbarLocal.classList.add("kiosk-toolbar-can-edit");
       editLayoutBtn = createEditLayoutToggleButton(toolbarLocal, (on) => {
-        layoutEditor?.setEditMode(on);
-        layoutEditor?.syncChrome();
-        drawDistancePanel?.syncChrome();
+        setLayoutEditMode(on);
       });
     }
 
@@ -392,10 +431,15 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
       });
     }
 
-    if (openInLayoutEdit && canEditKioskLayout && editLayoutBtn && layoutEditor) {
-      editLayoutBtn.setAttribute("aria-pressed", "true");
-      layoutEditor.setEditMode(true);
-      drawDistancePanel?.syncChrome();
+    if (
+      openInLayoutEdit &&
+      !appliedOpenInLayoutEdit &&
+      canEditKioskLayout &&
+      editLayoutBtn &&
+      layoutEditor
+    ) {
+      appliedOpenInLayoutEdit = true;
+      setLayoutEditMode(true);
     }
   }
 
@@ -1348,13 +1392,18 @@ export function mountClubDisplayScreen(opts: ClubDisplayOpts): void {
     }
   });
 
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    if (sessionEnded || unattendedKiosk || !canEditKioskLayout) return;
+    if (!layoutEditor?.isEditMode()) return;
+    ev.preventDefault();
+    setLayoutEditMode(false);
+  });
+
   window.addEventListener("fv-locale-change", () => {
     if (recenterBtn) recenterBtn.textContent = t("kiosk.recenter");
-    if (editLayoutBtn) {
-      editLayoutBtn.textContent = t("kiosk.editVisualization");
-      editLayoutBtn.setAttribute("aria-label", t("kiosk.editVisualizationToggleAria"));
-      editLayoutBtn.title = t("kiosk.editVisualization");
-    }
+    if (backToAdminLink) backToAdminLink.textContent = t("kiosk.backToAdmin");
+    syncEditLayoutBtnLabel();
     drawDistancePanel?.syncLocale();
   });
 

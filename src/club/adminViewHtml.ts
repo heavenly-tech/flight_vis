@@ -283,7 +283,7 @@ const VIEWS: Record<AdminRouteId, AdminViewHtml> = {
       <section id="kiosk-layout-editor-section" class="admin-kiosk-card">
         <h2 class="section-heading" data-i18n="nav.kioskQr"></h2>
         <p class="muted" data-i18n="admin.kioskLayoutEditorLead"></p>
-        <a class="btn-primary" id="kiosk-layout-editor-link" href="/club-admin-kiosk-layout.html" data-i18n="admin.kioskLayoutEditorOpen"></a>
+        <a class="btn-primary" id="kiosk-layout-editor-link" href="/club-screen.html?layoutEdit=1" data-i18n="admin.kioskLayoutEditorOpen"></a>
       </section>
       <section id="kiosk-checkin-visible-section" class="admin-kiosk-card">
         <h2 class="section-heading" data-i18n="admin.kioskScreenQrTitle"></h2>
