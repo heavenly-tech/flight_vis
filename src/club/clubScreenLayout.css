@@ -56,11 +56,18 @@
         gap: 0.5rem;
         flex-wrap: wrap;
       }
-      #toolbar-local button {
+      #toolbar-local button,
+      #toolbar-local a.kiosk-back-to-admin {
         font: inherit;
         min-height: 44px;
         min-width: 44px;
         padding: 0.45rem 0.85rem;
+      }
+      #toolbar-local a.kiosk-back-to-admin {
+        display: inline-flex;
+        align-items: center;
+        text-decoration: none;
+        box-sizing: border-box;
       }
       #toolbar-local button[hidden] { display: none; }
       #map-layer {
@@ -200,6 +207,12 @@
         height: 100%;
         object-fit: contain;
         filter: contrast(1.25);
+      }
+      #qr-wrap #qr {
+        max-width: none;
+        max-height: none;
+        padding: 0;
+        margin: 0;
       }
       @media (max-width: 600px) {
         .kiosk-header {
