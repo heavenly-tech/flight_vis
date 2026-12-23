@@ -106,7 +106,8 @@ test("Mi cuenta opens /account.html and saving password shows Contraseña guarda
   ]);
 
   await expect(page.locator("#email-line")).toHaveText("admin@demo.test");
-  await expect(page.locator('a[href="/account-clubs.html"]')).toHaveText("Mis clubes");
+  await expect(page.locator('#main-content a[href="/account-clubs.html"]')).toHaveText("Mis clubes");
+  await expect(page.locator(".app-shell-topbar")).toBeVisible();
 
   // Intercept password mutation so parallel --repeat-each workers never revoke each other's sessions.
   let postedBody: { current_password?: string; password?: string } | null = null;
