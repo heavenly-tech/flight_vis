@@ -356,13 +356,7 @@ fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuar
     let dem_dir = dem_root.path().join("dem");
     std::fs::create_dir_all(&dem_dir).unwrap();
     for (tile, elev_m) in tiles {
-        std::fs::write(
-            dem_dir.join(format!("{tile}.asc")),
-            format!(
-                "# {elev_m} m flat terrain\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n"
-            ),
-        )
-        .unwrap();
+        crate::club::dem::write_flat_tile(&dem_dir, tile, *elev_m);
     }
     let guard = FlightDataEnvGuard::set(dem_root.path());
     (dem_root, guard)
@@ -373,7 +367,7 @@ fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuar
 async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    let (_dem_root, _dem_guard) = make_flat_dem(&[("N34W071", 600.0), ("N33W072", 600.0)]);
+    let (_dem_root, _dem_guard) = make_flat_dem(&[("S34W071", 600.0), ("S33W072", 600.0)]);
 
     let (club_a, _) = create_live_club(
         &db,
@@ -666,7 +660,7 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
 async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    let (_dem_root, _dem_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _dem_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
         &db,
@@ -2045,7 +2039,7 @@ async fn club_view_nearby_public_altitude_filter_msl_alt_ref_missing_and_legacy_
             now,
             -33.40,
             -70.548,
-            &[(4, Some(440.0), Some("hae")), (0, Some(440.0), Some("hae"))],
+            &[(4, Some(500.0), Some("hae")), (0, Some(500.0), Some("hae"))],
         ),
     )
     .await;
@@ -2279,12 +2273,7 @@ async fn club_view_nearby_public_altitude_filter_agl_with_dem_and_fallback() {
 
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
-    std::fs::create_dir_all(&dem_dir).unwrap();
-    std::fs::write(
-        dem_dir.join("N34W071.asc"),
-        "# 600 m flat terrain\n600 600 600\n600 600 600\n600 600 600\n",
-    )
-    .unwrap();
+    crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
     let empty_root = tempfile::tempdir().unwrap();
     let env_guard = FlightDataEnvGuard::set(dem_root.path());
 
@@ -2518,7 +2507,7 @@ fn live_trails_query_parser_validates_public_location_and_radius() {
 async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    let (_dem_root, _dem_guard) = make_flat_dem(&[("N34W071", 600.0), ("N29W071", 600.0)]);
+    let (_dem_root, _dem_guard) = make_flat_dem(&[("S34W071", 600.0), ("S29W071", 600.0)]);
 
     let center_lat = -33.456;
     let center_lon = -70.548;
@@ -3021,12 +3010,7 @@ async fn club_view_nearby_public_hides_ground_taxi_at_terrain_default_agl() {
 
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
-    std::fs::create_dir_all(&dem_dir).unwrap();
-    std::fs::write(
-        dem_dir.join("N34W071.asc"),
-        "# 600 m flat terrain\n600 600 600\n600 600 600\n600 600 600\n",
-    )
-    .unwrap();
+    crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
     let _env_guard = FlightDataEnvGuard::set(dem_root.path());
 
     let (club_a, _) = create_live_club(

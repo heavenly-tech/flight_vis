@@ -10,6 +10,7 @@ import {
   UrlTemplateImageryProvider,
   createWorldTerrainAsync,
 } from "cesium";
+import { mountCopernicusDemCredit } from "./copernicusCredit";
 import { QUALITY_LEVELS, resolutionScaleForLevel } from "./resolution";
 
 export const ESRI_IMAGERY_URL =
@@ -227,8 +228,13 @@ export async function createGlobeScene(
   widget.scene.globe.baseColor = hazeColor;
   widget.scene.backgroundColor = hazeColor.clone();
   if (widget.scene.skyAtmosphere) widget.scene.skyAtmosphere.show = true;
+  const terrainSseCeiling =
+    typeof opts?.terrainMaximumScreenSpaceError === "number" &&
+    Number.isFinite(opts.terrainMaximumScreenSpaceError)
+      ? opts.terrainMaximumScreenSpaceError
+      : undefined;
   widget.scene.globe.maximumScreenSpaceError =
-    opts?.terrainMaximumScreenSpaceError ?? QUALITY_LEVELS[0].sse;
+    terrainSseCeiling ?? QUALITY_LEVELS[0].sse;
   widget.scene.msaaSamples = resolved.msaaSamples;
   RequestScheduler.maximumRequestsPerServer = resolved.maximumRequestsPerServer;
   widget.scene.globe.tileCacheSize = resolved.tileCacheSize;
@@ -278,12 +284,18 @@ export async function createGlobeScene(
     if (widget.isDestroyed()) return;
     const q = governor.current();
     widget.resolutionScale = resolutionScaleForOptions(q.pixelCap, resolved.maxResolutionScale);
-    widget.scene.globe.maximumScreenSpaceError = q.sse;
+    widget.scene.globe.maximumScreenSpaceError =
+      terrainSseCeiling !== undefined ? Math.min(q.sse, terrainSseCeiling) : q.sse;
     widget.resize();
     requestRender();
   }
 
   applyQuality();
+  const creditRoot =
+    typeof resolved.creditContainer === "string"
+      ? document.getElementById(resolved.creditContainer)
+      : resolved.creditContainer;
+  if (creditRoot) mountCopernicusDemCredit(creditRoot);
 
   return {
     widget,

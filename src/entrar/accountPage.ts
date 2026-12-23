@@ -1,4 +1,6 @@
+import { clearClubSessionCaches } from "../club/clubSession";
 import { startClubPage } from "../club/i18nPage";
+import { bootAppShell } from "../design/appShell";
 import { applyI18nDocument, apiErrorMessage, t } from "../i18n/index";
 
 type AccountMe = {
@@ -8,14 +10,18 @@ type AccountMe = {
 };
 
 export async function bootAccountPage(): Promise<void> {
-  await startClubPage({ persistUser: true });
+  const [, meRes] = await Promise.all([
+    startClubPage({ persistUser: true }),
+    fetch("/api/account/me", { credentials: "same-origin" }),
+  ]);
   applyI18nDocument(document);
 
-  const meRes = await fetch("/api/account/me", { credentials: "same-origin" });
   if (!meRes.ok) {
+    clearClubSessionCaches();
     location.replace(`/login?next=${encodeURIComponent("/account.html")}`);
     return;
   }
+  await bootAppShell();
   const me = (await meRes.json()) as AccountMe;
   const email = me.account?.email ?? "";
   const emailLine = document.getElementById("email-line");

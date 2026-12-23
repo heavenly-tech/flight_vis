@@ -8,25 +8,23 @@
   </head>
   <body class="fv-page">
     <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <div id="lang-slot" class="lang-bar"></div>
+    <div id="admin-nav"></div>
+    <div id="admin-club-tabs"></div>
+    <div id="open-kiosk-slot" class="kiosk-link-bar"></div>
     <main id="main-content" class="admin-shell fv-shell__main">
-      <div id="lang-slot" class="lang-bar"></div>
       <h1 data-i18n="admin.kioskAdminTitle"></h1>
       <p class="muted" data-i18n="admin.kioskAdminLead"></p>
-      <div id="admin-nav"></div>
-      <div id="admin-club-tabs"></div>
-      <div id="open-kiosk-slot" class="kiosk-link-bar"></div>
-
       <section id="kiosk-layout-editor-section" class="admin-kiosk-card">
         <h2 class="section-heading" data-i18n="nav.kioskQr"></h2>
         <p class="muted" data-i18n="admin.kioskLayoutEditorLead"></p>
         <a
           class="btn-primary"
           id="kiosk-layout-editor-link"
-          href="/club-admin-kiosk-layout.html"
+          href="/club-screen.html?layoutEdit=1"
           data-i18n="admin.kioskLayoutEditorOpen"
         ></a>
       </section>
-
       <section id="kiosk-checkin-visible-section" class="admin-kiosk-card">
         <h2 class="section-heading" data-i18n="admin.kioskScreenQrTitle"></h2>
         <p class="muted" data-i18n="admin.kioskScreenQrLead"></p>
@@ -37,7 +35,6 @@
         <button type="button" id="kiosk-checkin-visible-save" class="btn-primary" data-i18n="admin.kioskCheckinQrVisibleSave"></button>
         <p id="kiosk-checkin-visible-msg" class="status-msg" role="status" aria-live="polite"></p>
       </section>
-
       <section id="kiosk-phone-qr-section" class="admin-kiosk-card">
         <h2 class="section-heading" data-i18n="admin.checkinQrTitle"></h2>
         <p class="muted" data-i18n="admin.checkinQrLead"></p>
@@ -51,6 +48,6 @@
         <p id="status" class="status-msg" role="status" aria-live="polite"></p>
       </section>
     </main>
-    <script type="module" src="/src/club/adminKiosk.ts"></script>
+    <script type="module" src="/src/club/adminShell.ts"></script>
   </body>
 </html>

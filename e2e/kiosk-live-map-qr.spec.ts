@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   dragKioskMapToPauseFollow,
   expectKioskEditVisualizationSpanish,
+  expectQrImageFillsWrap,
   loginDemoAdmin,
   stubKioskMapAndBase,
   waitForKioskMapReady,
@@ -135,6 +136,7 @@ test("Ver todas resumes auto-follow after tail focus", async ({ page }) => {
 });
 
 test("admin edits QR layout on live screen; unattended kiosk hides handles", async ({ page }) => {
+  test.setTimeout(process.env.CI ? 180_000 : 90_000);
   await loginDemoAdmin(page);
   await stubKioskMapAndBase(page, []);
 
@@ -170,6 +172,7 @@ test("admin edits QR layout on live screen; unattended kiosk hides handles", asy
   const qrWrap = page.locator("#qr-wrap");
   await expect(qrWrap).toBeVisible();
   await expect(qrWrap.locator(".kiosk-qr-resize-handle")).toBeVisible();
+  await expectQrImageFillsWrap(qrWrap);
 
   const before = await qrWrap.boundingBox();
   expect(before).not.toBeNull();
@@ -183,6 +186,7 @@ test("admin edits QR layout on live screen; unattended kiosk hides handles", asy
   await expect
     .poll(() => patchBodies.length, { timeout: 8_000 })
     .toBeGreaterThan(0);
+  await expectQrImageFillsWrap(qrWrap);
 
   await page.reload({ waitUntil: "networkidle" });
   const after = await qrWrap.boundingBox();
@@ -191,7 +195,47 @@ test("admin edits QR layout on live screen; unattended kiosk hides handles", asy
     expect(after.width).toBeGreaterThan(before.width - 2);
   }
 
-  await page.goto("/club-screen.html?kiosk=1", { waitUntil: "networkidle" });
+  await page.goto("/club-screen.html?kiosk=1", { waitUntil: "load", timeout: 90_000 });
   await expect(page.locator("#btn-edit-visualization")).toHaveCount(0);
   await expect(page.locator(".kiosk-qr-resize-handle")).toBeHidden();
+});
+
+test("admin back link returns to Pantalla; Escape exits edit mode", async ({ page }) => {
+  test.setTimeout(process.env.CI ? 180_000 : 90_000);
+  await loginDemoAdmin(page);
+  await stubKioskMapAndBase(page, []);
+  await page.route("**/api/display/kiosk-layout", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ x: 0.76, y: 0.76, size: 0.22, checkinQrVisible: true }),
+    });
+  });
+  await page.route("**/api/admin/kiosk-layout", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ x: 0.76, y: 0.76, size: 0.22, checkinQrVisible: true }),
+    });
+  });
+
+  await page.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
+  await expect(page.locator("#btn-edit-visualization")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#btn-edit-visualization")).toHaveText("Terminar edición");
+  await expect(page.locator("#kiosk-back-to-admin")).toHaveText("← Volver a administración");
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#btn-edit-visualization")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#btn-edit-visualization")).toHaveText("Editar visualización");
+  await expect(page).not.toHaveURL(/layoutEdit=1/);
+  await expect(page.locator(".kiosk-qr-resize-handle")).toBeHidden();
+
+  await page.goto("/club-screen.html?layoutEdit=1", { waitUntil: "networkidle" });
+  await expect(page.locator("#btn-edit-visualization")).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#kiosk-back-to-admin").click();
+  await expect(page).toHaveURL(/\/club-admin-kiosk\.html/);
+  await expect(page.locator("#kiosk-layout-editor-link")).toHaveAttribute(
+    "href",
+    "/club-screen.html?layoutEdit=1",
+  );
 });

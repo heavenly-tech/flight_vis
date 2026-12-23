@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { stubArcgisTiles } from "./globe-csp-helpers";
+import { waitForLibraryPanelOpen } from "./library-helpers";
 
 test("globe library panel opens for a signed-in club session", async ({ page }) => {
+  test.setTimeout(process.env.CI ? 120_000 : 60_000);
   await stubArcgisTiles(page);
   const login = await page.request.post("/api/club/login", {
     data: { email: "pilot@demo.test", password: "password12" },
@@ -19,15 +21,10 @@ test("globe library panel opens for a signed-in club session", async ({ page }) 
   const flightsBody = await flights.json();
   expect(Array.isArray(flightsBody)).toBe(true);
 
-  await page.goto("/");
-  await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
+  await page.goto("/", { waitUntil: "load", timeout: 60_000 });
+  await expect(page.locator("#btn-login")).toBeHidden({ timeout: 30_000 });
+  await waitForLibraryPanelOpen(page);
   const panel = page.locator("#library-panel");
-  try {
-    await panel.waitFor({ state: "visible", timeout: 5_000 });
-  } catch {
-    await page.click("#btn-library");
-  }
-  await expect(panel).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#library-login")).toBeHidden({ timeout: 5_000 });
 
   const hint = await page.locator("#library-hint").textContent();
@@ -73,13 +70,7 @@ test("library hides remote delete button when canManageLibrary is false", async 
 
   await page.goto("/");
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
-  const panel = page.locator("#library-panel");
-  try {
-    await panel.waitFor({ state: "visible", timeout: 5_000 });
-  } catch {
-    await page.click("#btn-library");
-  }
-  await expect(panel).toBeVisible({ timeout: 15_000 });
+  await waitForLibraryPanelOpen(page);
   await expect(page.locator("#library-list li")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator("#library-tools")).toBeHidden();
   await expect(page.locator("#library-list .chip.danger")).toHaveCount(0);
@@ -142,13 +133,7 @@ test("library delete dialog updates #delete-title and deletes when canManageLibr
 
   await page.goto("/");
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 15_000 });
-  const panel = page.locator("#library-panel");
-  try {
-    await panel.waitFor({ state: "visible", timeout: 5_000 });
-  } catch {
-    await page.click("#btn-library");
-  }
-  await expect(panel).toBeVisible({ timeout: 15_000 });
+  await waitForLibraryPanelOpen(page);
   await expect(page.locator("#library-list li")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator("#library-tools")).toBeVisible();
 

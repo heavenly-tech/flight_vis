@@ -75,13 +75,7 @@ fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuar
     let dem_dir = dem_root.path().join("dem");
     std::fs::create_dir_all(&dem_dir).unwrap();
     for (tile, elev_m) in tiles {
-        std::fs::write(
-            dem_dir.join(format!("{tile}.asc")),
-            format!(
-                "# {elev_m} m flat terrain\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n"
-            ),
-        )
-        .unwrap();
+        crate::club::dem::write_flat_tile(&dem_dir, tile, *elev_m);
     }
     let guard = FlightDataEnvGuard::set(dem_root.path());
     (dem_root, guard)
@@ -100,20 +94,31 @@ fn public_area_parser_validates_location_radius_and_min_agl_ft() {
         }
     );
 
-    let clamped_low =
+    let requested_zero =
         PublicArea::parse_query(Some("lat=-0.0&lon=-0.0&radius_km=1&min_agl_ft=0")).unwrap();
     assert_eq!(
-        clamped_low,
+        requested_zero,
         PublicArea {
             lat: 0.0,
             lon: 0.0,
             radius_km: PILOT_LIVE_TRAILS_MIN_PUBLIC_RADIUS_KM,
-            min_agl_ft: Some(DEFAULT_PUBLIC_ALTITUDE_MIN_FT),
+            min_agl_ft: Some(0.0),
         }
+    );
+    assert_eq!(
+        requested_zero.with_anonymous_floor().min_agl_ft,
+        Some(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
     );
     assert_eq!(
         PublicArea::parse_query(Some("lat=-0.0&lon=-0.0&radius_km=1&min_agl_ft=150"))
             .unwrap()
+            .min_agl_ft,
+        Some(150.0)
+    );
+    assert_eq!(
+        PublicArea::parse_query(Some("lat=-0.0&lon=-0.0&radius_km=1&min_agl_ft=150"))
+            .unwrap()
+            .with_anonymous_floor()
             .min_agl_ft,
         Some(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
     );
@@ -246,7 +251,7 @@ fn public_area_parser_validates_location_radius_and_min_agl_ft() {
 async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
         &db,
@@ -567,7 +572,7 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
 async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0), ("N29W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0), ("S29W071", 600.0)]);
 
     let center_lat = -33.456;
     let center_lon = -70.548;
@@ -1021,7 +1026,7 @@ async fn public_layer_sql_queries_enforce_hard_candidate_limit_l77() {
     assert_eq!(PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT, 500);
 
     let db = ClubDb::open_test().await.unwrap();
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
     let (club_a, _) = create_live_club(
         &db,
         "l77-club",
@@ -1102,12 +1107,7 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
 
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
-    std::fs::create_dir_all(&dem_dir).unwrap();
-    std::fs::write(
-        dem_dir.join("N34W071.asc"),
-        "# 600 m flat terrain\n600 600 600\n600 600 600\n600 600 600\n",
-    )
-    .unwrap();
+    crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
     let empty_root = tempfile::tempdir().unwrap();
     let env_guard = FlightDataEnvGuard::set(dem_root.path());
 
@@ -1379,7 +1379,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    let (_dem_root, _env_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
         &db,
@@ -1509,7 +1509,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
         FlightVisibility::Public,
         false,
         None,
-        &make_fixes_with_alt(now, -33.452, -70.548, &[(0, Some(680.0), Some("hae"))]),
+        &make_fixes_with_alt(now, -33.452, -70.548, &[(0, Some(740.0), Some("hae"))]),
     )
     .await;
     let (fid_msl_fail, _) = seed_live_flight(
@@ -1576,7 +1576,7 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     );
     assert!(
         ids_def.contains(fid_hae_pass.as_str()),
-        "680 m HAE (~361 ft AGL) must be included"
+        "740 m HAE (~369 ft AGL) must be included"
     );
 
     let (st_zero, h_zero, b_zero) = send_public_req(
@@ -1657,4 +1657,306 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
         .collect();
     assert!(!ids_50k.contains(fid_1500ft.as_str()));
     assert!(ids_50k.contains(fid_21000ft.as_str()));
+}
+
+fn ids_of(body: &Value) -> HashSet<&str> {
+    body["flights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|flight| flight["flightId"].as_str())
+        .collect()
+}
+
+#[tokio::test]
+#[serial]
+async fn m58_public_live_trails_platform_and_club_altitude_floors() {
+    let db = ClubDb::open_test().await.unwrap();
+    let (_tmp, mut router) = http_stack(db.clone()).await;
+    let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
+
+    let (club_id, _) = create_live_club(
+        &db,
+        "agl0",
+        &format!("own-agl0-{}@test.example", &new_id()[..6]),
+        Some(("SCTB", -33.456, -70.548)),
+    )
+    .await;
+    sqlx::query(
+        "UPDATE clubs SET public_altitude_mode = 'agl', public_altitude_min_ft = 1000.0 WHERE id = $1",
+    )
+    .bind(&club_id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let (viewer_pilot_id, viewer_cookie) = seed_member(
+        &db,
+        &club_id,
+        "Agl Viewer",
+        &format!("agl0-view-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+    let (pilot_ground, _) = seed_member(
+        &db,
+        &club_id,
+        "Ground Club",
+        &format!("agl0-gnd-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+    let (pilot_mid, _) = seed_member(
+        &db,
+        &club_id,
+        "Mid Club",
+        &format!("agl0-mid-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+    let (pilot_high, _) = seed_member(
+        &db,
+        &club_id,
+        "High Club",
+        &format!("agl0-hi-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+    let (pilot_null, _) = seed_member(
+        &db,
+        &club_id,
+        "Null Alt",
+        &format!("agl0-null-{}@test.example", &new_id()[..6]),
+        "pilot",
+    )
+    .await;
+
+    let now = now_ms();
+    let (fid_club_ground, _) = seed_live_flight(
+        &db,
+        &club_id,
+        &pilot_ground,
+        "CC-GND1",
+        FlightVisibility::Public,
+        false,
+        None,
+        &make_fixes_with_alt(now, -33.450, -70.548, &[(0, Some(610.0), Some("msl"))]),
+    )
+    .await;
+    let (fid_mid, _) = seed_live_flight(
+        &db,
+        &club_id,
+        &pilot_mid,
+        "CC-MID1",
+        FlightVisibility::Public,
+        false,
+        None,
+        &make_fixes_with_alt(now, -33.449, -70.548, &[(0, Some(700.0), Some("msl"))]),
+    )
+    .await;
+    let (fid_high, _) = seed_live_flight(
+        &db,
+        &club_id,
+        &pilot_high,
+        "CC-HI01",
+        FlightVisibility::Public,
+        false,
+        None,
+        &make_fixes_with_alt(now, -33.448, -70.548, &[(0, Some(1700.0), Some("msl"))]),
+    )
+    .await;
+    let (fid_null, _) = seed_live_flight(
+        &db,
+        &club_id,
+        &pilot_null,
+        "CC-NUL1",
+        FlightVisibility::Public,
+        false,
+        None,
+        &make_fixes_with_alt(now, -33.447, -70.548, &[(0, None, None)]),
+    )
+    .await;
+
+    let acct_id = new_id();
+    sqlx::query(
+        "INSERT INTO accounts (id, email, password_hash, created_at, email_verified_at)
+         VALUES ($1, $2, NULL, $3, $3)",
+    )
+    .bind(&acct_id)
+    .bind(format!("agl0-per-{}@test.example", &new_id()[..6]))
+    .bind(now)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let personal_pid = db.ensure_personal_pilot(&acct_id, now).await.unwrap();
+    let (dev_id, _) = db.create_device(&personal_pid, "phone").await.unwrap();
+    let fid_personal = db
+        .start_personal_flight_atomic(
+            &personal_pid,
+            &acct_id,
+            &dev_id,
+            "CC-PER1",
+            FlightVisibility::Public,
+            false,
+            None,
+            now - 5_000,
+        )
+        .await
+        .unwrap();
+    db.append_fix(
+        &fid_personal,
+        &dev_id,
+        &LiveFix {
+            t: now - 1_000,
+            lat: -33.452,
+            lon: -70.548,
+            alt: Some(615.0),
+            alt_ref: Some("msl".to_string()),
+            speed: Some(12.0),
+            course: Some(80.0),
+            accuracy: Some(6.0),
+        },
+    )
+    .await
+    .unwrap();
+
+    let anon_default = "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=20";
+    let anon_zero = "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=20&min_agl_ft=0";
+    let (st_anon, headers_anon, body_anon) =
+        send_public_req(&mut router, anon_zero, None, None, None, None, None).await;
+    assert_eq!(st_anon, StatusCode::OK, "{body_anon}");
+    assert_eq!(body_anon["publicArea"]["minAglFt"], json!(300.0));
+    assert_eq!(
+        headers_anon
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some(PUBLIC_LIVE_TRAILS_CACHE_CONTROL)
+    );
+    let anon_ids = ids_of(&body_anon);
+    assert!(anon_ids.contains(fid_high.as_str()));
+    assert!(
+        !anon_ids.contains(fid_club_ground.as_str()),
+        "anonymous min_agl_ft=0 must keep the 300 ft floor for club traffic"
+    );
+    assert!(
+        !anon_ids.contains(fid_personal.as_str()),
+        "anonymous min_agl_ft=0 must keep the 300 ft floor for personal public flights"
+    );
+    assert!(!anon_ids.contains(fid_null.as_str()));
+
+    let (st_def, _, body_def) =
+        send_public_req(&mut router, anon_default, None, None, None, None, None).await;
+    assert_eq!(st_def, StatusCode::OK, "{body_def}");
+    assert_eq!(body_def["publicArea"]["minAglFt"], json!(300.0));
+    assert!(!ids_of(&body_def).contains(fid_club_ground.as_str()));
+
+    let signed_zero = "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=20&min_agl_ft=0";
+    let (st_in, headers_in, body_in) = send_public_req(
+        &mut router,
+        signed_zero,
+        None,
+        None,
+        None,
+        Some(&viewer_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st_in, StatusCode::OK, "{body_in}");
+    assert_eq!(
+        body_in["publicArea"]["minAglFt"],
+        json!(DEFAULT_PUBLIC_ALTITUDE_MIN_FT),
+        "non-admin signed-in min_agl_ft=0 must clamp to 300 ft"
+    );
+    assert_eq!(
+        headers_in
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("private, no-cache")
+    );
+    assert!(headers_in.get(header::SET_COOKIE).is_none());
+    let signed_ids = ids_of(&body_in);
+    assert!(signed_ids.contains(fid_high.as_str()));
+    assert!(
+        !signed_ids.contains(fid_mid.as_str()),
+        "club 1000 ft floor must exclude ~328 ft AGL traffic"
+    );
+    assert!(
+        !signed_ids.contains(fid_club_ground.as_str()),
+        "signed-in min_agl_ft=0 must keep the 300 ft platform floor for club traffic"
+    );
+    assert!(
+        !signed_ids.contains(fid_personal.as_str()),
+        "signed-in min_agl_ft=0 must keep the 300 ft platform floor for personal public flights"
+    );
+    assert!(!signed_ids.contains(fid_null.as_str()));
+
+    let (st_in_def, _, body_in_def) = send_public_req(
+        &mut router,
+        anon_default,
+        None,
+        None,
+        None,
+        Some(&viewer_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st_in_def, StatusCode::OK, "{body_in_def}");
+    assert_eq!(body_in_def["publicArea"]["minAglFt"], json!(300.0));
+    assert!(!ids_of(&body_in_def).contains(fid_club_ground.as_str()));
+    assert!(!ids_of(&body_in_def).contains(fid_personal.as_str()));
+    assert!(!ids_of(&body_in_def).contains(fid_mid.as_str()));
+
+    let (st_me, _, body_me) = send_req(
+        &mut router,
+        "GET",
+        "/api/me/live-trails?layers=public&lat=-33.456&lon=-70.548&radius_km=20&min_agl_ft=0",
+        Some(&viewer_cookie),
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_me, StatusCode::OK, "{body_me}");
+    assert_eq!(body_me["publicArea"]["minAglFt"], json!(300.0));
+    let me_ids = ids_of(&body_me);
+    assert!(!me_ids.contains(fid_club_ground.as_str()));
+    assert!(!me_ids.contains(fid_personal.as_str()));
+    assert!(!me_ids.contains(fid_mid.as_str()));
+    assert!(me_ids.contains(fid_high.as_str()));
+    assert!(!me_ids.contains(fid_null.as_str()));
+
+    sqlx::query("UPDATE pilots SET global_role = 'superadmin' WHERE id = $1")
+        .bind(&viewer_pilot_id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE clubs SET public_altitude_min_ft = 300.0 WHERE id = $1")
+        .bind(&club_id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    let (st_admin, _, body_admin) = send_public_req(
+        &mut router,
+        signed_zero,
+        None,
+        None,
+        None,
+        Some(&viewer_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(st_admin, StatusCode::OK, "{body_admin}");
+    assert_eq!(body_admin["publicArea"]["minAglFt"], json!(0.0));
+    let admin_ids = ids_of(&body_admin);
+    assert!(
+        admin_ids.contains(fid_personal.as_str()),
+        "platform superadmin min_agl_ft=0 may include personal public flights below 300 ft"
+    );
+    assert!(
+        !admin_ids.contains(fid_club_ground.as_str()),
+        "club aircraft still honour max(300 ft, club floor) even when min_agl_ft=0"
+    );
+    assert!(!admin_ids.contains(fid_null.as_str()));
 }

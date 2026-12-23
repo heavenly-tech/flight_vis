@@ -111,13 +111,7 @@ fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuar
     let dem_dir = dem_root.path().join("dem");
     std::fs::create_dir_all(&dem_dir).unwrap();
     for (tile, elev_m) in tiles {
-        std::fs::write(
-            dem_dir.join(format!("{tile}.asc")),
-            format!(
-                "# {elev_m} m flat terrain\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n{elev_m} {elev_m} {elev_m}\n"
-            ),
-        )
-        .unwrap();
+        crate::club::dem::write_flat_tile(&dem_dir, tile, *elev_m);
     }
     let guard = FlightDataEnvGuard::set(dem_root.path());
     (dem_root, guard)
@@ -354,7 +348,7 @@ async fn seed_club_flight(
 async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor() {
     let mut fx = setup_e2().await;
     let now = now_ms();
-    let (_dem_root, _dem_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _dem_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let mk_fix = |lat: f64, lon: f64, alt: Option<f64>| LiveFix {
         t: now - 1_000,
@@ -626,10 +620,7 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
     assert_eq!(st_me, StatusCode::OK, "{me_body}");
-    assert_eq!(
-        me_body["publicArea"]["minAglFt"],
-        json!(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
-    );
+    assert_eq!(me_body["publicArea"]["minAglFt"], json!(300.0));
     let me_flights: HashMap<&str, &Value> = me_body["flights"]
         .as_array()
         .unwrap()
@@ -642,7 +633,10 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
         json!(TAIL_SOURCE_PILOT)
     );
     assert!(me_flights.contains_key(fid_ok_unnamed.as_str()));
-    assert!(!me_flights.contains_key(fid_below_floor.as_str()));
+    assert!(
+        !me_flights.contains_key(fid_below_floor.as_str()),
+        "signed-in min_agl_ft=0 must not include a public flight below 300 ft AGL (M-58)"
+    );
     assert!(!me_flights.contains_key(fid_null_alt.as_str()));
     assert!(!me_flights.contains_key(fid_no_dem.as_str()));
     assert!(!me_flights.contains_key(fid_outside_bbox.as_str()));
@@ -676,7 +670,7 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
 async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_club_readers() {
     let mut fx = setup_e2().await;
     let now = now_ms();
-    let (_dem_root, _dem_guard) = make_flat_dem(&[("N34W071", 600.0)]);
+    let (_dem_root, _dem_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_id, club_slug) = create_live_club(
         &fx.db,

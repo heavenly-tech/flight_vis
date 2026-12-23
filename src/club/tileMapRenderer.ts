@@ -14,6 +14,7 @@ import {
   type TrailMinutes,
 } from "./liveTrail";
 import { t } from "../i18n/index";
+import { mountCopernicusDemCredit } from "../viz/copernicusCredit";
 
 const TILE_SIZE = 256;
 const MIN_TILE_ZOOM = 3;
@@ -456,6 +457,7 @@ export function renderClubTileMap(
     attr.setAttribute("data-attribution", "");
     attr.className = "tile-map-attribution";
     attr.textContent = "Esri";
+    mountCopernicusDemCredit(attr);
     container.appendChild(attr);
   }
 

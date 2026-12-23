@@ -1,5 +1,7 @@
+import { clearClubSessionCaches, getClubMe } from "./clubSession";
 import { startClubPage } from "./i18nPage";
 import { notifyKioskLogout } from "./kioskSync";
+import { bootAppShell } from "../design/appShell";
 import { t } from "../i18n/index";
 
 const who = document.querySelector<HTMLParagraphElement>("#who")!;
@@ -42,17 +44,8 @@ function localizedVisibility(visibility: string): string {
 
 async function boot(): Promise<void> {
   try {
-    const me = await api<{
-      pilot: {
-        name: string;
-        status: string;
-        role: string;
-        email: string;
-        licenseNo: string;
-      } | null;
-      email_verified?: boolean;
-    }>("/api/club/me");
-    if (!me.pilot) {
+    const me = await getClubMe();
+    if (!me?.pilot) {
       who.textContent = t("pilot.notSignedIn");
       const link = document.createElement("a");
       link.href = "/login?mode=pilot";
@@ -60,9 +53,14 @@ async function boot(): Promise<void> {
       profile.replaceChildren(link);
       return;
     }
-    who.textContent = `${me.pilot.name} · ${localizedPilotStatus(me.pilot.status)} · ${localizedRole(me.pilot.role)}`;
-    profile.textContent = `${me.pilot.email} · ${me.pilot.licenseNo || "—"}`;
-    const devs = await api<{ devices: { id: string; label: string }[] }>("/api/me/devices");
+    who.textContent = `${me.pilot.name} · ${localizedPilotStatus(me.pilot.status ?? "")} · ${localizedRole(me.pilot.role ?? "")}`;
+    profile.textContent = `${me.pilot.email ?? ""} · ${me.pilot.licenseNo || "—"}`;
+    const [devs, list] = await Promise.all([
+      api<{ devices: { id: string; label: string }[] }>("/api/me/devices"),
+      api<{
+        flights: { id: string; tail: string; status: string; visibility: string }[];
+      }>("/api/me/flights"),
+    ]);
     devices.replaceChildren(
       ...devs.devices.map((d) => {
         const li = document.createElement("li");
@@ -70,9 +68,6 @@ async function boot(): Promise<void> {
         return li;
       }),
     );
-    const list = await api<{
-      flights: { id: string; tail: string; status: string; visibility: string }[];
-    }>("/api/me/flights");
     flights.replaceChildren(
       ...list.flights.map((f) => {
         const li = document.createElement("li");
@@ -125,12 +120,13 @@ newDeviceBtn.addEventListener("click", async () => {
 
 logoutBtn?.addEventListener("click", async () => {
   await api("/api/club/logout", { method: "POST" });
+  clearClubSessionCaches();
   notifyKioskLogout();
   location.href = "/login?mode=pilot";
 });
 
 void (async () => {
-  await startClubPage();
+  await Promise.all([startClubPage(), getClubMe(), bootAppShell()]);
   await boot();
   const onLocale = () => {
     void boot();

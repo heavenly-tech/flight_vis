@@ -47,6 +47,45 @@ function dispatchFormSubmit(form: HTMLFormElement, submitter: HTMLButtonElement)
   form.dispatchEvent(ev);
 }
 
+describe("library signed-in visibility", () => {
+  beforeEach(() => {
+    patchDialogPolyfill();
+    document.body.innerHTML = loadIndexBody();
+    initI18n({ stored: "es" });
+    applyI18nDocument(document);
+    localMocks.listLocalFlights.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+  });
+
+  it("hides #library-login with the same signed-in test as #btn-login", () => {
+    const auth: AuthStatus = {
+      authenticated: false,
+      configured: true,
+      canManageLibrary: false,
+    };
+    let signedIn = false;
+    const lib = mountLibrary({
+      getAuth: () => auth,
+      isSignedIn: () => signedIn,
+      currentSlug: () => null,
+      onOpenFlight: vi.fn(async () => undefined),
+      onRenamed: vi.fn(),
+      onDeleted: vi.fn(),
+      setStatus: vi.fn(),
+    });
+    const login = document.querySelector<HTMLAnchorElement>("#library-login")!;
+    expect(login.hidden).toBe(false);
+
+    signedIn = true;
+    lib.setAuth(auth);
+    expect(login.hidden).toBe(true);
+  });
+});
+
 describe("library delete modal ID alignment and canManageLibrary gating", () => {
   beforeEach(() => {
     patchDialogPolyfill();
@@ -63,7 +102,9 @@ describe("library delete modal ID alignment and canManageLibrary gating", () => 
     document.body.innerHTML = "";
   });
 
-  it("updates #delete-title (matching index.html) and deletes remote flight when canManageLibrary is true", async () => {
+  it(
+    "updates #delete-title (matching index.html) and deletes remote flight when canManageLibrary is true",
+    async () => {
     expect(document.querySelector("#delete-title")).not.toBeNull();
     expect(document.querySelector("#delete-label")).toBeNull();
 
@@ -137,7 +178,9 @@ describe("library delete modal ID alignment and canManageLibrary gating", () => 
       expect(document.querySelectorAll("#library-list .library-item")).toHaveLength(0),
     );
     expect(document.querySelector("#library-list .library-empty")).not.toBeNull();
-  });
+    },
+    15_000,
+  );
 
   it("hides remote delete controls and no-ops the delete handler when canManageLibrary is false", async () => {
     const remoteFlights: FlightListItem[] = [

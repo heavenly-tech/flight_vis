@@ -28,6 +28,14 @@ pub enum SessionPhase {
     Ended,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LiveSessionSource {
+    #[default]
+    Legacy,
+    Flight,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LiveSessionSummary {
     pub id: String,
@@ -37,6 +45,8 @@ pub struct LiveSessionSummary {
     pub ended_at: Option<FixTime>,
     pub last_fix_at: Option<FixTime>,
     pub fix_count: usize,
+    #[serde(default)]
+    pub source: LiveSessionSource,
 }
 
 fn deserialize_present<'de, D>(de: D) -> Result<bool, D::Error>

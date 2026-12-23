@@ -32,6 +32,7 @@ pub const PILOT_LIVE_TRAILS_MIN_PUBLIC_RADIUS_KM: f64 = 5.0;
 pub const PILOT_LIVE_TRAILS_MAX_PUBLIC_RADIUS_KM: f64 = 500.0;
 #[allow(dead_code)]
 pub const PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MIN: f64 = DEFAULT_PUBLIC_ALTITUDE_MIN_FT;
+pub const PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT: f64 = 0.0;
 pub const PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX: f64 = 20_000.0;
 pub const PUBLIC_LIVE_TRAILS_CACHE_CONTROL: &str = "public, max-age=5";
 
@@ -218,11 +219,11 @@ impl PublicArea {
                 let Ok(a) = a_s.parse::<f64>() else {
                     return Err("invalid min_agl_ft");
                 };
-                if !a.is_finite() || a < 0.0 {
+                if !a.is_finite() || a < PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT {
                     return Err("invalid min_agl_ft");
                 }
                 normalize_zero(a.clamp(
-                    DEFAULT_PUBLIC_ALTITUDE_MIN_FT,
+                    PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT,
                     PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
                 ))
             }
@@ -236,8 +237,20 @@ impl PublicArea {
         })
     }
 
+    pub fn with_anonymous_floor(mut self) -> Self {
+        let floor = self
+            .min_agl_ft
+            .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
+            .clamp(
+                DEFAULT_PUBLIC_ALTITUDE_MIN_FT,
+                PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
+            );
+        self.min_agl_ft = Some(normalize_zero(floor));
+        self
+    }
+
     pub fn parse_anonymous_query(raw_query: Option<&str>) -> Result<Self, &'static str> {
-        Self::parse_query(raw_query)
+        Ok(Self::parse_query(raw_query)?.with_anonymous_floor())
     }
 }
 
@@ -426,12 +439,92 @@ fn sanitize_point(t: i64, lat: f64, lon: f64, alt: Option<f64>) -> Option<TrailP
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PublicAltitudePolicy {
-    FailClosedFloor,
+#[derive(Debug, Clone)]
+struct ClubPublicAltitudeSetting {
+    mode: AltitudeMode,
+    min_ft: f64,
+}
+
+fn effective_public_altitude_floor_ft(query_floor: f64, club_min_ft: Option<f64>) -> f64 {
+    match club_min_ft {
+        Some(club_min) => query_floor.max(club_min.max(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)),
+        None => query_floor,
+    }
+}
+
+fn public_altitude_gate_for_flight(
+    candidate: &CandidateLiveFlight,
+    query_floor: f64,
+    club_settings: &HashMap<String, ClubPublicAltitudeSetting>,
+) -> (AltitudeMode, f64) {
+    if candidate.tail_source == TAIL_SOURCE_CLUB {
+        if let Some(cid) = candidate.club_id.as_deref() {
+            if let Some(s) = club_settings.get(cid) {
+                return (
+                    s.mode,
+                    effective_public_altitude_floor_ft(query_floor, Some(s.min_ft)),
+                );
+            }
+        }
+    }
+    (
+        AltitudeMode::Agl,
+        effective_public_altitude_floor_ft(query_floor, None),
+    )
+}
+
+fn latest_fix_passes_public_altitude(
+    candidate: &CandidateLiveFlight,
+    query_floor: f64,
+    club_settings: &HashMap<String, ClubPublicAltitudeSetting>,
+    dem: &crate::club::dem::DemIndex,
+) -> bool {
+    let (mode, min_ft) = public_altitude_gate_for_flight(candidate, query_floor, club_settings);
+    let fix = crate::live::LiveFix {
+        t: candidate.latest_t,
+        lat: candidate.latest_lat,
+        lon: candidate.latest_lon,
+        alt: candidate.latest_alt,
+        alt_ref: candidate.latest_alt_ref.clone(),
+        speed: None,
+        course: None,
+        accuracy: None,
+    };
+    matches!(
+        evaluate_public_altitude(&fix, mode, min_ft, dem),
+        AltitudeEval::Pass
+    )
 }
 
 impl ClubDb {
+    async fn club_public_altitude_settings_for(
+        &self,
+        club_ids: &[String],
+    ) -> HashMap<String, ClubPublicAltitudeSetting> {
+        if club_ids.is_empty() {
+            return HashMap::new();
+        }
+        let rows = sqlx::query(
+            "SELECT id, public_altitude_mode, public_altitude_min_ft
+             FROM clubs
+             WHERE id = ANY($1::text[])",
+        )
+        .bind(club_ids)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+        rows.into_iter()
+            .filter_map(|r| {
+                let id: String = r.try_get(0).ok()?;
+                let mode = AltitudeMode::parse(
+                    &r.try_get::<String, _>(1)
+                        .unwrap_or_else(|_| "agl".to_string()),
+                );
+                let min_ft: f64 = r.try_get(2).unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT);
+                Some((id, ClubPublicAltitudeSetting { mode, min_ft }))
+            })
+            .collect()
+    }
     async fn pilot_account_and_suspended(&self, pilot_id: &str) -> Option<(Option<String>, bool)> {
         let row = sqlx::query(
             "SELECT p.account_id, a.suspended_at
@@ -550,6 +643,24 @@ impl ClubDb {
         })
     }
 
+    pub(crate) async fn authenticated_live_caller(
+        &self,
+        headers: &HeaderMap,
+        now: i64,
+    ) -> Option<LiveTrailsCaller> {
+        match self.resolve_live_trails_caller(headers, now).await {
+            Ok(caller) => Some(caller),
+            Err(_) if headers.contains_key(header::AUTHORIZATION) => {
+                let mut cookie_only = headers.clone();
+                cookie_only.remove(header::AUTHORIZATION);
+                self.resolve_live_trails_caller(&cookie_only, now)
+                    .await
+                    .ok()
+            }
+            Err(_) => None,
+        }
+    }
+
     async fn query_club_layer_live_flights(
         &self,
         caller: &LiveTrailsCaller,
@@ -612,21 +723,24 @@ impl ClubDb {
         rows_to_candidates(rows, TrailLayer::Club, false)
     }
 
-    fn filter_public_candidates(
+    async fn filter_public_candidates(
         &self,
         candidates: Vec<CandidateLiveFlight>,
         area: PublicArea,
-        altitude_policy: PublicAltitudePolicy,
     ) -> Vec<CandidateLiveFlight> {
-        let effective_min_agl_ft = match altitude_policy {
-            PublicAltitudePolicy::FailClosedFloor => area
-                .min_agl_ft
-                .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
-                .clamp(
-                    DEFAULT_PUBLIC_ALTITUDE_MIN_FT,
-                    PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
-                ),
-        };
+        let query_floor = area
+            .min_agl_ft
+            .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
+            .clamp(
+                PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT,
+                PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
+            );
+        let club_ids: Vec<String> = candidates
+            .iter()
+            .filter(|c| c.tail_source == TAIL_SOURCE_CLUB)
+            .filter_map(|c| c.club_id.clone())
+            .collect();
+        let club_settings = self.club_public_altitude_settings_for(&club_ids).await;
         let dem = self.dem_index();
         let mut filtered: Vec<CandidateLiveFlight> = candidates
             .into_iter()
@@ -637,19 +751,7 @@ impl ClubDb {
                 {
                     return false;
                 }
-                let fix = crate::live::LiveFix {
-                    t: c.latest_t,
-                    lat: c.latest_lat,
-                    lon: c.latest_lon,
-                    alt: c.latest_alt,
-                    alt_ref: c.latest_alt_ref.clone(),
-                    speed: None,
-                    course: None,
-                    accuracy: None,
-                };
-                let eval =
-                    evaluate_public_altitude(&fix, AltitudeMode::Agl, effective_min_agl_ft, &dem);
-                matches!(eval, AltitudeEval::Pass)
+                latest_fix_passes_public_altitude(c, query_floor, &club_settings, &dem)
             })
             .collect();
         filtered.truncate(PILOT_LIVE_TRAILS_MAX_FLIGHTS);
@@ -764,7 +866,7 @@ impl ClubDb {
         .unwrap_or_default();
 
         let candidates = rows_to_candidates(rows, TrailLayer::Public, false);
-        self.filter_public_candidates(candidates, area, PublicAltitudePolicy::FailClosedFloor)
+        self.filter_public_candidates(candidates, area).await
     }
 
     async fn query_anonymous_public_live_flights(
@@ -864,7 +966,7 @@ impl ClubDb {
         .unwrap_or_default();
 
         let candidates = rows_to_candidates(rows, TrailLayer::Public, true);
-        self.filter_public_candidates(candidates, area, PublicAltitudePolicy::FailClosedFloor)
+        self.filter_public_candidates(candidates, area).await
     }
 
     async fn batch_fixes_with_alt(
@@ -986,12 +1088,34 @@ async fn build_live_trail_flights(
     db: &ClubDb,
     candidates: Vec<CandidateLiveFlight>,
     include_pilot_name: bool,
+    public_area: Option<PublicArea>,
 ) -> Vec<PilotLiveTrailFlight> {
     let by_flight = db.batch_fixes_with_alt(&candidates).await;
+    let query_floor = public_area
+        .as_ref()
+        .and_then(|a| a.min_agl_ft)
+        .unwrap_or(DEFAULT_PUBLIC_ALTITUDE_MIN_FT)
+        .clamp(
+            PUBLIC_LIVE_TRAILS_AUTH_MIN_AGL_FT,
+            PUBLIC_LIVE_TRAILS_MIN_AGL_FT_MAX,
+        );
+    let club_ids: Vec<String> = candidates
+        .iter()
+        .filter(|c| c.layer == TrailLayer::Public && c.tail_source == TAIL_SOURCE_CLUB)
+        .filter_map(|c| c.club_id.clone())
+        .collect();
+    let club_settings = db.club_public_altitude_settings_for(&club_ids).await;
+    let dem = db.dem_index();
+    let filter_public_points = public_area.is_some();
     candidates
         .into_iter()
         .map(|c| {
-            let points = if c.effective_trail == TrailMinutes::Off {
+            let (alt_mode, min_ft) = if filter_public_points && c.layer == TrailLayer::Public {
+                public_altitude_gate_for_flight(&c, query_floor, &club_settings)
+            } else {
+                (AltitudeMode::Agl, 0.0)
+            };
+            let mut points = if c.effective_trail == TrailMinutes::Off {
                 sanitize_point(c.latest_t, c.latest_lat, c.latest_lon, c.latest_alt)
                     .into_iter()
                     .collect()
@@ -1011,6 +1135,24 @@ async fn build_live_trail_flights(
                 }
                 windowed
             };
+            if filter_public_points && c.layer == TrailLayer::Public {
+                points.retain(|(t, lat, lon, alt)| {
+                    let fix = crate::live::LiveFix {
+                        t: *t,
+                        lat: *lat,
+                        lon: *lon,
+                        alt: *alt,
+                        alt_ref: None,
+                        speed: None,
+                        course: None,
+                        accuracy: None,
+                    };
+                    matches!(
+                        evaluate_public_altitude(&fix, alt_mode, min_ft, &dem),
+                        AltitudeEval::Pass
+                    )
+                });
+            }
             PilotLiveTrailFlight {
                 flight_id: c.flight_id,
                 tail: c.tail,
@@ -1056,12 +1198,15 @@ pub(crate) async fn get_me_live_trails(
             return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" }))).into_response();
         }
     };
-    let query = match LiveTrailsQuery::parse_query(uri.query()) {
+    let mut query = match LiveTrailsQuery::parse_query(uri.query()) {
         Ok(q) => q,
         Err(msg) => {
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response();
         }
     };
+    if query.public_area.is_some() && !may_lower_public_live_agl_floor(&state, &headers).await {
+        query.public_area = query.public_area.map(PublicArea::with_anonymous_floor);
+    }
     let layers = query.layers;
     let public_area = query.public_area;
 
@@ -1121,7 +1266,7 @@ pub(crate) async fn get_me_live_trails(
             .into_response();
     }
 
-    let flights = build_live_trail_flights(db, candidates, false).await;
+    let flights = build_live_trail_flights(db, candidates, false, public_area).await;
     let payload = PilotLiveTrailsResponse {
         flights,
         caps: PilotLiveTrailsCaps {
@@ -1143,6 +1288,61 @@ pub(crate) async fn get_me_live_trails(
         .into_response()
 }
 
+async fn may_lower_public_live_agl_floor(state: &AppState, headers: &HeaderMap) -> bool {
+    let Some(db) = state.club.as_ref() else {
+        return false;
+    };
+    let now = now_ms();
+    if let Some(sess) = auth::parse_account_session_cookie(headers) {
+        if let Some((account, _)) = db.account_from_session(&sess, now).await {
+            if db.account_is_platform_superadmin(&account.id).await {
+                return true;
+            }
+            if crate::club::superadmin::is_superadmin_email(
+                &state.superadmin_emails,
+                &account.email,
+            ) {
+                return true;
+            }
+        }
+    }
+    let Ok(caller) = db.resolve_live_trails_caller(headers, now).await else {
+        return false;
+    };
+    if let Some(ref account_id) = caller.account_id {
+        if db.account_is_platform_superadmin(account_id).await {
+            return true;
+        }
+    }
+    for pilot_id in &caller.own_pilot_ids {
+        if db
+            .is_platform_superadmin(pilot_id, &state.superadmin_emails)
+            .await
+        {
+            return true;
+        }
+    }
+    false
+}
+
+async fn public_live_trails_signed_in(state: &AppState, headers: &HeaderMap) -> bool {
+    if crate::signed_in(state, headers).await {
+        return true;
+    }
+    let Some(db) = state.club.as_ref() else {
+        return false;
+    };
+    if !headers.contains_key(header::AUTHORIZATION) {
+        return false;
+    }
+    db.resolve_live_trails_caller(headers, now_ms())
+        .await
+        .is_ok()
+}
+
+const PUBLIC_LIVE_TRAILS_VARY: &str = "Cookie, Authorization";
+const SIGNED_IN_LIVE_TRAILS_CACHE_CONTROL: &str = "private, no-cache";
+
 pub(crate) async fn get_public_live_trails(
     State(state): State<AppState>,
     client_ip: ClientIp,
@@ -1161,11 +1361,22 @@ pub(crate) async fn get_public_live_trails(
         )
             .into_response();
     }
-    let area = match PublicArea::parse_anonymous_query(uri.query()) {
+    let signed_in = public_live_trails_signed_in(&state, &headers).await;
+    let may_lower_floor = may_lower_public_live_agl_floor(&state, &headers).await;
+    let area = match if may_lower_floor {
+        PublicArea::parse_query(uri.query())
+    } else {
+        PublicArea::parse_anonymous_query(uri.query())
+    } {
         Ok(area) => area,
         Err(msg) => {
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response();
         }
+    };
+    let cache_control = if signed_in {
+        SIGNED_IN_LIVE_TRAILS_CACHE_CONTROL
+    } else {
+        PUBLIC_LIVE_TRAILS_CACHE_CONTROL
     };
     let Some(db) = club_db(&state) else {
         return (
@@ -1192,16 +1403,14 @@ pub(crate) async fn get_public_live_trails(
             StatusCode::NOT_MODIFIED,
             [
                 (header::ETAG, etag),
-                (
-                    header::CACHE_CONTROL,
-                    PUBLIC_LIVE_TRAILS_CACHE_CONTROL.to_string(),
-                ),
+                (header::CACHE_CONTROL, cache_control.to_string()),
+                (header::VARY, PUBLIC_LIVE_TRAILS_VARY.to_string()),
             ],
         )
             .into_response();
     }
 
-    let flights = build_live_trail_flights(db, candidates, true).await;
+    let flights = build_live_trail_flights(db, candidates, true, Some(area)).await;
     let payload = PilotLiveTrailsResponse {
         flights,
         caps: PilotLiveTrailsCaps {
@@ -1216,10 +1425,8 @@ pub(crate) async fn get_public_live_trails(
         StatusCode::OK,
         [
             (header::ETAG, etag),
-            (
-                header::CACHE_CONTROL,
-                PUBLIC_LIVE_TRAILS_CACHE_CONTROL.to_string(),
-            ),
+            (header::CACHE_CONTROL, cache_control.to_string()),
+            (header::VARY, PUBLIC_LIVE_TRAILS_VARY.to_string()),
         ],
         Json(payload),
     )

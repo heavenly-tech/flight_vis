@@ -15,13 +15,19 @@
     <a class="fv-skip-link" href="#ui" data-i18n="common.skipToContent">Saltar al contenido</a>
     <h1 class="visually-hidden" data-i18n="globe.pageTitle">Visor de vuelo</h1>
     <div id="cesiumContainer"></div>
-    <div id="credits"></div>
+    <div id="credits">
+      <div data-copernicus-dem-credit data-i18n="globe.copernicusDemCredit">Contiene datos modificados del Copernicus DEM</div>
+    </div>
     <button type="button" id="btn-chrome-restore" class="chrome-restore" hidden data-i18n-aria="globe.chromeRestore">
       UI
     </button>
 
     <div id="ui">
       <p id="globe-loading" class="globe-loading" role="status" aria-live="polite" data-i18n="globe.loadingGlobe">Cargando visor de vuelo…</p>
+      <div id="globe-boot-error" class="globe-boot-error" hidden>
+        <p id="globe-boot-error-msg" class="globe-boot-error-msg" role="alert"></p>
+        <button type="button" id="btn-globe-reload" class="chip" data-i18n="globe.reload">Recargar</button>
+      </div>
       <header class="topbar fv-site-header">
         <div class="brand-block">
           <a class="brand-lockup fv-site-brand" href="/" aria-label="Inicio de flight_vis" data-i18n-aria="globe.brandHomeAria">

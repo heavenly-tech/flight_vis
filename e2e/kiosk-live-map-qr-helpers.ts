@@ -189,13 +189,44 @@ const kioskEsTextTimeout = process.env.CI ? 25_000 : 10_000;
 export async function expectKioskEditVisualizationSpanish(
   page: import("@playwright/test").Page,
 ): Promise<void> {
-  await expect(page.locator("#btn-edit-visualization")).toHaveText("Editar visualización", {
+  await expect(page.locator("#btn-edit-visualization")).toHaveText("Terminar edición", {
     timeout: kioskEsTextTimeout,
   });
   await expect(page.locator("#kiosk-edit-visualization-panel-title")).toHaveText(
     "Editar visualización",
     { timeout: kioskEsTextTimeout },
   );
+}
+
+export async function expectQrImageFillsWrap(
+  qrWrap: import("@playwright/test").Locator,
+): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        qrWrap.evaluate((wrap) => {
+          const img = wrap.querySelector("img");
+          if (!img) return null;
+          const style = getComputedStyle(wrap);
+          const padX =
+            Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+          const contentW = wrap.clientWidth - padX;
+          const imgW = img.getBoundingClientRect().width;
+          return { contentW, imgW };
+        }),
+      { timeout: 10_000 },
+    )
+    .not.toBeNull();
+  const metrics = await qrWrap.evaluate((wrap) => {
+    const img = wrap.querySelector("img")!;
+    const style = getComputedStyle(wrap);
+    const padX = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+    return {
+      contentW: wrap.clientWidth - padX,
+      imgW: img.getBoundingClientRect().width,
+    };
+  });
+  expect(Math.abs(metrics.imgW - metrics.contentW)).toBeLessThan(3);
 }
 
 export async function loginDemoAdmin(page: import("@playwright/test").Page) {

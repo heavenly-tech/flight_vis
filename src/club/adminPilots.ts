@@ -1,15 +1,10 @@
 import { apiErrorMessage, t } from "../i18n/index";
-import { ensureClubAdminOrRedirect } from "./adminGate";
 import {
   api,
   closeDialog,
   extractApiError,
-  isClubAdminRedirect,
-  mountAdminNav,
   openDialog,
-  requireAdmin,
 } from "./adminCommon";
-import { startClubPage } from "./i18nPage";
 import { renderTextWithLink } from "./inlineLink";
 
 interface PendingPilotItem {
@@ -323,26 +318,4 @@ export function mountAdminPilots(): AdminPilotsController {
   });
 
   return { refresh };
-}
-
-if (typeof document !== "undefined" && document.querySelector('[data-page="admin-pilots"]')) {
-  void (async () => {
-    if (!(await ensureClubAdminOrRedirect())) return;
-    await startClubPage({ switcher: "#lang-slot" });
-    mountAdminNav();
-    const controller = mountAdminPilots();
-    try {
-      await requireAdmin();
-      await controller.refresh();
-    } catch (e) {
-      if (!isClubAdminRedirect(e)) {
-        const memberships = document.querySelector<HTMLDivElement>("#memberships");
-        if (memberships) {
-          const p = document.createElement("p");
-          p.textContent = t("api.adminOnly");
-          memberships.replaceChildren(p);
-        }
-      }
-    }
-  })();
 }

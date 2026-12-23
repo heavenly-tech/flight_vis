@@ -1,13 +1,6 @@
 import { apiErrorMessage, t } from "../i18n/index";
-import { ensureClubAdminOrRedirect } from "./adminGate";
-import {
-  api,
-  extractApiError,
-  isClubAdminRedirect,
-  mountAdminNav,
-  requireAdmin,
-} from "./adminCommon";
-import { startClubPage } from "./i18nPage";
+import { api, extractApiError } from "./adminCommon";
+import { invalidateTabCache } from "./adminTabCache";
 import { renderTextWithLink } from "./inlineLink";
 
 interface AircraftTypeRow {
@@ -168,6 +161,8 @@ export function mountAdminTails(): AdminTailsController {
         return;
       }
       if (tailInput) tailInput.value = "";
+      invalidateTabCache("tails");
+      invalidateTabCache("map");
       await refresh();
     } catch {
       showError(t("admin.tails.saveFailed"));
@@ -175,26 +170,4 @@ export function mountAdminTails(): AdminTailsController {
   });
 
   return { refresh };
-}
-
-if (typeof document !== "undefined" && document.querySelector('[data-page="admin-tails"]')) {
-  void (async () => {
-    if (!(await ensureClubAdminOrRedirect())) return;
-    await startClubPage({ switcher: "#lang-slot" });
-    mountAdminNav();
-    const controller = mountAdminTails();
-    try {
-      await requireAdmin();
-      await controller.refresh();
-    } catch (e) {
-      if (!isClubAdminRedirect(e)) {
-        const list = document.querySelector<HTMLUListElement>("#list");
-        if (list) {
-          const li = document.createElement("li");
-          li.textContent = t("admin.adminRequired");
-          list.replaceChildren(li);
-        }
-      }
-    }
-  })();
 }

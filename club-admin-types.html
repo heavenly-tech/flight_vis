@@ -5,14 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-i18n="nav.types">Tipos</title>
     <link rel="stylesheet" href="/src/style.css" />
-    </head>
+  </head>
   <body class="fv-page admin-page">
     <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <div id="lang-slot" class="lang-bar"></div>
+    <div id="admin-nav"></div>
+    <div id="admin-club-tabs" hidden></div>
+    <div id="open-kiosk-slot" class="kiosk-link-bar" hidden></div>
     <main id="main-content" class="admin-shell fv-shell__main" data-page="admin-types">
-      <div id="lang-slot" class="lang-bar"></div>
       <h1 data-i18n="admin.types.title">Tipos de aeronave</h1>
       <p id="who" class="muted"></p>
-      <div id="admin-nav"></div>
       <form id="form" class="admin-form-row">
         <div class="field">
           <label for="code" data-i18n="admin.types.codeLabel">Código del tipo</label>
@@ -28,6 +30,6 @@
       <p id="types-status" role="status" aria-live="polite" hidden></p>
       <ul id="list" class="admin-list"></ul>
     </main>
-    <script type="module" src="/src/club/adminTypes.ts"></script>
+    <script type="module" src="/src/club/adminShell.ts"></script>
   </body>
 </html>

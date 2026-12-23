@@ -5,12 +5,25 @@ import { getAuth, getFlight, entrarUrl, loginUrl, logout, saveFlight, shareUrl, 
 import { isTrackFile, mountLibrary, type LibraryHandle } from "./library";
 import { formatClock, formatDuration } from "./track/geo";
 import { isGeoidReady } from "./geo/geoid";
+import {
+  installGlobeBootFailureListeners,
+  isGlobeSignedIn,
+  loadGlobeAuthSession,
+  showGlobeBootFailure,
+  startGlobeLoadingWatchdog,
+  type GlobeBootFailureKind,
+  type GlobeSession,
+} from "./globe/bootResilience";
 import { parseFlight, sampleAt } from "./track/parse";
 import { isValidSlug, normalizeSlug, slugFromFileName, slugFromPath } from "./track/slug";
 import type { ColorMode, Flight, FlightTag, TrimRange } from "./track/types";
 import { clampTrim, fullRange, newTagId, rangeStats, suggestTrim } from "./track/trim";
 import { cssForUnit } from "./viz/colors";
-import { nextChromeTap, shouldToggleChrome, type ChromeTap } from "./viz/globeChrome";
+import {
+  bindPointerMapHide,
+  bindTopEdgeReveal,
+  createChromeAutoHide,
+} from "./design/chromeAutoHide";
 import {
   bindGlobeDisclosureMenus,
   closeOtherDisclosureMenus,
@@ -65,6 +78,9 @@ const speedSelect = document.querySelector<HTMLSelectElement>("#play-speed")!;
 const profile = document.querySelector<HTMLCanvasElement>("#profile")!;
 const statusEl = document.querySelector<HTMLParagraphElement>("#status")!;
 const globeLoadingEl = document.querySelector<HTMLParagraphElement>("#globe-loading")!;
+const globeBootError = document.querySelector<HTMLDivElement>("#globe-boot-error")!;
+const globeBootErrorMsg = document.querySelector<HTMLParagraphElement>("#globe-boot-error-msg")!;
+const globeReloadBtn = document.querySelector<HTMLButtonElement>("#btn-globe-reload")!;
 const demoBanner = document.querySelector<HTMLParagraphElement>("#demo-banner")!;
 const globeEmpty = document.querySelector<HTMLDivElement>("#globe-empty")!;
 const emptyLibraryBtn = document.querySelector<HTMLButtonElement>("#btn-empty-library")!;
@@ -103,7 +119,9 @@ let homeFeedActive = false;
 let auth: AuthStatus = { authenticated: false, configured: true, canManageLibrary: false };
 let library: LibraryHandle | null = null;
 
-let session: { loggedIn: boolean; clubAdmin: boolean } = { loggedIn: false, clubAdmin: false };
+let session: GlobeSession = { loggedIn: false, clubAdmin: false };
+let bootFailureShown = false;
+let bootFinished = false;
 
 function syncPlayLabel(): void {
   playButton.textContent = playing ? t("globe.pause") : t("globe.play");
@@ -122,7 +140,7 @@ function refreshGlobeChrome(): void {
 
 function syncAuthUi(): void {
   loginLink.href = entrarUrl();
-  const showAccount = session.loggedIn || auth.authenticated;
+  const showAccount = isGlobeSignedIn(session, auth);
   loginLink.hidden = showAccount;
   logoutButton.hidden = !auth.legacyAuthenticated;
 
@@ -154,14 +172,17 @@ function syncAuthUi(): void {
     shareButton.textContent = t("globe.saveLocked");
     return;
   }
-  if (auth.authenticated) {
+  if (showAccount) {
     authHint.hidden = true;
-    shareButton.textContent = shareButtonLabel || t("globe.saveCopyLink");
-    return;
+  } else {
+    authHint.hidden = false;
+    authHint.textContent = t("globe.logInToUpload");
   }
-  authHint.hidden = false;
-  authHint.textContent = t("globe.logInToUpload");
-  shareButton.textContent = t("globe.logInToSave");
+  if (auth.authenticated) {
+    shareButton.textContent = shareButtonLabel || t("globe.saveCopyLink");
+  } else {
+    shareButton.textContent = t("globe.logInToSave");
+  }
 }
 
 const ctx = profile.getContext("2d")!;
@@ -210,10 +231,32 @@ function pathSlug(): string | null {
 
 function syncLowAltControl(): void {
   if (!lowAltToggle || !lowAltInput) return;
-  const signedIn = session.loggedIn || auth.authenticated;
+  const signedIn = isGlobeSignedIn(session, auth);
   const show = lowAltToggleVisible(signedIn, homeFeedActive);
   lowAltToggle.hidden = !show;
   if (show) lowAltInput.checked = readLowAltPref(sessionStorage);
+}
+
+function isGlobeLoadingVisible(): boolean {
+  return document.body.classList.contains("globe-loading") && !globeLoadingEl.hidden;
+}
+
+function reportGlobeBootFailure(kind: GlobeBootFailureKind, reason?: unknown): void {
+  if (bootFailureShown) return;
+  if (bootFinished && !isGlobeLoadingVisible()) return;
+  bootFailureShown = true;
+  if (reason != null) {
+    console.error("[globe] boot failed:", reason);
+  }
+  showGlobeBootFailure({
+    kind,
+    message: t(kind === "stall" ? "globe.bootStalled" : "globe.bootFailed"),
+    reloadLabel: t("globe.reload"),
+    setGlobeLoading,
+    errorRoot: globeBootError,
+    messageEl: globeBootErrorMsg,
+    reloadBtn: globeReloadBtn,
+  });
 }
 
 function setStatus(text: string | null, opts?: { error?: boolean }): void {
@@ -470,8 +513,38 @@ async function boot(): Promise<void> {
 
   syncTelemetryUi();
   setGlobeLoading(true);
-  await bootI18n({ persistUser: true });
-  refreshGlobeChrome();
+  globeBootError.hidden = true;
+
+  if (adminQrButton) {
+    initGlobeAdminQr({
+      btnAdminQrSelector: "#btn-admin-qr",
+      overlaySelector: "#admin-qr-overlay",
+      qrImgSelector: "#admin-qr-img",
+      statusSelector: "#admin-qr-status",
+      minimizeBtnSelector: "#admin-qr-minimize",
+      resizeHandleSelector: "#admin-qr-resize",
+      pillSelector: "#admin-qr-pill",
+      cesiumContainerSelector: "#cesiumContainer",
+    });
+  }
+
+  const authReady = loadGlobeAuthSession({ getAuth }).then((result) => {
+    auth = result.auth;
+    session = result.session;
+    syncAuthUi();
+    return result;
+  });
+
+  const i18nReady = bootI18n({ persistUser: true }).then(() => {
+    refreshGlobeChrome();
+  });
+
+  const skipGlobe = import.meta.env.VITE_E2E_SKIP_GLOBE === "1";
+  const viewerReady: Promise<FlightViewer> = skipGlobe
+    ? Promise.resolve(createE2eFlightViewer())
+    : import("./viz/viewer").then((m) => m.createFlightViewer(cesiumContainer));
+
+  await i18nReady;
   const liveRouteEarly = parseLivePath(window.location.pathname);
   if (liveRouteEarly.sessionId) {
     nameEl.textContent = t("globe.liveSession");
@@ -479,10 +552,7 @@ async function boot(): Promise<void> {
   } else {
     setStatus(t("globe.preparingGlobe"));
   }
-  const skipGlobe = import.meta.env.VITE_E2E_SKIP_GLOBE === "1";
-  const viewer: FlightViewer = skipGlobe
-    ? createE2eFlightViewer()
-    : await import("./viz/viewer").then((m) => m.createFlightViewer(cesiumContainer));
+  const viewer: FlightViewer = await viewerReady;
   if (!liveRouteEarly.sessionId) {
     setStatus(null);
   }
@@ -606,7 +676,7 @@ async function boot(): Promise<void> {
     homeFeedActive = true;
     syncLowAltControl();
     homeFeed = startHomePublicFeed({
-      signedIn: () => session.loggedIn || auth.authenticated,
+      signedIn: () => isGlobeSignedIn(session, auth),
       lowAltitude: () => Boolean(lowAltInput?.checked),
       locate: () => readBrowserCenter(),
       onDraw: (flights) => {
@@ -704,7 +774,12 @@ async function boot(): Promise<void> {
   }
 
   const globePointers = new Set<number>();
-  let chromeTap: ChromeTap | null = null;
+  const globeChrome = createChromeAutoHide({
+    hiddenClass: "chrome-hidden",
+    restoreButton: chromeRestore,
+  });
+  const unbindGlobeChromeHide = bindPointerMapHide(cesiumContainer, globeChrome);
+  const unbindGlobeChromeReveal = bindTopEdgeReveal(globeChrome);
 
   cesiumContainer.addEventListener(
     "pointerdown",
@@ -712,7 +787,6 @@ async function boot(): Promise<void> {
       const onGlobe =
         event.target === event.currentTarget || Boolean((event.target as Element).closest(".cesium-widget"));
       if (!onGlobe) return;
-      chromeTap = nextChromeTap(chromeTap, globePointers.size, event, performance.now());
       globePointers.add(event.pointerId);
       globeInteracting = globePointers.size > 0;
     },
@@ -725,27 +799,17 @@ async function boot(): Promise<void> {
     }
   }
 
-  function endGlobePointerChrome(event: PointerEvent): void {
-    endGlobePointer(event);
-    const tap = chromeTap;
-    if (tap?.pointerId === event.pointerId) chromeTap = null;
-    if (!shouldToggleChrome(tap, event, performance.now())) return;
-    const hidden = document.body.classList.toggle("chrome-hidden");
-    chromeRestore.hidden = !hidden;
-  }
-
-  function cancelChromeTap(event: PointerEvent): void {
-    endGlobePointer(event);
-    if (chromeTap?.pointerId === event.pointerId) chromeTap = null;
-  }
-
-  window.addEventListener("pointerup", endGlobePointerChrome, true);
-  window.addEventListener("pointercancel", cancelChromeTap, true);
-
-  chromeRestore.addEventListener("click", () => {
-    document.body.classList.remove("chrome-hidden");
-    chromeRestore.hidden = true;
-  });
+  window.addEventListener("pointerup", endGlobePointer, true);
+  window.addEventListener("pointercancel", endGlobePointer, true);
+  window.addEventListener(
+    "pagehide",
+    () => {
+      unbindGlobeChromeHide();
+      unbindGlobeChromeReveal();
+      globeChrome.dispose();
+    },
+    { once: true },
+  );
 
   hudGrid.addEventListener("click", () => {
     if (!isMobileLayout()) return;
@@ -1171,31 +1235,7 @@ async function boot(): Promise<void> {
     }
   }
 
-  try {
-    auth = await getAuth();
-  } catch {
-    auth = { authenticated: false, configured: true, canManageLibrary: false };
-  }
-
-  // Check session state for account/club login
-  try {
-    const [accountRes, clubRes] = await Promise.all([
-      fetch("/api/account/me", { credentials: "same-origin" }),
-      fetch("/api/club/me", { credentials: "same-origin" }),
-    ]);
-    let clubPilot: { role: string } | null = null;
-    if (clubRes.ok) {
-      const clubMe = (await clubRes.json()) as { pilot: { role: string } | null };
-      clubPilot = clubMe.pilot;
-    }
-    session = {
-      loggedIn: accountRes.ok || clubPilot !== null,
-      clubAdmin: clubPilot?.role === "admin",
-    };
-  } catch {
-    // Network errors are fine - user is not logged in
-    session = { loggedIn: false, clubAdmin: false };
-  }
+  await authReady;
   syncAuthUi();
 
   liveRuntime = createLiveRuntime({
@@ -1252,6 +1292,7 @@ async function boot(): Promise<void> {
 
   library = mountLibrary({
     getAuth: () => auth,
+    isSignedIn: () => isGlobeSignedIn(session, auth),
     currentSlug: () => pathSlug() || slugInput.value || null,
     onOpenFlight: async (slug) => {
       const ok = await loadFromSlug(slug);
@@ -1294,26 +1335,14 @@ async function boot(): Promise<void> {
     library.setOpen(true);
   }
 
-  // Initialize admin QR overlay (only if elements exist)
-  if (adminQrButton) {
-    initGlobeAdminQr({
-      btnAdminQrSelector: "#btn-admin-qr",
-      overlaySelector: "#admin-qr-overlay",
-      qrImgSelector: "#admin-qr-img",
-      statusSelector: "#admin-qr-status",
-      minimizeBtnSelector: "#admin-qr-minimize",
-      resizeHandleSelector: "#admin-qr-resize",
-      pillSelector: "#admin-qr-pill",
-      cesiumContainerSelector: "#cesiumContainer",
-    });
-  }
-
   if (liveRoute.sessionId) {
+    setGlobeLoading(false);
     await liveRuntime.startSession(liveRoute.sessionId);
     return;
   }
   if (liveRoute.listOnly) {
     document.querySelector<HTMLButtonElement>("#btn-live-sessions")!.hidden = false;
+    setGlobeLoading(false);
     await liveRuntime.startList();
     return;
   }
@@ -1334,4 +1363,29 @@ async function boot(): Promise<void> {
   }
 }
 
-void boot();
+async function runBoot(): Promise<void> {
+  const watchdog = startGlobeLoadingWatchdog({
+    isLoading: isGlobeLoadingVisible,
+    onStall: () => reportGlobeBootFailure("stall"),
+  });
+  const removeListeners = installGlobeBootFailureListeners({
+    shouldHandle: () => !bootFailureShown && (isGlobeLoadingVisible() || !bootFinished),
+    onFailure: (kind, reason) => {
+      watchdog.clear();
+      reportGlobeBootFailure(kind, reason);
+    },
+  });
+  try {
+    await boot();
+    bootFinished = true;
+    watchdog.clear();
+    if (!isGlobeLoadingVisible()) {
+      removeListeners();
+    }
+  } catch (error) {
+    watchdog.clear();
+    reportGlobeBootFailure("error", error);
+  }
+}
+
+void runBoot();

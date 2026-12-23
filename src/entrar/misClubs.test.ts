@@ -146,6 +146,7 @@ describe("misClubs DOM flow", () => {
 
     expect(switchCalls).toEqual(["m-admin"]);
     expect(document.querySelector("#account-email")?.textContent).toBe("admin@demo.test");
+    expect(document.querySelector(".app-shell-topbar")).not.toBeNull();
     expect((document.querySelector("#account-email") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector("#continue-globe") as HTMLButtonElement).hidden).toBe(true);
 

@@ -1,5 +1,6 @@
 export function e2eGlobeHooksEnabled(): boolean {
   if (import.meta.env.VITE_E2E_GLOBE_HOOKS === "1") return true;
+  if (typeof window !== "undefined" && window.__fvE2e) return true;
   return new URLSearchParams(window.location.search).has("e2eGlobeHooks");
 }
 

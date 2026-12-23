@@ -100,8 +100,30 @@ fn is_geoid_asset(relative: &str) -> bool {
     relative.starts_with("geoid/")
 }
 
+fn is_cesium_static(relative: &str) -> bool {
+    relative.starts_with("cesiumStatic/")
+}
+
+fn is_brand_asset(relative: &str) -> bool {
+    relative.starts_with("assets/brand/")
+}
+
 fn ext_of(relative: &str) -> &str {
     relative.rsplit('.').next().unwrap_or("")
+}
+
+fn is_html(relative: &str) -> bool {
+    ext_of(relative).eq_ignore_ascii_case("html")
+}
+
+fn is_compressible(relative: &str) -> bool {
+    if is_geoid_asset(relative) {
+        return true;
+    }
+    matches!(
+        ext_of(relative).to_ascii_lowercase().as_str(),
+        "css" | "html" | "js" | "json" | "map" | "mjs" | "svg" | "txt" | "wasm" | "xml" | "gpx"
+    )
 }
 
 fn is_app_extension_path(url_path: &str) -> bool {
@@ -147,11 +169,11 @@ const APK_CONTENT_DISPOSITION: &str = "attachment; filename=\"flightvis.apk\"";
 
 fn cache_for(relative: &str) -> &'static str {
     let trimmed = relative.trim_start_matches('/');
-    if trimmed == "app/app-release.json" {
+    if trimmed == "app/app-release.json" || is_html(relative) {
         "no-cache"
     } else if is_geoid_asset(relative) {
         "public, max-age=31536000"
-    } else if is_hashed_asset(relative) {
+    } else if is_cesium_static(relative) || is_brand_asset(relative) || is_hashed_asset(relative) {
         "public, max-age=31536000, immutable"
     } else {
         "no-cache"
@@ -278,11 +300,12 @@ pub async fn serve(
                 .unwrap_or("");
             let cache = cache_for(relative);
             let geoid = is_geoid_asset(relative);
+            let compressible = is_compressible(relative);
             let encoding = accepts_encoding(headers);
             let mut serve_path = joined.clone();
             let mut content_encoding: Option<&str> = None;
-            let vary = geoid;
-            if geoid && encoding != "identity" {
+            let vary = compressible;
+            if compressible && encoding != "identity" {
                 let sidecar = sidecar_path(&joined, encoding);
                 if tokio::fs::metadata(&sidecar)
                     .await
@@ -305,7 +328,7 @@ pub async fn serve(
             } else {
                 None
             };
-            let html_csp = if ext_of(relative).eq_ignore_ascii_case("html") {
+            let html_csp = if is_html(relative) {
                 Some(
                     csp_for_dist_relative(relative)
                         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
@@ -343,16 +366,30 @@ pub async fn serve(
         .map(|m| m.is_file())
         .unwrap_or(false)
     {
+        let encoding = accepts_encoding(headers);
+        let mut serve_path = index.clone();
+        let mut content_encoding: Option<&str> = None;
+        if encoding != "identity" {
+            let sidecar = sidecar_path(&index, encoding);
+            if tokio::fs::metadata(&sidecar)
+                .await
+                .map(|m| m.is_file())
+                .unwrap_or(false)
+            {
+                serve_path = sidecar;
+                content_encoding = Some(if encoding == "br" { "br" } else { "gzip" });
+            }
+        }
         let etag = file_etag(&index).await?;
         let if_none_match = header_str(headers, header::IF_NONE_MATCH);
         return file_response(FileResponseOpts {
-            path: &index,
+            path: &serve_path,
             content_type: "text/html; charset=UTF-8",
             cache: "no-cache",
             etag: &etag,
-            content_encoding: None,
+            content_encoding,
             content_disposition: None,
-            vary_encoding: false,
+            vary_encoding: true,
             not_modified: if_none_match == Some(etag.as_str()),
             sized_body: None,
             html_csp: Some(csp_for_spa_fallback()),
@@ -734,6 +771,217 @@ mod tests {
         std::fs::write(dir.join("index.html"), "<!doctype html><title>spa</title>").unwrap();
         let res = serve(&dir, "/embed/3d", &HeaderMap::new()).await;
         assert!(matches!(res, Err(StatusCode::NOT_FOUND)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn html_stays_no_cache_with_csp_and_br_sidecar() {
+        let dir = temp_dist();
+        std::fs::write(
+            dir.join("login.html"),
+            "<!doctype html><title>login</title>",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("login.html.br"),
+            b"br-login-payload-not-html-bytes",
+        )
+        .unwrap();
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("br, gzip"),
+        );
+        let res = serve(&dir, "/login.html", &headers)
+            .await
+            .expect("login.html");
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-cache")
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some(HTML_STRICT_CSP)
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::REFERRER_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some(HTML_REFERRER_POLICY)
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok()),
+            Some("br")
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("text/html; charset=utf-8")
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::VARY)
+                .and_then(|v| v.to_str().ok()),
+            Some("Accept-Encoding")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cesium_static_and_brand_use_immutable_long_cache() {
+        let dir = temp_dist();
+        std::fs::create_dir_all(dir.join("cesiumStatic/Workers")).unwrap();
+        std::fs::create_dir_all(dir.join("assets/brand")).unwrap();
+        std::fs::write(dir.join("cesiumStatic/Workers/worker.js"), "cesium").unwrap();
+        std::fs::write(dir.join("assets/brand/flightvis-logo.svg"), "<svg/>").unwrap();
+
+        let cesium = serve(&dir, "/cesiumStatic/Workers/worker.js", &HeaderMap::new())
+            .await
+            .expect("cesium");
+        assert_eq!(cesium.status(), StatusCode::OK);
+        assert_eq!(
+            cesium
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=31536000, immutable")
+        );
+
+        let brand = serve(&dir, "/assets/brand/flightvis-logo.svg", &HeaderMap::new())
+            .await
+            .expect("brand");
+        assert_eq!(brand.status(), StatusCode::OK);
+        assert_eq!(
+            brand
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=31536000, immutable")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn hashed_assets_prefer_br_then_gzip_then_identity() {
+        let dir = temp_dist();
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        let asset = dir.join("assets/main-B3ZkIRo1.js");
+        std::fs::write(&asset, "console.log(1)").unwrap();
+        std::fs::write(format!("{}.br", asset.display()), b"br-js").unwrap();
+        std::fs::write(format!("{}.gz", asset.display()), b"gz-js").unwrap();
+
+        let mut br_headers = HeaderMap::new();
+        br_headers.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("br, gzip"),
+        );
+        let br = serve(&dir, "/assets/main-B3ZkIRo1.js", &br_headers)
+            .await
+            .expect("br");
+        assert_eq!(br.status(), StatusCode::OK);
+        assert_eq!(
+            br.headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=31536000, immutable")
+        );
+        assert_eq!(
+            br.headers()
+                .get(header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok()),
+            Some("br")
+        );
+        assert_eq!(
+            br.headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("text/javascript; charset=utf-8")
+        );
+        assert_eq!(
+            br.headers().get(header::VARY).and_then(|v| v.to_str().ok()),
+            Some("Accept-Encoding")
+        );
+
+        let mut gzip_headers = HeaderMap::new();
+        gzip_headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
+        let gz = serve(&dir, "/assets/main-B3ZkIRo1.js", &gzip_headers)
+            .await
+            .expect("gzip");
+        assert_eq!(
+            gz.headers()
+                .get(header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok()),
+            Some("gzip")
+        );
+        assert_eq!(
+            gz.headers().get(header::VARY).and_then(|v| v.to_str().ok()),
+            Some("Accept-Encoding")
+        );
+
+        let identity = serve(&dir, "/assets/main-B3ZkIRo1.js", &HeaderMap::new())
+            .await
+            .expect("identity");
+        assert!(identity.headers().get(header::CONTENT_ENCODING).is_none());
+        assert_eq!(
+            identity
+                .headers()
+                .get(header::VARY)
+                .and_then(|v| v.to_str().ok()),
+            Some("Accept-Encoding")
+        );
+        assert_eq!(
+            identity
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=31536000, immutable")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn spa_fallback_keeps_no_cache_csp_and_vary_when_compressed() {
+        let dir = temp_dist();
+        std::fs::write(dir.join("index.html"), "<!doctype html><title>spa</title>").unwrap();
+        std::fs::write(dir.join("index.html.br"), b"br-spa").unwrap();
+
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("br"));
+        let res = serve(&dir, "/vuelo-5", &headers).await.expect("spa");
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-cache")
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok()),
+            Some(HTML_GLOBE_CSP)
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok()),
+            Some("br")
+        );
+        assert_eq!(
+            res.headers()
+                .get(header::VARY)
+                .and_then(|v| v.to_str().ok()),
+            Some("Accept-Encoding")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

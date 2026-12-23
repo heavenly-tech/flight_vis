@@ -1,8 +1,6 @@
 import "./adminMap.css";
-import { ensureClubAdminOrRedirect } from "./adminGate";
-import { mountAdminClubTabs } from "./adminClubTabs";
-import { api, isClubAdminRedirect, mountAdminNav, requireAdmin } from "./adminCommon";
-import { startClubPage } from "./i18nPage";
+import { api, isClubAdminRedirect, requireAdmin } from "./adminCommon";
+import { getClubMe } from "./clubSession";
 import { notifyKioskRefetch } from "./kioskSync";
 import {
   ALLOWED_TRAIL_MINUTES,
@@ -386,7 +384,7 @@ export function mountClubNearbyPublicSetting(
   };
 }
 
-function bootAdminMap(): void {
+export function mountAdminMapPage(): { dispose: () => void; ready: Promise<void> } {
   const mapElMaybe = document.querySelector<HTMLDivElement>("#admin-map");
   const baseBadgeEl = document.querySelector<HTMLSpanElement>("#admin-base-badge");
   const liveEmpty = document.querySelector<HTMLParagraphElement>("#live-empty");
@@ -398,7 +396,7 @@ function bootAdminMap(): void {
   const tailsMsg = document.querySelector<HTMLParagraphElement>("#tails-msg");
   const openKioskSlot = document.querySelector<HTMLDivElement>("#open-kiosk-slot");
   if (!mapElMaybe || !listMaybe || !ticksMaybe || !saveMaybe) {
-    return;
+    return { dispose: () => undefined, ready: Promise.resolve() };
   }
   const mapEl: HTMLDivElement = mapElMaybe;
   const list: HTMLUListElement = listMaybe;
@@ -408,6 +406,16 @@ function bootAdminMap(): void {
   let currentBase: NormalizedBase | null = null;
   let lastLiveAircraft: PublicMapAircraft[] = [];
   let lastLiveTrails: FlightTrail[] = [];
+  let pollTimer: number | undefined;
+  let disposed = false;
+
+  const onResize = (): void => {
+    paintLiveMap();
+  };
+  const onLocale = (): void => {
+    paintLiveMap();
+    paintLiveList();
+  };
 
   function paintBaseBadge(): void {
     if (!baseBadgeEl) return;
@@ -547,35 +555,26 @@ function bootAdminMap(): void {
     }
   });
 
-  window.addEventListener("resize", () => {
-    paintLiveMap();
-  });
+  window.addEventListener("resize", onResize);
+  window.addEventListener("fv-locale-change", onLocale);
 
-  window.addEventListener("fv-locale-change", () => {
-    paintLiveMap();
-    paintLiveList();
-  });
-
-  void (async () => {
-    if (!(await ensureClubAdminOrRedirect())) return;
-    await startClubPage({ switcher: "#lang-slot" });
-    mountAdminNav();
-    mountAdminClubTabs();
+  const ready = (async () => {
     try {
-      const me = await api<{
-        clubSlug?: string;
-      }>("/api/club/me");
-      await mountOpenKioskLink(openKioskSlot, { clubSlug: me.clubSlug ?? null });
+      const me = await getClubMe();
+      await mountOpenKioskLink(openKioskSlot, { clubSlug: me?.clubSlug ?? null });
 
       const baseRes = await api<{ icao: string | null; lat: number | null; lon: number | null }>(
         "/api/admin/club/base",
       );
+      if (disposed) return;
       currentBase = normalizeBaseAerodrome(baseRes);
       paintBaseBadge();
 
       await requireAdmin();
+      if (disposed) return;
       await Promise.all([loadTails(), refreshLiveMap()]);
-      window.setInterval(() => void refreshLiveMap(), 5000);
+      if (disposed) return;
+      pollTimer = window.setInterval(() => void refreshLiveMap(), 5000);
     } catch (e) {
       if (!isClubAdminRedirect(e)) {
         const li = document.createElement("li");
@@ -584,8 +583,15 @@ function bootAdminMap(): void {
       }
     }
   })();
-}
 
-if (typeof document !== "undefined" && document.querySelector("#admin-map")) {
-  bootAdminMap();
+  return {
+    ready,
+    dispose() {
+      disposed = true;
+      if (pollTimer != null) window.clearInterval(pollTimer);
+      pollTimer = undefined;
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("fv-locale-change", onLocale);
+    },
+  };
 }

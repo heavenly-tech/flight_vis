@@ -1,6 +1,8 @@
 import { performAccountLogout } from "../club/adminCommon";
+import { clearClubSessionCaches } from "../club/clubSession";
 import { startClubPage } from "../club/i18nPage";
 import { loginDestinationAfterAccountAuth, safeNextPath } from "../club/safeNext";
+import { bootAppShell } from "../design/appShell";
 import { apiErrorMessage, applyI18nDocument, t } from "../i18n/index";
 
 export interface AccountMembership {
@@ -82,9 +84,6 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
   const joinFormEl = document.getElementById("join-form") as HTMLFormElement | null;
   joinFormEl?.addEventListener("submit", (e) => e.preventDefault(), { capture: true });
 
-  await startClubPage({ persistUser: true });
-  applyI18nDocument(document);
-
   const params = new URLSearchParams(location.search);
   const rawNextParam = params.get("next") ?? "/";
   const nextAfterLogin = loginDestinationAfterAccountAuth(rawNextParam);
@@ -96,11 +95,17 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
     continueBtn.hidden = !shouldShowContinue(location.search);
   }
 
-  const meRes = await fetch("/api/account/me", { credentials: "same-origin" });
+  const [, meRes] = await Promise.all([
+    startClubPage({ persistUser: true }),
+    fetch("/api/account/me", { credentials: "same-origin" }),
+  ]);
+  applyI18nDocument(document);
   if (!meRes.ok) {
+    clearClubSessionCaches();
     replace(`/login?next=${encodeURIComponent(nextAfterLogin)}`);
     return;
   }
+  await bootAppShell();
 
   let initialData = (await meRes.json()) as AccountMeResponse;
   const autoActivateId = findSoleAutoActivateMembershipId(
@@ -115,6 +120,7 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
       body: JSON.stringify({ membershipId: autoActivateId }),
     });
     if (sw.ok) {
+      clearClubSessionCaches();
       const refreshed = await fetch("/api/account/me", { credentials: "same-origin" });
       if (refreshed.ok) {
         initialData = (await refreshed.json()) as AccountMeResponse;
@@ -187,7 +193,10 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
       credentials: "same-origin",
       body: JSON.stringify({ membershipId: firstActive.id }),
     });
-    if (res.ok) navigate(dest);
+    if (res.ok) {
+      clearClubSessionCaches();
+      navigate(dest);
+    }
   }
 
   let lastData: AccountMeResponse = initialData;
@@ -278,6 +287,7 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
               body: JSON.stringify({ membershipId: m.id }),
             });
             if (res.ok) {
+              clearClubSessionCaches();
               navigate(adminDest);
             } else {
               manageBtn.disabled = false;
@@ -301,6 +311,7 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
                 body: JSON.stringify({ membershipId: m.id }),
               });
               if (res.ok) {
+                clearClubSessionCaches();
                 await renderPick();
                 if (autoFollow) navigate(nextAfterLogin);
               } else {
@@ -325,6 +336,7 @@ export async function bootMisClubs(opts: BootMisClubsOptions = {}): Promise<void
               body: JSON.stringify({ membershipId: m.id }),
             });
             if (res.ok) {
+              clearClubSessionCaches();
               await renderPick();
               if (autoFollow) navigate(nextAfterLogin);
             } else {

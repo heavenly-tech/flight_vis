@@ -2,6 +2,7 @@ import { createFlightViewer } from "../viz/viewer";
 import { fixesToFlight } from "../live/fixesToFlight";
 import { createShare, listShares, revokeShare } from "./flightSharePanel";
 import { startClubPage } from "./i18nPage";
+import { bindAppShellMapChrome, bootAppShell } from "../design/appShell";
 import { formatDate, t } from "../i18n/index";
 
 const params = new URLSearchParams(location.search);
@@ -60,12 +61,24 @@ async function run(): Promise<void> {
     title.textContent = t("flight.missingId");
     return;
   }
+  await bootAppShell({
+    hideUpload: true,
+    contextActions: [
+      {
+        id: "exit-flight",
+        label: t("home.shell.exitFlight"),
+        href: "/club-pilot.html",
+      },
+    ],
+  });
   title.textContent = t("flight.liveTitle");
   sharePanel.hidden = false;
   shareCreate.textContent = t("flight.shareCreate");
   shareCopy.textContent = t("flight.shareCopy");
   await refreshShares(id);
-  const viewer = await createFlightViewer(document.getElementById("cesiumContainer")!);
+  const cesium = document.getElementById("cesiumContainer");
+  bindAppShellMapChrome(cesium);
+  const viewer = await createFlightViewer(cesium!);
   const fixesRes = await fetch(`/api/flights/${id}/fixes`, { credentials: "same-origin" });
   if (fixesRes.ok) {
     const data = (await fixesRes.json()) as { fixes: import("../live/types").LiveFix[] };

@@ -8,14 +8,13 @@
   </head>
   <body class="fv-page">
     <a class="fv-skip-link" href="#main-content" data-i18n="common.skipToContent">Saltar al contenido</a>
+    <div id="lang-slot" class="lang-bar"></div>
+    <div id="admin-nav"></div>
+    <div id="admin-club-tabs"></div>
+    <div id="open-kiosk-slot" class="kiosk-link-bar"></div>
     <main id="main-content" class="admin-shell fv-shell__main">
-      <div id="lang-slot" class="lang-bar"></div>
       <h1 data-i18n="admin.clubHubMapTitle"></h1>
       <p class="muted" data-i18n="admin.tailFilterHint"></p>
-      <div id="admin-nav"></div>
-      <div id="admin-club-tabs"></div>
-      <div id="open-kiosk-slot" class="kiosk-link-bar"></div>
-
       <section id="live-map-section">
         <div class="admin-map-header">
           <h2 class="section-heading" data-i18n="admin.liveAircraft"></h2>
@@ -40,7 +39,6 @@
         ></p>
         <ul id="live" class="live-list"></ul>
       </section>
-
       <section id="tail-filter-section">
         <h2 class="section-heading" data-i18n="admin.showTails"></h2>
         <div id="ticks"></div>
@@ -52,6 +50,6 @@
         <p id="tails-msg" class="status-msg" role="status" aria-live="polite"></p>
       </section>
     </main>
-    <script type="module" src="/src/club/adminMap.ts"></script>
+    <script type="module" src="/src/club/adminShell.ts"></script>
   </body>
 </html>

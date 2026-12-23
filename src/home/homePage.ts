@@ -1,11 +1,17 @@
-import { getAuth, getFlight, listFlights, uploadFlights, type FlightListItem } from "../api";
-import { mountAppShell, loadAppShellState, type AppShellState } from "../design/appShell";
+import { getFlight, listFlights, uploadFlights, type FlightListItem } from "../api";
+import {
+  bindAppShellMapChrome,
+  mountAppShell,
+  loadAppShellState,
+  type AppShellState,
+} from "../design/appShell";
 import { wireSkipLink } from "../design/pageShell";
 import {
   findSoleAutoActivateMembershipId,
   type AccountMembership,
   type AccountMeResponse,
 } from "../entrar/misClubs";
+import { clearClubSessionCaches } from "../club/clubSession";
 import { startClubPage } from "../club/i18nPage";
 import { parsePublicMapPayload, renderClubTileMap, type PublicMapAircraft } from "../club/tileMapRenderer";
 import { parseTrailsPayload } from "../club/liveTrail";
@@ -42,6 +48,7 @@ async function maybeAutoActivate(me: AccountMeResponse): Promise<AccountMeRespon
     body: JSON.stringify({ membershipId: id }),
   });
   if (!sw.ok) return me;
+  clearClubSessionCaches();
   return (await fetchAccountMe()) ?? me;
 }
 
@@ -291,30 +298,34 @@ async function loadGlobeSlug(slug: string): Promise<void> {
 
 async function boot(): Promise<void> {
   wireSkipLink("home-main");
-  await startClubPage({ persistUser: true });
+  const [, meRaw, shellRaw] = await Promise.all([
+    startClubPage({ persistUser: true }),
+    fetchAccountMe(),
+    loadAppShellState(),
+  ]);
   applyI18nDocument(document);
 
-  let me = await fetchAccountMe();
-  if (!me) {
+  if (!meRaw) {
     location.replace(`/login?next=${encodeURIComponent("/home.html")}`);
     return;
   }
-  me = await maybeAutoActivate(me);
+  let me = await maybeAutoActivate(meRaw);
 
-  const shellState = await loadAppShellState();
+  const shellState =
+    me !== meRaw ? await loadAppShellState({ force: true }) : shellRaw;
   if (!shellState) {
     location.replace(`/login?next=${encodeURIComponent("/home.html")}`);
     return;
   }
   mountAppShell(shellState);
+  bindAppShellMapChrome(document.getElementById("home-map-stage"));
 
   const active = activeMembership(me);
   const memberships = me.memberships ?? [];
   const panel = document.getElementById("home-flight-panel");
   const uploadZone = document.getElementById("home-upload-zone");
   const pendingUpload = document.getElementById("home-pending-upload");
-  const auth = await getAuth();
-  const canUpload = auth.canManageLibrary;
+  const canUpload = shellState.auth.canManageLibrary;
 
   if (uploadZone) uploadZone.hidden = !canUpload;
   if (pendingUpload) pendingUpload.hidden = !canUpload;

@@ -115,7 +115,9 @@
       "tabMap": "Map",
       "tabFlights": "Flights",
       "tabAccount": "Account",
-      "pendingBadge": "{count} pending requests"
+      "pendingBadge": "{count} pending requests",
+      "chromeRestore": "Show navigation",
+      "exitFlight": "Exit flight"
     }
   },
   "api": {
@@ -489,10 +491,12 @@
     "detailSpeed": "Speed",
     "focusedAircraftAria": "Selected aircraft details",
     "editVisualization": "Edit visualization",
+    "editVisualizationDone": "Finish editing",
     "editVisualizationPanelTitle": "Edit visualization",
     "editVisualizationToggleAria": "Turn club screen visualization editing on or off",
     "editVisualizationPanelAria": "Club screen visualization options",
     "editVisualizationQrAria": "QR position on screen; use arrow keys to move and plus or minus to resize",
+    "backToAdmin": "← Back to admin",
     "layoutSaveFailed": "Could not save screen layout. Try again.",
     "drawDistance": "Draw distance",
     "drawDistanceKm": "{km} km",
@@ -502,6 +506,7 @@
   "globe": {
     "pageTitle": "Flight viewer",
     "metaDescription": "3D flight visualization for IGC and GPX tracks.",
+    "copernicusDemCredit": "Contains modified Copernicus DEM data",
     "brandHomeAria": "flight_vis home",
     "liveAndLangAria": "Live and language",
     "toggleLanguageAria": "Toggle language",
@@ -570,6 +575,9 @@
     "preparingGlobe": "Preparing 3D globe…",
     "parsingTrack": "Parsing flight…",
     "loadingGlobe": "Loading flight viewer…",
+    "bootFailed": "Could not start the flight viewer.",
+    "bootStalled": "The viewer is taking too long to load.",
+    "reload": "Reload",
     "demoSample": "Sample flight (demo data)",
     "flightNotFoundTitle": "Flight not found",
     "flightNotFoundDetail": "This link does not match a saved flight on the server. Open another flight from the library or upload a track.",
