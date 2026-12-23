@@ -233,6 +233,7 @@ steps:
     depends_on: [ci-images, frontend]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - flight_vis-ci-cache:/cache
     commands:
       - sh scripts/ci-docker-image.sh
 
