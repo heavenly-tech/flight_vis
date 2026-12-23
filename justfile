@@ -21,6 +21,11 @@ lint:
     npm run lint:woodpecker-triggers
     sh scripts/check-kiosk-workflow.sh
     node scripts/check-url-only-comments.mjs
+    npm run lint:agent-skills
+    npm run lint:dockerfile-runtime
+    npm run lint:node-parity
+    npm run lint:woodpecker-only-ci
+    npm run lint:spec-anchors
     if ! command -v woodpecker-cli >/dev/null && [ ! -x .woodpecker-bin/woodpecker-cli ]; then node scripts/install-woodpecker-cli.mjs; fi
     export PATH="$PWD/.woodpecker-bin:$PATH"; npm run lint:woodpecker
 

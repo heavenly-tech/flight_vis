@@ -44,6 +44,18 @@ for (const file of pipelineFiles) {
   }
 }
 
+if (fs.existsSync(ONCE_FILE)) {
+  const ci = fs.readFileSync(ONCE_FILE, "utf8");
+  const dockerBlock = ci.split(/\n  - name: /).find((b) => b.startsWith("docker-image"));
+  if (!dockerBlock) {
+    errors.push(`${ONCE_FILE}: missing docker-image step`);
+  } else if (!/flight_vis-ci-cache:\/cache/.test(dockerBlock)) {
+    errors.push(
+      `${ONCE_FILE}: docker-image must mount flight_vis-ci-cache:/cache so the shared volume stays attached between release-build and e2e. Fix: add that volume next to docker.sock.`,
+    );
+  }
+}
+
 for (const [label, where] of Object.entries(totals)) {
   if (where.length > 1) {
     errors.push(
