@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-/**
- * Bundle synchronous locale paint for strict CSP (classic script, no type=module).
- */
+
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,12 +1,3 @@
-//! PR E2 integration & security tests:
-//! (a) Public live-trails & `/api/me/live-trails?layers=public` club-less exposure & L-76 fail-closed AGL floor
-//! (b) `tail_text` matching a real club aircraft tail: source disambiguation, zero aircraft linkage, club-reader isolation
-//! (c) Owner tools for club-less flights (`/api/me/flights`, fixes, GPX, stream, shares + public share view) and isolation
-//! (d) Account deletion (`DELETE /api/account`): full personal cleanup, `LiveEngine` purge, membership 409 guard,
-//!     detached club retention, re-auth/CSRF/Content-Type/rate-limit enforcement
-//! (e) Batch ingest (`POST /api/ingest`): 100 OK, 101 -> 413 atomic, dedup counts, out-of-order + late backfill
-//!     monotonic current position, 429 + Retry-After at 120/min cap, malformed atomic reject, club & club-less.
-
 use crate::{
     auth::Auth,
     build_router,
@@ -352,16 +343,11 @@ async fn seed_club_flight(
     (dev_id, dev_tok, fid)
 }
 
-// ---------------------------------------------------------------------------
-// (a) Public live-trails & /api/me/live-trails?layers=public club-less rules + L-76 floor
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor() {
     let mut fx = setup_e2().await;
     let now = now_ms();
-    // 600 m flat DEM ONLY on S34W071 (-34..-33, -71..-70). Positions south of -34 have no DEM.
     let (_dem_root, _dem_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let mk_fix = |lat: f64, lon: f64, alt: Option<f64>| LiveFix {
@@ -375,7 +361,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
         accuracy: Some(5.0),
     };
 
-    // 1. Verified, airborne (1200 m MSL over 600 m DEM = ~1968 ft AGL), public, show_name=true
     let (acct_ok, _, cookie_ok) = create_account_session(
         &fx.db,
         &format!("e2a-ok-{}@test.example", &new_id()[..6]),
@@ -395,7 +380,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 2. Verified, airborne, public, show_name=false -> pilotName omitted
     let (acct_anon_name, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-noname-{}@test.example", &new_id()[..6]),
@@ -415,7 +399,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 3. Verified, BELOW 300 ft AGL floor (646 m MSL over 600 m DEM = ~151 ft AGL) -> EXCLUDED
     let (acct_low, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-low-{}@test.example", &new_id()[..6]),
@@ -435,7 +418,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 4. Verified, NULL alt -> EXCLUDED (fail-closed)
     let (acct_null, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-null-{}@test.example", &new_id()[..6]),
@@ -455,7 +437,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 5. Verified, NO DEM tile coverage (-34.05, -70.548 ~66 km south, 3000 m MSL) -> EXCLUDED
     let (acct_nodem, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-nodem-{}@test.example", &new_id()[..6]),
@@ -475,7 +456,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 6. Verified, OUTSIDE 20 km bbox (-33.15, -70.548 ~34 km north, same S34W071 DEM tile) -> EXCLUDED at r=20
     let (acct_far, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-far-{}@test.example", &new_id()[..6]),
@@ -495,7 +475,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 7. Verified, PRIVATE, airborne -> EXCLUDED everywhere public
     let (acct_priv, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-priv-{}@test.example", &new_id()[..6]),
@@ -515,7 +494,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 8. UNVERIFIED owner, public, airborne -> EXCLUDED
     let (acct_unv, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-unv-{}@test.example", &new_id()[..6]),
@@ -535,7 +513,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     )
     .await;
 
-    // 9. SUSPENDED verified owner, public, airborne -> EXCLUDED
     let (acct_susp, _, _) = create_account_session(
         &fx.db,
         &format!("e2a-susp-{}@test.example", &new_id()[..6]),
@@ -556,7 +533,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     .await;
     fx.db.set_account_suspended(&acct_susp, now).await.unwrap();
 
-    // Anonymous /api/public/live-trails (radius=20 km, default 300 ft AGL floor)
     let (st, _, pub_body) = send_json(
         &mut fx.router,
         "GET",
@@ -602,8 +578,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     assert_eq!(unnamed["tailSource"], json!(TAIL_SOURCE_PILOT));
     assert!(unnamed.get("pilotName").is_none());
 
-    // Anonymous /api/public/live-trails at radius=100 km: fid_outside_bbox now enters,
-    // fid_no_dem STILL fails closed, min_agl_ft=0 clamps to 300 ft so fid_below_floor stays excluded.
     let (st100, _, pub100) = send_json(
         &mut fx.router,
         "GET",
@@ -626,9 +600,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     assert!(!ids100.contains(fid_no_dem.as_str()));
     assert!(!ids100.contains(fid_below_floor.as_str()));
 
-    // Authenticated /api/me/live-trails?layers=public: min_agl_ft=0 clamps to 300 ft (M-58).
-    // fid_below_floor (~151 ft AGL) stays excluded. Null altitude and missing DEM stay fail-closed.
-    // Own flights are still excluded.
     let (_, _, viewer_cookie) = create_account_session(
         &fx.db,
         &format!("e2a-viewer-{}@test.example", &new_id()[..6]),
@@ -673,7 +644,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     assert!(!me_flights.contains_key(fid_unverified.as_str()));
     assert!(!me_flights.contains_key(fid_suspended.as_str()));
 
-    // Own club-less flight is excluded for its owner on /api/me/live-trails?layers=public
     let (st_own, _, own_body) = send_json(
         &mut fx.router,
         "GET",
@@ -694,10 +664,6 @@ async fn public_and_me_live_trails_clubless_exposure_and_fail_closed_agl_floor()
     assert!(!own_ids.contains(fid_ok_named.as_str()));
     assert!(own_ids.contains(fid_ok_unnamed.as_str()));
 }
-
-// ---------------------------------------------------------------------------
-// (b) tail_text matching a real club aircraft tail: source disambiguation & club isolation
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 #[serial]
@@ -754,7 +720,6 @@ async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_clu
     )
     .await;
 
-    // Seed a real club flight with aircraft tail "CC-SAME"
     let (_, _, fid_club) = seed_club_flight(
         &fx.db,
         &club_id,
@@ -775,7 +740,6 @@ async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_clu
     )
     .await;
 
-    // Seed a verified club-less flight with the EXACT SAME free-text tail "CC-SAME"
     let (cl_acct, _, _) = create_account_session(
         &fx.db,
         "cl-same@test.example",
@@ -804,13 +768,11 @@ async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_clu
     )
     .await;
 
-    // Verify DB integrity: club-less flight is NEVER linked to the club aircraft row.
     let frow = fx.db.get_flight(&fid_clubless).await.unwrap();
     assert!(frow.aircraft_id.is_none());
     assert!(frow.club_id.is_none());
     assert_eq!(frow.tail, "CC-SAME");
 
-    // 1. Anonymous /api/public/live-trails: BOTH appear separately, distinguished by tailSource
     let (st_plt, _, body_plt) = send_json(
         &mut fx.router,
         "GET",
@@ -840,7 +802,6 @@ async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_clu
     assert!(r_cl.get("clubSlug").is_none());
     assert!(r_cl.get("clubName").is_none());
 
-    // 2. Anonymous /api/club/map/public: BOTH appear separately (never merged in dedupe_by_tail!)
     let (st_pm, _, body_pm) = send_json(
         &mut fx.router,
         "GET",
@@ -873,8 +834,6 @@ async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_clu
     assert!(pm_cl.get("clubSlug").is_none());
     assert!(pm_cl.get("clubName").is_none());
 
-    // 3. Pure club readers NEVER include the club-less flight:
-    //    /api/club/map, /api/me/live-trails?layers=club, and admin/display maps when nearby is OFF.
     for (uri, cookie) in [
         ("/api/club/map", admin_cookie.as_str()),
         ("/api/club/map", club_pilot_cookie.as_str()),
@@ -888,7 +847,6 @@ async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_clu
         );
     }
 
-    // Turn off nearby public on club -> admin/display maps & trails MUST exclude club-less
     fx.db
         .set_club_nearby_public_settings(&club_id, Some(false), None)
         .await
@@ -916,7 +874,6 @@ async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_clu
         );
     }
 
-    // Re-enable nearby public -> admin/display maps & trails include club-less with tailSource="pilot"
     fx.db
         .set_club_nearby_public_settings(&club_id, Some(true), Some(50))
         .await
@@ -951,17 +908,12 @@ async fn tail_text_equal_to_club_aircraft_is_disambiguated_and_isolated_from_clu
     }
 }
 
-// ---------------------------------------------------------------------------
-// (c) Owner tools & shares for club-less flights + strict owner-only isolation
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
     let mut fx = setup_e2().await;
     let now = now_ms();
 
-    // Owner: club-less verified account with a PRIVATE flight
     let (owner_acct, _, owner_cookie) = create_account_session(
         &fx.db,
         "e2c-owner@test.example",
@@ -1007,7 +959,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
         .await
         .unwrap();
 
-    // Other callers: another club-less account (with & without personal pilot), a club admin, anonymous
     let (other_acct, _, other_cookie) = create_account_session(
         &fx.db,
         "e2c-other@test.example",
@@ -1058,12 +1009,10 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
     )
     .await;
 
-    // Owner succeeds with BOTH account session cookie AND personal device Bearer token
     for (cookie, bearer) in [
         (Some(owner_cookie.as_str()), None),
         (None, Some(owner_bearer.as_str())),
     ] {
-        // /api/me/flights
         let (st, _, b_list) = send_json(
             &mut fx.router,
             "GET",
@@ -1080,7 +1029,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
         assert_eq!(fl[0]["id"], json!(fid));
         assert_eq!(fl[0]["tail"], json!("CC-MYGPX"));
 
-        // /api/flights/{id}/fixes
         let (st, _, b_fixes) = send_json(
             &mut fx.router,
             "GET",
@@ -1094,7 +1042,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
         assert_eq!(st, StatusCode::OK, "{b_fixes}");
         assert_eq!(b_fixes["fixes"].as_array().unwrap().len(), 2);
 
-        // /api/flights/{id}/gpx
         let (st, hdrs, gpx_bytes) = send_raw(
             &mut fx.router,
             "GET",
@@ -1116,7 +1063,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
         assert!(gpx_text.contains("lat=\"-33.45\""), "{gpx_text}");
         assert!(gpx_text.contains("lat=\"-33.44\""), "{gpx_text}");
 
-        // /api/flights/{id}/stream (SSE returns 200 text/event-stream and emits backfill)
         let mut req_b = Request::builder()
             .method("GET")
             .uri(format!("/api/flights/{fid}/stream"));
@@ -1152,7 +1098,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
         );
     }
 
-    // Shares: CSRF blocked for cross-site cookie POST
     let (st_csrf, _, b_csrf) = send_json(
         &mut fx.router,
         "POST",
@@ -1166,7 +1111,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
     assert_eq!(st_csrf, StatusCode::FORBIDDEN, "{b_csrf}");
     assert_eq!(b_csrf["error"], json!("csrf"));
 
-    // Owner creates a share link for club-less flight (DB club_id IS NULL)
     let (st_sh, _, b_sh) = send_json(
         &mut fx.router,
         "POST",
@@ -1195,7 +1139,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
         "club-less share must store NULL club_id"
     );
 
-    // Owner lists shares (via bearer too)
     let (st_ls, _, b_ls) = send_json(
         &mut fx.router,
         "GET",
@@ -1210,7 +1153,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
     assert_eq!(b_ls["shares"].as_array().unwrap().len(), 1);
     assert_eq!(b_ls["shares"][0]["id"], json!(share_id));
 
-    // Anonymous public share endpoints work for club-less share and carry tailSource="pilot"
     let (st_page, hdrs_page, _) = send_raw(
         &mut fx.router,
         "GET",
@@ -1260,7 +1202,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
     assert_eq!(b_sf["tailSource"], json!(TAIL_SOURCE_PILOT));
     assert_eq!(b_sf["fixes"].as_array().unwrap().len(), 2);
 
-    // Public share stream returns 200 SSE with backfill
     let sh_stream_res = fx
         .router
         .call(
@@ -1281,8 +1222,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
         .unwrap();
     assert!(String::from_utf8_lossy(&sh_chunk).contains("-33.45"));
 
-    // Denial checks: other account (cookie & bearer), other account without personal pilot,
-    // club admin, and anonymous MUST all be denied on every owner tool & share management route.
     let unauthorized_actors: [(&str, Option<&str>, Option<&str>); 5] = [
         ("other_cookie", Some(&other_cookie), None),
         ("other_bearer", None, Some(&other_bearer)),
@@ -1333,7 +1272,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
         }
     }
 
-    // Suspending the owner immediately cuts off public share access (404), unsuspending restores it.
     fx.db.set_account_suspended(&owner_acct, now).await.unwrap();
     let (st_susp, _, _) = send_json(
         &mut fx.router,
@@ -1348,7 +1286,6 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
     assert_eq!(st_susp, StatusCode::NOT_FOUND);
     fx.db.clear_account_suspended(&owner_acct).await.unwrap();
 
-    // Owner revokes share via personal bearer -> 200 OK; share token is now 404
     let (st_rev, _, b_rev) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1373,17 +1310,12 @@ async fn clubless_owner_tools_and_shares_work_for_owner_and_deny_others() {
     assert_eq!(st_after, StatusCode::NOT_FOUND);
 }
 
-// ---------------------------------------------------------------------------
-// (d) Account deletion: cleanup, LiveEngine purge, memberships 409, retention, security
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security() {
     let mut fx = setup_e2().await;
     let now = now_ms();
 
-    // 1. Club-less account with password + personal pilot + device + flight + fixes + share + magic token + LiveEngine session
     let email = format!("e2d-del-{}@test.example", &new_id()[..6]);
     let pw = "CorrectHorseBattery99!";
     let stale_time = now - ACCOUNT_PASSWORD_RECENT_AUTH_MS - 60_000;
@@ -1422,7 +1354,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
         .unwrap()
         .unwrap();
 
-    // Seed an active in-memory LiveEngine session for this device and subscribe an SSE receiver
     let live_key = format!("club:personal:{dev_id}");
     fx.live
         .ingest_fixes(
@@ -1455,8 +1386,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
         .live_rx
         .expect("active live broadcast receiver");
 
-    // Security gate checks:
-    // - Anonymous -> 401
     let (st, _, _) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1469,7 +1398,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
     .await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
-    // - Non-JSON Content-Type -> 415
     let (st, _, _) = send_raw(
         &mut fx.router,
         "DELETE",
@@ -1483,7 +1411,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
     .await;
     assert_eq!(st, StatusCode::UNSUPPORTED_MEDIA_TYPE);
 
-    // - Cross-site CSRF -> 403
     let (st, _, b) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1497,7 +1424,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
     assert_eq!(st, StatusCode::FORBIDDEN, "{b}");
     assert_eq!(b["error"], json!("csrf"));
 
-    // - Stale password session with no password -> 401 auth required
     let (st, _, b) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1511,7 +1437,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
     assert_eq!(st, StatusCode::UNAUTHORIZED, "{b}");
     assert_eq!(b["error"], json!("auth required"));
 
-    // - Wrong password -> 401 wrong password
     let (st, _, b) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1526,7 +1451,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
     assert_eq!(b["error"], json!("wrong password"));
     assert!(fx.db.account_by_id(&acct_id).await.is_some());
 
-    // - Valid password -> 200 OK, clears cookies, deletes everything in one transaction, purges LiveEngine!
     let (st, hdrs, b) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1551,7 +1475,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
         "must clear account session cookie: {set_cookies:?}"
     );
 
-    // Verify all personal rows are gone
     assert!(fx.db.account_by_id(&acct_id).await.is_none());
     let pilot_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pilots WHERE id = $1")
         .bind(&pid)
@@ -1598,7 +1521,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
         (0, 0, 0, 0, 0, 0, 0)
     );
 
-    // Tokens & sessions immediately unusable
     let (st_me, _, _) = send_json(
         &mut fx.router,
         "GET",
@@ -1633,7 +1555,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
     .await;
     assert_eq!(st_sh, StatusCode::NOT_FOUND);
 
-    // LiveEngine live session was terminated and purged
     let end_ev = live_rx
         .try_recv()
         .expect("LiveEngine must broadcast End on purge");
@@ -1647,7 +1568,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
         "LiveEngine must purge deleted device session"
     );
 
-    // 2. Passwordless account: stale magic session -> 401 auth required; fresh magic session -> 200 OK
     let (pl_acct, _, stale_pl_cookie) = create_account_session(
         &fx.db,
         &format!("e2d-pl-{}@test.example", &new_id()[..6]),
@@ -1689,8 +1609,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
     assert_eq!(st_fresh_pl, StatusCode::OK, "{b_fresh_pl}");
     assert!(fx.db.account_by_id(&pl_acct).await.is_none());
 
-    // 3. Account holding club memberships -> 409 {"error":"leave_clubs_first","memberships":[...]},
-    //    club data untouched; after leaving club, account deletion detaches club records (never deletes them).
     let (club_id, club_slug) = create_live_club(
         &fx.db,
         "e2d-club",
@@ -1738,7 +1656,6 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
         },
     )
     .await;
-    // Also ensure owner_account_id is set on the club flight to prove FK detachment works
     sqlx::query("UPDATE flights SET owner_account_id = $1 WHERE id = $2")
         .bind(&mem_acct)
         .bind(&club_fid)
@@ -1780,13 +1697,10 @@ async fn account_deletion_clubless_cleanup_live_purge_memberships_and_security()
     assert_eq!(ms.len(), 1);
     assert_eq!(ms[0]["id"], json!(mem_id));
     assert_eq!(ms[0]["slug"], json!(club_slug));
-    // Nothing deleted!
     assert!(fx.db.account_by_id(&mem_acct).await.is_some());
     assert!(fx.db.get_flight(&club_fid).await.is_some());
     assert!(fx.db.get_flight(&personal_fid).await.is_some());
 
-    // Remove the club membership row (leaving historical club pilot + club flight behind) ->
-    // now DELETE /api/account succeeds, deletes personal flight & account, and RETAINS club flight/pilot!
     sqlx::query("DELETE FROM club_memberships WHERE id = $1")
         .bind(&mem_id)
         .execute(&fx.db.pool)
@@ -1879,11 +1793,6 @@ async fn account_deletion_enforces_rate_limit_with_retry_after() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// (e) Batch ingest hardening: limits (100/101), dedup, out-of-order, late backfill,
-//     monotonic position, 429 + Retry-After, malformed atomic reject, club & club-less
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_club_and_clubless() {
@@ -1891,7 +1800,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
     let t0 = now_ms();
     fx.clock_ms.store(t0, Ordering::SeqCst);
 
-    // Setup 1: Club-less flight
     let (cl_acct, _, cl_cookie) = create_account_session(
         &fx.db,
         "e2e-cl@test.example",
@@ -1918,7 +1826,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
         .await
         .unwrap();
 
-    // Setup 2: Club flight
     let (club_id, _) = create_live_club(
         &fx.db,
         "e2e-club",
@@ -1973,7 +1880,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
         .await
         .unwrap();
 
-    // Run identical hardening matrix for BOTH club-less and club flights!
     for (kind, pid, dev_id, tok, cookie, fid) in [
         ("clubless", &cl_pid, &cl_dev, &cl_tok, &cl_cookie, &cl_fid),
         ("club", &c_pid, &c_dev, &c_tok, &c_cookie, &c_fid),
@@ -1981,7 +1887,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
         let base_t = t0 - 300_000;
         fx.clock_ms.store(t0, Ordering::SeqCst);
 
-        // 1. 101 fixes -> 413 {"error":"batch too large","max":100}, 0 DB writes, 0 rate-limit hits burned
         let batch_101: Vec<Value> = (0..=MAX_INGEST_BATCH_FIXES)
             .map(|i| json!({ "t": base_t + i as i64 * 100, "lat": -33.45, "lon": -70.55, "alt": 900.0 }))
             .collect();
@@ -2002,7 +1907,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
         );
         assert_eq!(fx.db.fixes_for_flight(fid).await.len(), 0);
 
-        // 2. Malformed fix inside batch -> 400, atomic reject (valid first fix NOT written)
         let (st_bad, _, _) = send_json(
             &mut fx.router,
             "POST",
@@ -2021,7 +1925,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
         assert_eq!(st_bad, StatusCode::BAD_REQUEST, "{kind}");
         assert_eq!(fx.db.fixes_for_flight(fid).await.len(), 0);
 
-        // 3. Out-of-order batch of 5 fixes -> stored in ascending order, current position = max timestamp
         let ooo_fixes = json!({
             "fixes": [
                 { "t": base_t + 30_000, "lat": -33.43, "lon": -70.53, "alt": 930.0 },
@@ -2060,7 +1963,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
         assert_eq!(p_lat, Some(-33.45), "{kind}");
         assert_eq!(p_lon, Some(-70.55), "{kind}");
 
-        // 4. Duplicate batch replay -> 200 {"ok":true,"accepted":0,"duplicates":5,"droppedPreStart":0}, no duplicate rows
         let (st_dup, _, b_dup) = send_json(
             &mut fx.router,
             "POST",
@@ -2078,8 +1980,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
         );
         assert_eq!(fx.db.fixes_for_flight(fid).await.len(), 5);
 
-        // 5. Live newer fix at base_t + 100s, followed by LATE buffered batch at base_t + [60s, 70s, 80s]
-        //    + 1 duplicate (base_t + 50s): late fixes inserted in time order, current position NEVER moves back!
         let (st_live, _, b_live) = send_json(
             &mut fx.router,
             "POST",
@@ -2121,7 +2021,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
             json!({ "ok": true, "accepted": 3, "duplicates": 1, "droppedPreStart": 0 })
         );
 
-        // Verify /fixes and /gpx are strictly ascending and latest position stayed at base_t + 100s
         let (st_gf, _, b_gf) = send_json(
             &mut fx.router,
             "GET",
@@ -2172,7 +2071,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
             (Some(-33.30), Some(-70.40), Some(base_t + 100_000)),
             "{kind}: late batch must not move pilot position backwards"
         );
-        // Latest device fix on map also equals the max-timestamp fix!
         let latest_all = fx.db.latest_device_fixes().await;
         let mine = latest_all
             .iter()
@@ -2181,7 +2079,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
         assert_eq!(mine.fix.t, base_t + 100_000);
         assert_eq!(mine.fix.lat, -33.30);
 
-        // 6. Advance window cleanly, test exact 100-fix batch OK, + 20 = 120 OK, then 5-fix batch -> 429 + Retry-After (atomic!)
         let t_win = t0 + 120_000;
         fx.clock_ms.store(t_win, Ordering::SeqCst);
         let batch_100: Vec<Value> = (0..MAX_INGEST_BATCH_FIXES)
@@ -2270,13 +2167,6 @@ async fn batch_ingest_limits_dedup_ordering_monotonic_position_and_rate_limit_cl
     }
 }
 
-// ---------------------------------------------------------------------------
-// (f) H-8 flight binding & pre-start skew filtering on /api/ingest and /api/osmand
-//     (club & club-less): 409 flight_mismatch oracle-free & zero writes/cap/broadcast,
-//     pre-start drop (started_at - 120_000 ms), cap interaction, seq validation,
-//     single & batch forms, camelCase & snake_case, backward-compatible legacy clients
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubless() {
@@ -2285,7 +2175,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
     fx.clock_ms.store(t0, Ordering::SeqCst);
     assert_eq!(PRE_START_SKEW_MS, 120_000);
 
-    // --- Club-less pilot with a closed earlier flight and a new open flight ---
     let (cl_acct, _, _) = create_account_session(
         &fx.db,
         "h8-cl@test.example",
@@ -2331,7 +2220,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
         .await
         .unwrap();
 
-    // Foreign club-less pilot with an active flight & a closed flight
     let (foreign_cl_acct, _, _) = create_account_session(
         &fx.db,
         "h8-foreign-cl@test.example",
@@ -2384,7 +2272,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
         .await
         .unwrap();
 
-    // --- Club pilot with a closed earlier flight and a new open flight ---
     let (club_id, _) = create_live_club(
         &fx.db,
         "h8-club",
@@ -2460,7 +2347,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
         .await
         .unwrap();
 
-    // Foreign pilot in the SAME club with an active flight
     let (fc_acct, _, _) = create_account_session(
         &fx.db,
         "h8-fclubp@test.example",
@@ -2530,10 +2416,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
     ] {
         fx.clock_ms.store(t0, Ordering::SeqCst);
 
-        // 1. Mismatches: own closed flight, foreign active flight, foreign closed flight,
-        //    unknown ID, empty string, single-fix form, camelCase flightId, mixed per-fix ID.
-        //    ALL return identical 409 flight_mismatch (no existence oracle), write 0 rows,
-        //    and consume 0 rate-limit hits.
         let mismatch_payloads = [
             json!({
                 "flight_id": closed_fid,
@@ -2560,7 +2442,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
                 "flight_id": "",
                 "fixes": [{ "t": start_t + 1_000, "lat": -33.45, "lon": -70.55, "alt": 900.0 }]
             }),
-            // Single-fix form mismatch
             json!({
                 "flight_id": closed_fid,
                 "seq": 2,
@@ -2569,7 +2450,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
                 "lon": -70.55,
                 "alt": 900.0
             }),
-            // Mixed batch: batch flight_id matches, second fix carries closed_fid -> whole batch 409!
             json!({
                 "flight_id": open_fid,
                 "fixes": [
@@ -2600,7 +2480,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
             "{kind}"
         );
 
-        // /api/osmand mismatch (snake_case query & camelCase form body) -> 409, zero writes
         let (st_os_m1, _, raw_os_m1) = send_raw(
             &mut fx.router,
             "POST",
@@ -2642,7 +2521,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
         );
         assert_eq!(fx.db.fixes_for_flight(open_fid).await.len(), 0, "{kind}");
 
-        // 2. seq validation: negative seq -> 400 invalid seq; non-integer seq -> 400 invalid json
         for bad_seq in [
             json!({ "flight_id": open_fid, "seq": -1, "fixes": [{ "t": start_t + 1_000, "lat": -33.45, "lon": -70.55 }] }),
             json!({ "flight_id": open_fid, "fixes": [{ "t": start_t + 1_000, "lat": -33.45, "lon": -70.55, "seq": -5 }] }),
@@ -2680,8 +2558,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
         }
         assert_eq!(fx.db.fixes_for_flight(open_fid).await.len(), 0, "{kind}");
 
-        // 3. Pre-start skew filter (started_at - 120_000 ms):
-        //    - All-pre-start batch returns 200 accepted=0, droppedPreStart=2, 0 writes, 0 cap used.
         let (st_all_pre, _, b_all_pre) = send_json(
             &mut fx.router,
             "POST",
@@ -2707,8 +2583,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
         assert_eq!(fx.db.fixes_for_flight(open_fid).await.len(), 0, "{kind}");
         assert_eq!(fx.db.get_flight(open_fid).await.unwrap().last_fix_at, None);
 
-        //    - Mixed batch: 2 pre-start dropped (< start - 120s), exact boundary (start - 120s),
-        //      within-skew (start - 60s), and in-flight (start + 10s) KEPT!
         let (st_mix, _, b_mix) = send_json(
             &mut fx.router,
             "POST",
@@ -2751,8 +2625,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
             "{kind}"
         );
 
-        // 4. Single-fix matching flight_id + seq -> 200; old client without flight_id -> 200
-        //    (and old client still gets pre-start drop!).
         let (st_single, _, b_single) = send_json(
             &mut fx.router,
             "POST",
@@ -2797,7 +2669,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
             json!({ "ok": true, "accepted": 1, "duplicates": 0, "droppedPreStart": 1 })
         );
 
-        // /api/osmand with matching flight_id -> 200 OK (stored); pre-start fix -> 200 OK (dropped)
         let os_ok_t_sec = (start_t + 40_000) / 1000;
         let (st_os_ok, _, _) = send_raw(
             &mut fx.router,
@@ -2835,10 +2706,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
             "{kind}: /api/osmand must drop pre-start fix without DB write"
         );
 
-        // 5. Rate-limit cap interaction:
-        //    Advance window cleanly -> send 409 mismatch (0 cap), then 50 all-pre-start (0 cap),
-        //    then 50 pre-start + 50 in-flight (50 cap), then 70 in-flight (total 120 cap -> 200!),
-        //    then 1 more in-flight -> 429; while at 120/120 cap, another all-pre-start still gets 200!
         let t_cap = t0 + 120_000;
         fx.clock_ms.store(t_cap, Ordering::SeqCst);
 
@@ -2917,7 +2784,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
             json!({ "ok": true, "accepted": 70, "duplicates": 0, "droppedPreStart": 0 })
         );
 
-        // 121st in-flight fix -> 429
         let (st_over, hdrs_over, _) = send_json(
             &mut fx.router,
             "POST",
@@ -2934,7 +2800,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
         assert_eq!(st_over, StatusCode::TOO_MANY_REQUESTS, "{kind}");
         assert!(hdrs_over.get(header::RETRY_AFTER).is_some(), "{kind}");
 
-        // While at 120/120 cap, an all-pre-start batch still returns 200 droppedPreStart (0 cap cost)
         let (st_pre_at_cap, _, b_pre_at_cap) = send_json(
             &mut fx.router,
             "POST",
@@ -2954,8 +2819,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
             json!({ "ok": true, "accepted": 0, "duplicates": 0, "droppedPreStart": 1 })
         );
 
-        // 6. Close open flight -> sending open_fid now returns 409 flight_mismatch (NOT 400!),
-        //    while old client without flight_id gets 400 no active flight (or guest check-in).
         fx.db
             .end_flight(pid, open_fid, t_cap + 1_000)
             .await
@@ -2978,8 +2841,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
         assert_eq!(b_after_end, mismatch_expected, "{kind}");
         assert_eq!(fx.db.fixes_for_flight(open_fid).await.len(), count_closed);
 
-        // Defense-in-depth ownership check: even if flight_devices erroneously links this device
-        // to a foreign active flight, ingest rejects with 409 flight_mismatch and writes 0 rows!
         sqlx::query("INSERT INTO flight_devices (flight_id, device_id) VALUES ($1, $2)")
             .bind(foreign_active_fid)
             .bind(dev_id)
@@ -3014,7 +2875,6 @@ async fn ingest_h8_flight_binding_pre_start_skew_seq_and_osmand_club_and_clubles
             .unwrap();
     }
 
-    // 7. Guest check-in device sending a flight_id gets 409 flight_mismatch with zero live broadcast
     let (_gs_id, _gs_tok, guest_pilot) = fx
         .db
         .create_guest_session(&club_id, "Guest H8", t0)

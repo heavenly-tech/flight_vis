@@ -1,6 +1,3 @@
-//! Unit and HTTP integration tests for live aircraft trails, club defaults, pilot overrides,
-//! CSRF protection, and cross-club isolation.
-
 use crate::{
     auth::Auth,
     build_router,
@@ -24,10 +21,6 @@ use axum::{
 use serde_json::{json, Value};
 use std::{collections::HashSet, sync::Arc};
 use tower::Service;
-
-// ---------------------------------------------------------------------------
-// 1. Pure windowing & downsampling unit tests
-// ---------------------------------------------------------------------------
 
 #[test]
 fn trail_minutes_validation_accepts_allowed_and_rejects_invalid() {
@@ -95,8 +88,8 @@ fn windowing_all_is_capped_at_max_trail_window_120_min() {
     let latest = 1_700_000_000_000i64;
     let max_ms = MAX_TRAIL_WINDOW_MIN * 60_000;
     let pts = vec![
-        (latest - max_ms - 60_000, -33.60, -70.70), // 121 min old -> dropped
-        (latest - max_ms, -33.55, -70.65),          // exact 120 min boundary -> kept
+        (latest - max_ms - 60_000, -33.60, -70.70),
+        (latest - max_ms, -33.55, -70.65),
         (latest - 30 * 60_000, -33.50, -70.60),
         (latest, -33.45, -70.55),
     ];
@@ -109,7 +102,6 @@ fn windowing_all_is_capped_at_max_trail_window_120_min() {
 #[test]
 fn downsampling_caps_at_max_points_preserving_first_and_last_and_order() {
     let start = 1_700_000_000_000i64;
-    // 1000 points at 1 Hz (~16.6 min) within a 30-min window
     let pts: Vec<(i64, f64, f64)> = (0..1000)
         .map(|i| (start + i * 1_000, -33.5 + i as f64 * 0.0001, -70.6))
         .collect();
@@ -122,16 +114,11 @@ fn downsampling_caps_at_max_points_preserving_first_and_last_and_order() {
         assert!(pair[0].0 < pair[1].0, "timestamps must strictly increase");
     }
 
-    // Small cap test
     let small = window_and_downsample_trail(&pts, TrailMinutes::Min30, 5);
     assert_eq!(small.len(), 5);
     assert_eq!(small[0].0, start);
     assert_eq!(small[4].0, start + 999 * 1_000);
 }
-
-// ---------------------------------------------------------------------------
-// HTTP integration test fixtures & helpers
-// ---------------------------------------------------------------------------
 
 async fn http_stack(db: ClubDb) -> (tempfile::TempDir, axum::Router) {
     let data_dir = tempfile::tempdir().unwrap();
@@ -324,10 +311,6 @@ async fn seed_fixes_minutes_back(
         .expect("append_fixes");
 }
 
-// ---------------------------------------------------------------------------
-// 2 & 3. Effective value + POST /api/flights with trailMinutes
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn post_flights_trail_minutes_and_effective_resolution() {
     let db = ClubDb::open_test().await.unwrap();
@@ -350,7 +333,6 @@ async fn post_flights_trail_minutes_and_effective_resolution() {
     let (dev1, tok1) = db.create_device(&pilot1, "phone1").await.unwrap();
     let (dev2, tok2) = db.create_device(&pilot2, "phone2").await.unwrap();
 
-    // Invalid trailMinutes on POST /api/flights -> 400
     let (st_bad, body_bad) = checkin_and_start_flight(
         &mut router,
         &db,
@@ -363,7 +345,6 @@ async fn post_flights_trail_minutes_and_effective_resolution() {
     .await;
     assert_eq!(st_bad, StatusCode::BAD_REQUEST, "{body_bad}");
 
-    // Flight 1: omitted trailMinutes (NULL -> inherits club default 5), reusing the live check-in
     let (st1, res1) = send_json(
         &mut router,
         "POST",
@@ -379,7 +360,6 @@ async fn post_flights_trail_minutes_and_effective_resolution() {
     assert_eq!(res1["effectiveTrailMinutes"], json!(5));
     let fid1 = res1["id"].as_str().unwrap().to_string();
 
-    // Flight 2: explicit override 2 min
     let (st2, res2) = checkin_and_start_flight(
         &mut router,
         &db,
@@ -395,12 +375,10 @@ async fn post_flights_trail_minutes_and_effective_resolution() {
     assert_eq!(res2["effectiveTrailMinutes"], json!(2));
     let fid2 = res2["id"].as_str().unwrap().to_string();
 
-    // Seed fixes spanning 20 minutes back for both flights: 20, 12, 8, 4, 1, 0 min ago
     let latest = now_ms();
     seed_fixes_minutes_back(&db, &fid1, &dev1, latest, &[20, 12, 8, 4, 1, 0]).await;
     seed_fixes_minutes_back(&db, &fid2, &dev2, latest, &[20, 12, 8, 4, 1, 0]).await;
 
-    // Initial check: club default = 5 -> fid1 gets 5 min (4,1,0 => 3 pts); fid2 gets 2 min (1,0 => 2 pts)
     let (st_map, map_body) = send_json(
         &mut router,
         "GET",
@@ -437,7 +415,6 @@ async fn post_flights_trail_minutes_and_effective_resolution() {
     assert_eq!(tr2["trailMinutes"], json!(2));
     assert_eq!(tr2["points"].as_array().unwrap().len(), 2);
 
-    // Change club default to 15 min -> fid1 (NULL) updates to 15 min (12,8,4,1,0 => 5 pts), fid2 stays 2 min (2 pts)!
     let (st_patch, patch_body) = send_json(
         &mut router,
         "PATCH",
@@ -470,7 +447,6 @@ async fn post_flights_trail_minutes_and_effective_resolution() {
     assert_eq!(dtr2["trailMinutes"], json!(2));
     assert_eq!(dtr2["points"].as_array().unwrap().len(), 2);
 
-    // Change club default to Off (0) -> fid1 returns 0 points, fid2 override still returns 2 points
     let (st_off, _) = send_json(
         &mut router,
         "PATCH",
@@ -501,10 +477,6 @@ async fn post_flights_trail_minutes_and_effective_resolution() {
     assert_eq!(otr2["trailMinutes"], json!(2));
     assert_eq!(otr2["points"].as_array().unwrap().len(), 2);
 }
-
-// ---------------------------------------------------------------------------
-// 4. PATCH /api/flights/{id}/trail auth, ownership, CSRF, ended flight, validation
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn patch_flight_trail_auth_matrix_and_validation() {
@@ -548,7 +520,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     let fid = start_body["id"].as_str().unwrap().to_string();
     let uri = format!("/api/flights/{fid}/trail");
 
-    // Unauthenticated -> 401
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -561,7 +532,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
-    // Other pilot same club -> 404 (L-97: no existence oracle)
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -574,7 +544,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
-    // Same-club staff -> 404 (L-97)
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -587,7 +556,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
-    // Same-club admin -> 404 (L-97)
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -600,7 +568,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
-    // Other-club admin -> 404 (L-97)
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -613,7 +580,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
-    // Cross-site Origin on cookie auth -> 403 (CSRF)
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -626,7 +592,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
-    // Owner with invalid value -> 400
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -639,7 +604,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
-    // Owner with missing trailMinutes key -> 400
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -652,7 +616,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
-    // Owner via cookie -> 200
     let (st, body) = send_json(
         &mut router,
         "PATCH",
@@ -667,7 +630,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     assert_eq!(body["trailMinutes"], json!(30));
     assert_eq!(body["effectiveTrailMinutes"], json!(30));
 
-    // Owner via device Bearer token alone (Android app) -> 200, setting null clears override
     let (st, body) = send_json(
         &mut router,
         "PATCH",
@@ -682,7 +644,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     assert_eq!(body["trailMinutes"], Value::Null);
     assert_eq!(body["effectiveTrailMinutes"], json!(5));
 
-    // Nonexistent flight -> 404
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -695,7 +656,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
-    // End the flight, then attempt PATCH -> 409 Conflict
     let (st_end, _) = send_json(
         &mut router,
         "POST",
@@ -721,10 +681,6 @@ async fn patch_flight_trail_auth_matrix_and_validation() {
     assert_eq!(st, StatusCode::CONFLICT);
 }
 
-// ---------------------------------------------------------------------------
-// 5. PATCH /api/admin/club/trail auth, CSRF, validation
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn patch_admin_club_trail_auth_csrf_and_validation() {
     let db = ClubDb::open_test().await.unwrap();
@@ -738,7 +694,6 @@ async fn patch_admin_club_trail_auth_csrf_and_validation() {
     let (_pilot_id, pilot_cookie) =
         seed_member(&db, &club_id, "Pilot", "pil-tr@test", "pilot").await;
 
-    // Unauthenticated -> 401
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -751,7 +706,6 @@ async fn patch_admin_club_trail_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
-    // Pilot -> 403
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -764,7 +718,6 @@ async fn patch_admin_club_trail_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
-    // Staff -> 403
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -777,7 +730,6 @@ async fn patch_admin_club_trail_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
-    // Cross-site Origin -> 403
     let (st, _) = send_json(
         &mut router,
         "PATCH",
@@ -790,7 +742,6 @@ async fn patch_admin_club_trail_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
-    // Invalid values -> 400 (including null for club default)
     for bad in [
         json!({ "trailMinutes": 7 }),
         json!({ "trailMinutes": null }),
@@ -810,7 +761,6 @@ async fn patch_admin_club_trail_auth_csrf_and_validation() {
         assert_eq!(st, StatusCode::BAD_REQUEST);
     }
 
-    // Admin valid update -> 200, reflected in GET /api/admin/club/trail and GET /api/club/me
     let (st, body) = send_json(
         &mut router,
         "PATCH",
@@ -850,10 +800,6 @@ async fn patch_admin_club_trail_auth_csrf_and_validation() {
     assert_eq!(st_me, StatusCode::OK);
     assert_eq!(me_body["clubTrailMinutesDefault"], json!(-1));
 }
-
-// ---------------------------------------------------------------------------
-// 6. Cross-club isolation on /api/admin/map/trails and /api/display/map/trails
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn trails_endpoints_enforce_cross_club_isolation() {
@@ -914,7 +860,6 @@ async fn trails_endpoints_enforce_cross_club_isolation() {
     seed_fixes_minutes_back(&db, &fid_a, &dev_a, latest, &[5, 2, 0]).await;
     seed_fixes_minutes_back(&db, &fid_b, &dev_b, latest, &[5, 2, 0]).await;
 
-    // Both /api/admin/map/trails and /api/display/map/trails for Club A admin must return ONLY fid_a, never fid_b
     for endpoint in ["/api/admin/map/trails", "/api/display/map/trails"] {
         let (st, body) = send_json(
             &mut router,

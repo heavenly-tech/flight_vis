@@ -19,7 +19,6 @@ use sqlx::Row;
 use super::ingest::{osmand_ingest, post_ingest};
 use super::sse::live_stream;
 
-/// Any signed-in pilot (account cookie, club session, legacy password, or device bearer).
 pub(crate) async fn live_api_authenticated(state: &AppState, headers: &HeaderMap) -> bool {
     if crate::signed_in(state, headers).await {
         return true;

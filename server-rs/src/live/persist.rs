@@ -1,5 +1,3 @@
-//! Append-only NDJSON fix log plus session index on disk under `{data}/live/`.
-
 use crate::live::types::{LiveFix, LiveSessionSource, LiveSessionSummary, SessionPhase};
 use std::{
     collections::{HashMap, HashSet},
@@ -76,7 +74,6 @@ impl LivePersist {
         }
         let broken = self.broken_index_path();
         if broken.exists() {
-            // Keep prior broken hints; the corrupt file is not usable.
             return fs::remove_file(&path).await;
         }
         fs::rename(&path, &broken).await

@@ -1,19 +1,12 @@
-//! Per-page HTML Content-Security-Policy (strict, map, globe). Keep in sync with
-//! `scripts/html-csp-routes.mjs` and Playwright `e2e/csp-constants.ts`.
-
-/// Strict policy (auth, admin, club forms). Matches `server-rs/csp/html-strict.csp`.
 pub const HTML_STRICT_CSP: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/csp/html-strict.csp"));
 
-/// 2D tile-map policy (strict + ArcGIS imagery `img-src`). Matches `server-rs/csp/html-map.csp`.
 pub const HTML_MAP_CSP: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/csp/html-map.csp"));
 
-/// Globe / map viewer policy. Matches `server-rs/csp/html-globe.csp`.
 pub const HTML_GLOBE_CSP: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/csp/html-globe.csp"));
 
-/// Token- or secret-bearing HTML (magic links, share URLs, QR). Do not leak path/query via Referer.
 pub const SENSITIVE_REFERRER_POLICY: &str = "no-referrer";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,21 +16,13 @@ pub enum HtmlCspKind {
     Globe,
 }
 
-/// Every HTML response path that sets CSP. Paths are normalized (`/login`, `/foo.html`).
-///
-/// Dynamic handlers (e.g. `/s/{token}`, `/c/{slug}/registro`) use the same policy as their
-/// dist template row (`share-flight.html`, `club-register.html`, …).
-///
-/// Unknown `dist/*.html` files without a table row return HTTP 500 from static file serving (fail closed).
 pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
-    // Globe: Cesium viewer (main SPA, shared flight view, mobile 3D embed)
     ("/index.html", HtmlCspKind::Globe),
     ("/home.html", HtmlCspKind::Globe),
     ("/__spa_index__", HtmlCspKind::Globe),
     ("/share-flight.html", HtmlCspKind::Globe),
     ("/embed/3d", HtmlCspKind::Globe),
     ("/embed-3d.html", HtmlCspKind::Globe),
-    // Map: 2D ArcGIS tile-map pages + unified club-admin SPA shell (may show live map without reload)
     ("/club-admin-map.html", HtmlCspKind::Map),
     ("/club-admin-types.html", HtmlCspKind::Map),
     ("/club-admin-tails.html", HtmlCspKind::Map),
@@ -49,7 +34,6 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     ("/club-admin-kiosk.html", HtmlCspKind::Map),
     ("/public-map.html", HtmlCspKind::Map),
     ("/club-screen.html", HtmlCspKind::Globe),
-    // Strict: auth, account, club registration, QR / check-in, e2e fixtures
     ("/login", HtmlCspKind::Strict),
     ("/login.html", HtmlCspKind::Strict),
     ("/login-legacy.html", HtmlCspKind::Strict),
@@ -75,8 +59,7 @@ pub const HTML_CSP_ROUTE_TABLE: &[(&str, HtmlCspKind)] = &[
     ("/club-checkin-expired.html", HtmlCspKind::Strict),
 ];
 
-/// Built `dist` HTML entrypoint filenames (must each have a `/name.html` row above).
-#[allow(dead_code)] // covered by `every_dist_html_file_has_route_entry` unit test
+#[allow(dead_code)]
 pub const DIST_HTML_FILES: &[&str] = &[
     "index.html",
     "login.html",
@@ -110,8 +93,6 @@ pub const DIST_HTML_FILES: &[&str] = &[
     "e2e-live.html",
 ];
 
-/// Strict CSP with a one-off inline `script` nonce (magic-link confirm pages).
-/// Adds one script nonce. Confirm pages do not use it; keep it for a page that must run a script.
 #[allow(dead_code)]
 pub fn strict_csp_with_script_nonce(nonce: &str) -> String {
     HTML_STRICT_CSP.replace(
@@ -148,7 +129,6 @@ pub fn policy_for_route(path: &str) -> Option<HtmlCspKind> {
         .map(|(_, k)| *k)
 }
 
-/// CSP for a file under `dist/` (e.g. `login.html` or `assets/../login.html` guard — basename only).
 pub fn csp_for_dist_relative(relative: &str) -> Result<&'static str, ()> {
     let base = relative
         .split('/')
@@ -192,7 +172,6 @@ mod tests {
         assert!(HTML_GLOBE_CSP.contains("https://elevation3d.arcgis.com"));
     }
 
-    /// Cesium UrlTemplateImageryProvider fetches Esri tiles via XHR/fetch (connect-src), not only <img>.
     #[test]
     fn globe_policy_connect_and_img_allow_esri_imagery() {
         assert!(

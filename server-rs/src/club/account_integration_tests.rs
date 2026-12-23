@@ -1,5 +1,3 @@
-//! Integration tests for accounts, memberships, and legacy compat.
-
 use crate::club::{
     auth::hash_password,
     db::{now_ms, ClubDb},

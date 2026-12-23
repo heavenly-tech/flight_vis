@@ -1,14 +1,10 @@
-/** Anonymous public live-trails feed shared by the signed-out home globe and the public map. */
 
 export const SCTB_TOBALABA = { lat: -33.456, lon: -70.548 } as const;
 
-/** Poll interval for the home globe. Public responses are cached for 5s server-side. */
 export const PUBLIC_LIVE_POLL_MS = 12_000;
 
-/** Search radius around the viewer (or the public map's base). Server clamps 5..=500 km. */
 export const PUBLIC_LIVE_RADIUS_KM = 50;
 
-/** Tab-scoped preference. Off by default; never written to localStorage. */
 export const LOW_ALT_STORAGE_KEY = "fv.publicLive.lowAlt";
 
 export const GEO_LOCATE_HARD_TIMEOUT_MS = 5_000;
@@ -113,7 +109,6 @@ export function writeLowAltPref(storage: StorageWrite, on: boolean): void {
   else storage.removeItem(LOW_ALT_STORAGE_KEY);
 }
 
-/** Guests never request the lowered floor. The server clamps anonymous callers to 300 ft. */
 export function shouldRequestLowAltitude(signedIn: boolean, toggleOn: boolean): boolean {
   return signedIn && toggleOn;
 }
@@ -193,7 +188,6 @@ export function lastPublicPoint(flight: PublicTrailFlight): PublicTrailPoint | n
   return null;
 }
 
-/** Personal (club-less) public flights that the club map payload does not already list. */
 export function personalPublicFlightsNotIn(
   aircraft: readonly { flightId?: string }[],
   flights: readonly PublicTrailFlight[],
@@ -210,10 +204,6 @@ export function personalPublicFlightsNotIn(
   );
 }
 
-/**
- * Home globe: draw when the feed has flights. The vuelo-5 demo is only for an empty
- * feed or a failed first load. A later error keeps trails already on screen.
- */
 export function nextHomeFeedMode(mode: HomeFeedMode, result: HomeFeedResult): HomeFeedStep {
   if (result.ok && result.flightCount > 0) return { mode: "live", action: "draw" };
   if (!result.ok && mode === "live") return { mode: "live", action: "keep" };
@@ -222,7 +212,6 @@ export function nextHomeFeedMode(mode: HomeFeedMode, result: HomeFeedResult): Ho
 }
 
 export type HomePublicFeed = {
-  /** Resolves after the first poll settles. */
   ready: Promise<void>;
   refresh: () => Promise<void>;
   stop: () => void;

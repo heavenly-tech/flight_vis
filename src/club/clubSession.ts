@@ -58,7 +58,6 @@ function writeSessionCache<T>(key: string, value: T): void {
     const envelope: CacheEnvelope<T> = { at: Date.now(), value };
     sessionStorage.setItem(key, JSON.stringify(envelope));
   } catch {
-    /* quota / private mode */
   }
 }
 
@@ -69,7 +68,6 @@ export function clearClubSessionCaches(): void {
     sessionStorage.removeItem(CLUB_ME_KEY);
     sessionStorage.removeItem(SHELL_KEY);
   } catch {
-    /* ignore */
   }
 }
 
@@ -125,7 +123,6 @@ export function invalidateClubMe(): void {
   try {
     sessionStorage.removeItem(CLUB_ME_KEY);
   } catch {
-    /* ignore */
   }
 }
 

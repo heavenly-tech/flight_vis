@@ -24,7 +24,6 @@ export function enableDistressSound(): void {
   try {
     localStorage.setItem(SOUND_KEY, "1");
   } catch {
-    /* ignore */
   }
 }
 
@@ -45,7 +44,6 @@ export function playDistressBeep(): void {
     o.start();
     o.stop(ctx.currentTime + 0.15);
   } catch {
-    /* autoplay blocked */
   }
 }
 

@@ -1,15 +1,3 @@
-//! Regression & security tests for Jordan's PR #53 review follow-up items (1..=9):
-//! - Item 1: `DELETE /api/account` auth before CSRF and Content-Type
-//! - Item 2 (M-32): omit-id ingest & `/api/osmand` drop previous-flight/pre-start leftovers
-//! - Item 3 (M-34): shared `lock_account_for_membership_change` advisory lock prevents ghost memberships
-//! - Item 4 (L-91): per-device `409 flight_mismatch` throttle (`429` + `Retry-After`)
-//! - Item 5 (L-92): `nearby_public_positions_for_club` sets `nonClub` true only for pilot tails
-//!   and `otherClub` true only for other-club aircraft (own-club rows set neither)
-//! - Item 6 (L-95): `delete_account` active/pending gate + `DELETE /api/account/clubs/{slug}`
-//! - Item 7 (L-96): `/api/club/map/public` SQL candidate cap `LIMIT 500`
-//! - Item 8 (L-97): uniform `404 {"error":"not found"}` on flight write/share management paths
-//! - Item 9 (L-87): `WindowThrottle` / `LoginThrottle` pinning under `EvictSoonestExpiring`
-
 use crate::{
     auth::Auth,
     build_router,
@@ -103,8 +91,6 @@ async fn setup_fx() -> Fixture {
     }
 }
 
-/// Write a tiny flat GeoTIFF DEM tile named by its south-west corner (S34W071).
-/// so fail-closed 300 ft AGL evaluation passes deterministically for test coordinates near SCTB.
 struct EnvGuard {
     key: &'static str,
     prev: Option<String>,
@@ -316,10 +302,6 @@ async fn add_club_member_with_status(
     (pid, mid, cookie)
 }
 
-// ===========================================================================
-// Item 1: DELETE /api/account auth before CSRF and Content-Type
-// ===========================================================================
-
 #[tokio::test]
 #[serial]
 async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
@@ -335,7 +317,6 @@ async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
     )
     .await;
 
-    // 1. No cookie + no body + no Content-Type -> 401 unauthorized (NOT 415!)
     let (st, _, raw) = send_raw(
         &mut fx.router,
         "DELETE",
@@ -353,7 +334,6 @@ async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
         json!({ "error": "unauthorized" })
     );
 
-    // 2. No cookie + text/plain -> 401 unauthorized (NOT 415!)
     let (st, _, raw) = send_raw(
         &mut fx.router,
         "DELETE",
@@ -371,7 +351,6 @@ async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
         json!({ "error": "unauthorized" })
     );
 
-    // 3. No cookie + cross-site Origin + text/plain -> 401 unauthorized (NOT 403/415!)
     let (st, _, raw) = send_raw(
         &mut fx.router,
         "DELETE",
@@ -392,7 +371,6 @@ async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
         json!({ "error": "unauthorized" })
     );
 
-    // 4. Bogus cookie + no body -> 401 unauthorized
     let (st, _, raw) = send_raw(
         &mut fx.router,
         "DELETE",
@@ -410,7 +388,6 @@ async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
         json!({ "error": "unauthorized" })
     );
 
-    // 5. Valid session + wrong Content-Type (text/plain) -> 415 unsupported media type
     let (st, _, raw) = send_raw(
         &mut fx.router,
         "DELETE",
@@ -428,7 +405,6 @@ async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
         json!({ "error": "unsupported media type" })
     );
 
-    // 6. Valid session + cross-site Origin -> 403 csrf (even without JSON Content-Type)
     let (st, _, raw) = send_raw(
         &mut fx.router,
         "DELETE",
@@ -449,13 +425,8 @@ async fn item1_delete_account_checks_auth_before_csrf_and_content_type() {
         json!({ "error": "csrf" })
     );
 
-    // Account still intact after all rejected calls.
     assert!(fx.db.account_by_id(&acct_id).await.is_some());
 }
-
-// ===========================================================================
-// Item 2 (M-32): omit-id drops leftovers from recently ended flight
-// ===========================================================================
 
 #[tokio::test]
 #[serial]
@@ -464,13 +435,11 @@ async fn item2_m32_omit_id_drops_previous_flight_and_pre_start_leftovers_ingest_
     let _dem_guard = EnvGuard::set("FLIGHT_DATA", fx._dir.path());
     write_flat_dem_tile(fx._dir.path(), "S34W071", 500);
 
-    // Align T to whole seconds so /api/osmand second-precision timestamps are exact.
     let now_sec_ms = (now_ms() / 1000) * 1000;
     let t_end = now_sec_ms - 60_000;
-    let t_b_start = t_end + 30_000; // B starts 30 s after A ends (well inside 120 s skew!)
+    let t_b_start = t_end + 30_000;
     fx.clock_ms.store(now_sec_ms, Ordering::SeqCst);
 
-    // --- Part A: same device, private flight A ends at T, public flight B starts at T+30s ---
     let email = format!("m32-same-{}@test.example", &new_id()[..6]);
     let (acct_id, _, _) = create_account_session(
         &fx.db,
@@ -519,8 +488,6 @@ async fn item2_m32_omit_id_drops_previous_flight_and_pre_start_leftovers_ingest_
         .await
         .unwrap();
 
-    // Omit-id batch with fixes at T-10s (during private A), T (end of A), T+5s (before B start, inside skew),
-    // and T+40s (in-flight on B, high enough AGL for public trail).
     let (st, _, body) = send_json(
         &mut fx.router,
         "POST",
@@ -545,7 +512,6 @@ async fn item2_m32_omit_id_drops_previous_flight_and_pre_start_leftovers_ingest_
         "T-10s, T, and T+5s must all be droppedPreStart on omit-id batch"
     );
 
-    // Only T+40s appears on B's DB fixes and public live-trails!
     let fixes_b = fx.db.fixes_for_flight(&flight_b).await;
     assert_eq!(fixes_b.len(), 1);
     assert_eq!(fixes_b[0].t, t_end + 40_000);
@@ -575,7 +541,6 @@ async fn item2_m32_omit_id_drops_previous_flight_and_pre_start_leftovers_ingest_
     );
     assert_eq!(pts[0][0], json!(t_end + 40_000));
 
-    // Same through /api/osmand without flight_id: T-10s and T+5s are dropped (200 OK, zero writes); T+45s attaches.
     for stale_t in [t_end - 10_000, t_end, t_end + 5_000] {
         let (st_os, _, _) = send_raw(
             &mut fx.router,
@@ -623,7 +588,6 @@ async fn item2_m32_omit_id_drops_previous_flight_and_pre_start_leftovers_ingest_
         .collect();
     assert_eq!(ts_after_os, vec![t_end + 40_000, t_end + 45_000]);
 
-    // Explicit flight_id path is UNCHANGED: T-10s and T+5s tagged with flight_b attach normally!
     let (st_exp, _, b_exp) = send_json(
         &mut fx.router,
         "POST",
@@ -647,7 +611,6 @@ async fn item2_m32_omit_id_drops_previous_flight_and_pre_start_leftovers_ingest_
         "explicit flight_id path must remain unchanged"
     );
 
-    // --- Part B: cross-mode (club flight A ends at T, personal public flight B starts at T+30s on same account) ---
     let (club_id, _) = create_live_club(&fx.db, "m32-club", -33.456, -70.548).await;
     fx.db.upsert_type(&club_id, "C172").await.unwrap();
     fx.db
@@ -747,10 +710,6 @@ async fn item2_m32_omit_id_drops_previous_flight_and_pre_start_leftovers_ingest_
     assert_eq!(xm_fixes[0].t, t_end + 40_000);
 }
 
-// ===========================================================================
-// Item 3 (M-34): ghost membership advisory lock interleaving + static helper check
-// ===========================================================================
-
 #[tokio::test]
 #[serial]
 async fn item3_m34_join_and_approve_block_on_delete_advisory_lock_with_no_ghosts() {
@@ -758,7 +717,6 @@ async fn item3_m34_join_and_approve_block_on_delete_advisory_lock_with_no_ghosts
     let now = now_ms();
     let (club_id, _) = create_live_club(&fx.db, "m34-club", -33.456, -70.548).await;
 
-    // --- Part A: join_club_with_account vs delete_account_in_tx deterministic interleaving ---
     let email_j = format!("m34-join-{}@test.example", &new_id()[..6]);
     let pw = "RaceTestPass99!";
     let (acct_j, sess_j, _) = create_account_session(
@@ -788,14 +746,12 @@ async fn item3_m34_join_and_approve_block_on_delete_advisory_lock_with_no_ghosts
             .await
     });
 
-    // Must remain blocked while advisory lock is held!
     let timed = tokio::time::timeout(std::time::Duration::from_millis(150), &mut join_handle).await;
     assert!(
         timed.is_err(),
         "join_club_with_account MUST block until account-delete advisory lock is released"
     );
 
-    // Commit account deletion inside the lock-holding transaction!
     ClubDb::delete_account_in_tx(&mut blocker_tx, &acct_j, &sess_j, Some(pw), now)
         .await
         .expect("delete_account_in_tx must succeed");
@@ -828,7 +784,6 @@ async fn item3_m34_join_and_approve_block_on_delete_advisory_lock_with_no_ghosts
     assert_eq!(mem_count, 0, "no ghost membership row allowed");
     assert_eq!(pilot_count, 0, "no orphan pilot row allowed");
 
-    // --- Part B: approve_membership vs delete_account deterministic interleaving ---
     let email_a = format!("m34-appr-{}@test.example", &new_id()[..6]);
     let (acct_a, sess_a, _) = create_account_session(
         &fx.db,
@@ -870,7 +825,6 @@ async fn item3_m34_join_and_approve_block_on_delete_advisory_lock_with_no_ghosts
         "approve_membership MUST block until account-delete advisory lock is released"
     );
 
-    // Simulate user leaving/removing membership then deleting account while lock is held.
     sqlx::query("DELETE FROM club_memberships WHERE id = $1")
         .bind(&mid_a)
         .execute(&mut *blocker_a)
@@ -945,10 +899,6 @@ fn item3_m34_all_membership_mutation_paths_call_shared_lock_helper() {
     }
 }
 
-// ===========================================================================
-// Item 4 (L-91): per-device 409 flight_mismatch throttle
-// ===========================================================================
-
 #[tokio::test]
 #[serial]
 async fn item4_l91_flight_mismatch_throttled_per_device_and_other_device_unaffected() {
@@ -960,7 +910,6 @@ async fn item4_l91_flight_mismatch_throttled_per_device_and_other_device_unaffec
         OverflowPolicy::RejectNew
     );
 
-    // Device 1 (attacker / probing valid token)
     let (a1, _, _) = create_account_session(
         &fx.db,
         &format!("l91-d1-{}@test.example", &new_id()[..6]),
@@ -1005,7 +954,6 @@ async fn item4_l91_flight_mismatch_throttled_per_device_and_other_device_unaffec
         .await
         .unwrap();
 
-    // Device 2 (legitimate concurrent device)
     let (a2, _, _) = create_account_session(
         &fx.db,
         &format!("l91-d2-{}@test.example", &new_id()[..6]),
@@ -1039,7 +987,6 @@ async fn item4_l91_flight_mismatch_throttled_per_device_and_other_device_unaffec
         "unknown-flight-id-xyz",
     ];
 
-    // First N (= MAX_INGEST_FLIGHT_MISMATCH_PER_MINUTE = 10) mismatches return identical 409 body.
     for i in 0..MAX_INGEST_FLIGHT_MISMATCH_PER_MINUTE {
         let fid = wrong_ids[i % wrong_ids.len()];
         let (st, _, body) = send_json(
@@ -1059,7 +1006,6 @@ async fn item4_l91_flight_mismatch_throttled_per_device_and_other_device_unaffec
         assert_eq!(body, expected_409);
     }
 
-    // (N+1)th mismatch -> 429 Too Many Requests with Retry-After header!
     let (st_429, hdrs_429, body_429) = send_json(
         &mut fx.router,
         "POST",
@@ -1083,7 +1029,6 @@ async fn item4_l91_flight_mismatch_throttled_per_device_and_other_device_unaffec
         .unwrap();
     assert!((1..=60).contains(&retry_after), "retry_after={retry_after}");
 
-    // /api/osmand on the same device shares the mismatch throttle -> 429 + Retry-After.
     let (st_os_429, hdrs_os_429, _) = send_raw(
         &mut fx.router,
         "POST",
@@ -1101,7 +1046,6 @@ async fn item4_l91_flight_mismatch_throttled_per_device_and_other_device_unaffec
     assert_eq!(st_os_429, StatusCode::TOO_MANY_REQUESTS);
     assert!(hdrs_os_429.get(header::RETRY_AFTER).is_some());
 
-    // Legit ingest by Device 2 is completely unaffected!
     let (st_d2, _, b_d2) = send_json(
         &mut fx.router,
         "POST",
@@ -1193,7 +1137,6 @@ async fn item4_l98_mismatch_throttle_saturated_skips_open_flight_context_query()
         "open_flight_context_for_device must not run once mismatch throttle is saturated"
     );
 
-    // Legitimate bind to the open flight still works (lightweight id probe + one context load).
     let (st_ok, _, b_ok) = send_json(
         &mut fx.router,
         "POST",
@@ -1211,10 +1154,6 @@ async fn item4_l98_mismatch_throttle_saturated_skips_open_flight_context_query()
     assert_eq!(b_ok["accepted"], json!(1));
 }
 
-// ===========================================================================
-// Item 5 (L-92): nearby_public_positions_for_club non_club flag
-// ===========================================================================
-
 #[tokio::test]
 #[serial]
 async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_response() {
@@ -1226,7 +1165,6 @@ async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_resp
     let (club_a, _) = create_live_club(&fx.db, "l92-a", -33.456, -70.548).await;
     let (club_b, club_b_slug) = create_live_club(&fx.db, "l92-b", -33.460, -70.550).await;
 
-    // Admin in viewing club A
     let adm_email = format!("l92-adm-{}@test.example", &new_id()[..6]);
     let (adm_acct, _, _) = create_account_session(
         &fx.db,
@@ -1242,7 +1180,6 @@ async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_resp
     )
     .await;
 
-    // Flight 0: own-club (club A) public aircraft — must set neither nonClub nor otherClub
     fx.db.upsert_type(&club_a, "C172").await.unwrap();
     fx.db
         .upsert_aircraft(&club_a, "CC-OWNA", "C172", true)
@@ -1287,7 +1224,6 @@ async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_resp
         .await
         .unwrap();
 
-    // Flight 1: other-club (club B) public aircraft
     fx.db.upsert_type(&club_b, "C172").await.unwrap();
     fx.db
         .upsert_aircraft(&club_b, "CC-OTHC", "C172", true)
@@ -1346,7 +1282,6 @@ async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_resp
         .await
         .unwrap();
 
-    // Flight 2: club-less pilot-tail public flight
     let cl_email = format!("l92-cl-{}@test.example", &new_id()[..6]);
     let (cl_acct, _, _) = create_account_session(
         &fx.db,
@@ -1391,7 +1326,6 @@ async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_resp
         .await
         .unwrap();
 
-    // Direct DB check: own-club excluded from nearby; nearby rows carry exact non_club / other_club flags
     let nearby = fx.db.nearby_public_positions_for_club(&club_a, now).await;
     assert!(
         !nearby.iter().any(|p| p.flight_id == fid_own_club),
@@ -1424,7 +1358,6 @@ async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_resp
         "club-less pilot tail must have other_club=false"
     );
 
-    // HTTP check: own-club, other-club, and pilot-tail rows in one response on map & trails endpoints
     for (uri, key) in [
         ("/api/admin/map", "aircraft"),
         ("/api/display/map", "aircraft"),
@@ -1490,10 +1423,6 @@ async fn item5_l92_nearby_public_non_club_true_only_for_pilot_tails_in_same_resp
     }
 }
 
-// ===========================================================================
-// Item 6 (L-95): delete_account active/pending gate + DELETE /api/account/clubs/{slug}
-// ===========================================================================
-
 #[tokio::test]
 #[serial]
 async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club() {
@@ -1503,7 +1432,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     let (club_id, club_slug) = create_live_club(&fx.db, "l95-club", -33.456, -70.548).await;
     let (club2_id, _club2_slug) = create_live_club(&fx.db, "l95-club2", -33.46, -70.55).await;
 
-    // 1. Removed / suspended / rejected / left memberships do NOT block DELETE /api/account!
     for non_blocking_status in ["suspended", "removed", "rejected", "left"] {
         let email = format!("l95-{non_blocking_status}-{}@test.example", &new_id()[..6]);
         let (acct, _, cookie) = create_account_session(
@@ -1542,7 +1470,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
             "membership status '{non_blocking_status}' must NOT block delete: {body}"
         );
         assert!(fx.db.account_by_id(&acct).await.is_none());
-        // Non-blocking membership row cleaned up; historical club pilot detached (retained).
         let mem_left: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM club_memberships WHERE id = $1")
                 .bind(&mid)
@@ -1559,7 +1486,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
         assert!(detached.is_none(), "club pilot row retained and detached");
     }
 
-    // 2. Last active admin cannot leave -> 409 {"error":"last_admin"}; active membership blocks delete.
     let adm1_email = format!("l95-adm1-{}@test.example", &new_id()[..6]);
     let (adm1_acct, _, adm1_cookie) = create_account_session(
         &fx.db,
@@ -1581,7 +1507,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     )
     .await;
 
-    // Unauthenticated leave -> 401
     let (st_unauth, _, b_unauth) = send_raw(
         &mut fx.router,
         "DELETE",
@@ -1602,7 +1527,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
         json!({ "error": "unauthorized" })
     );
 
-    // Cross-site CSRF on leave -> 403
     let (st_csrf, _, b_csrf) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1616,7 +1540,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     assert_eq!(st_csrf, StatusCode::FORBIDDEN, "{b_csrf}");
     assert_eq!(b_csrf["error"], json!("csrf"));
 
-    // Last active admin leave -> 409 {"error":"last_admin"}
     let (st_last, _, b_last) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1630,7 +1553,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     assert_eq!(st_last, StatusCode::CONFLICT, "{b_last}");
     assert_eq!(b_last, json!({ "error": "last_admin" }));
 
-    // Active membership still blocks DELETE /api/account with 409 leave_clubs_first
     let (st_blk, _, b_blk) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1644,7 +1566,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     assert_eq!(st_blk, StatusCode::CONFLICT, "{b_blk}");
     assert_eq!(b_blk["error"], json!("leave_clubs_first"));
 
-    // 3. Another account CANNOT remove adm1's membership; unknown slug & non-member club return identical 404.
     let other_email = format!("l95-other-{}@test.example", &new_id()[..6]);
     let (_other_acct, _, other_cookie) = create_account_session(
         &fx.db,
@@ -1683,7 +1604,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
         raw_not_mem, raw_unknown,
         "non-member and unknown slug must be byte-identical"
     );
-    // adm1's membership is untouched!
     let adm1_still: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM club_memberships WHERE id = $1")
         .bind(&adm1_mid)
         .fetch_one(&fx.db.pool)
@@ -1691,9 +1611,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
         .unwrap();
     assert_eq!(adm1_still, 1);
 
-    // 4. Regular active member (also with club session in club1 & club2):
-    //    active blocks delete -> leave club1 succeeds, writes audit row, revokes club1 session only,
-    //    preserves club2 session -> after leaving both, DELETE /api/account succeeds!
     let mem_email = format!("l95-mem-{}@test.example", &new_id()[..6]);
     let (mem_acct, _, mem_acct_cookie) = create_account_session(
         &fx.db,
@@ -1727,7 +1644,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     let club1_pilot_sess = fx.db.create_pilot_session(&mem_pid1, now).await.unwrap();
     let club2_pilot_sess = fx.db.create_pilot_session(&mem_pid2, now).await.unwrap();
 
-    // Leave club1 (with club1 session cookie also attached -> cleared!)
     let combined_cookie = format!("{mem_acct_cookie}; {SESSION_COOKIE}={club1_pilot_sess}");
     let (st_lv1, hdrs_lv1, b_lv1) = send_json(
         &mut fx.router,
@@ -1752,7 +1668,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
             .any(|c| c.starts_with(&format!("{SESSION_COOKIE}=;"))),
         "leaving active club must clear matching club session cookie: {set_cookies:?}"
     );
-    // Club1 pilot session revoked, club2 pilot session untouched!
     assert!(fx
         .db
         .pilot_from_session(&club1_pilot_sess, now)
@@ -1763,7 +1678,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
         .pilot_from_session(&club2_pilot_sess, now)
         .await
         .is_some());
-    // Audit row recorded!
     let audit_cnt: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM audit_log
          WHERE club_id = $1 AND actor_pilot_id = $2 AND action = 'leave_club'
@@ -1777,7 +1691,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     .unwrap();
     assert_eq!(audit_cnt, 1, "leave must write an audit_log entry");
 
-    // Still has pending membership in club2 -> DELETE /api/account still returns 409 leave_clubs_first!
     let (st_pend_blk, _, b_pend_blk) = send_json(
         &mut fx.router,
         "DELETE",
@@ -1791,7 +1704,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     assert_eq!(st_pend_blk, StatusCode::CONFLICT, "{b_pend_blk}");
     assert_eq!(b_pend_blk["error"], json!("leave_clubs_first"));
 
-    // Leave pending club2 -> now DELETE /api/account succeeds!
     let club2_slug = fx.db.club_slug(&club2_id).await.unwrap();
     let (st_lv2, _, b_lv2) = send_json(
         &mut fx.router,
@@ -1819,10 +1731,6 @@ async fn item6_l95_delete_account_active_pending_gate_and_self_serve_leave_club(
     assert!(fx.db.account_by_id(&mem_acct).await.is_none());
 }
 
-// ===========================================================================
-// Item 7 (L-96): /api/club/map/public SQL LIMIT 500
-// ===========================================================================
-
 #[tokio::test]
 #[serial]
 async fn item7_l96_public_map_caps_sql_candidates_at_500() {
@@ -1838,7 +1746,6 @@ async fn item7_l96_public_map_caps_sql_candidates_at_500() {
     );
 
     let (club_id, club_slug) = create_live_club(&fx.db, "l96-cap", -33.456, -70.548).await;
-    // Raise Rust-side `public_flights_cap` above 520 so ONLY the SQL LIMIT 500 caps the result!
     sqlx::query("UPDATE clubs SET public_flights_cap = 600 WHERE id = $1")
         .bind(&club_id)
         .execute(&fx.db.pool)
@@ -1867,10 +1774,6 @@ async fn item7_l96_public_map_caps_sql_candidates_at_500() {
     .await;
     let (dev_id, _) = fx.db.create_device(&pilot_id, "bulk-dev").await.unwrap();
 
-    // Bulk-insert 520 distinct active public club flights with distinct tails and increasing timestamps.
-    // Put the 20 oldest flights right on the club base (0 km) and the 500 newest 1 km away so that
-    // WITHOUT SQL `LIMIT 500 ORDER BY newest DESC`, `apply_public_cap` (nearest-first) would return
-    // the 20 oldest flights on `/api/club/map/public`; WITH SQL `LIMIT 500`, none of the 20 oldest appear.
     let total = 520usize;
     let mut ac_ids = Vec::with_capacity(total);
     let mut tails = Vec::with_capacity(total);
@@ -1925,7 +1828,6 @@ async fn item7_l96_public_map_caps_sql_candidates_at_500() {
     .await
     .unwrap();
 
-    // Direct helper check: bounded at 500, newest first (excludes oldest 20 flights 0..20).
     let limited = fx
         .db
         .latest_device_fixes_for_public_map(&club_id, PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT)
@@ -1937,8 +1839,6 @@ async fn item7_l96_public_map_caps_sql_candidates_at_500() {
         "oldest flight beyond LIMIT 500 must not be loaded"
     );
 
-    // HTTP endpoint /api/club/map/public returns <= 500 AND excludes the 20 oldest flights
-    // that were dropped by SQL `LIMIT 500` even though they are closer to the club base!
     let (st, _, body) = send_json(
         &mut fx.router,
         "GET",
@@ -1959,10 +1859,6 @@ async fn item7_l96_public_map_caps_sql_candidates_at_500() {
     );
 }
 
-// ===========================================================================
-// Item 8 (L-97): write/share paths return byte-identical 404 for non-owner & missing
-// ===========================================================================
-
 #[tokio::test]
 #[serial]
 async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner_and_missing() {
@@ -1975,7 +1871,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
         .await
         .unwrap();
 
-    // Owner: club pilot with an active flight + a share on it
     let owner_email = format!("l97-own-{}@test.example", &new_id()[..6]);
     let (owner_acct, _, _) = create_account_session(
         &fx.db,
@@ -2024,8 +1919,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
         .unwrap();
     let existing_sid = share_row.id;
 
-    // Non-owner actors:
-    // 1. Other club pilot in same club
     let p2_email = format!("l97-p2-{}@test.example", &new_id()[..6]);
     let (p2_acct, _, _) = create_account_session(
         &fx.db,
@@ -2046,7 +1939,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
         "active",
     )
     .await;
-    // 2. Club admin in same club (NOT flight owner)
     let adm_email = format!("l97-adm-{}@test.example", &new_id()[..6]);
     let (adm_acct, _, _) = create_account_session(
         &fx.db,
@@ -2067,7 +1959,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
         "active",
     )
     .await;
-    // 3. Club-less account WITH personal pilot
     let cl_email = format!("l97-cl-{}@test.example", &new_id()[..6]);
     let (cl_acct, _, cl_cookie) = create_account_session(
         &fx.db,
@@ -2079,7 +1970,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
     )
     .await;
     let _ = fx.db.ensure_personal_pilot(&cl_acct, now).await.unwrap();
-    // 4. Club-less account WITHOUT personal pilot (exercises resolve_flight_owner_actor branch!)
     let np_email = format!("l97-np-{}@test.example", &new_id()[..6]);
     let (_, _, np_cookie) = create_account_session(
         &fx.db,
@@ -2091,7 +1981,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
     )
     .await;
 
-    // Confirm exact read-path 404 body bytes for reference.
     let (ref_st, _, ref_bytes) = send_raw(
         &mut fx.router,
         "GET",
@@ -2237,7 +2126,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
         }
     }
 
-    // Owner's flight and share remain active & untouched.
     let f_after = fx
         .db
         .get_flight(&existing_fid)
@@ -2253,7 +2141,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
     assert_eq!(shares_after.len(), 1);
     assert!(!shares_after[0].revoked);
 
-    // Role-only 403 (does not depend on flight ID) is preserved: non-admin PATCH /api/admin/club/trail -> 403.
     let (st_role, _, _) = send_json(
         &mut fx.router,
         "PATCH",
@@ -2267,10 +2154,6 @@ async fn item8_l97_write_and_share_paths_return_byte_identical_404_for_non_owner
     assert_eq!(st_role, StatusCode::FORBIDDEN);
 }
 
-// ===========================================================================
-// Item 9 (L-87): WindowThrottle also inherits pinned EvictSoonestExpiring protection
-// ===========================================================================
-
 #[test]
 fn item9_l87_window_throttle_pins_saturated_keys_and_rejects_when_all_pinned() {
     let cap = 3;
@@ -2279,7 +2162,6 @@ fn item9_l87_window_throttle_pins_saturated_keys_and_rejects_when_all_pinned() {
     let wt = WindowThrottle::with_max_keys(cap);
     let t0 = 60_000_u64;
 
-    // Saturate key-0 at earliest timestamp t0; fill rest with under-limit keys.
     assert!(wt.allow("ip-pinned", t0, limit, window));
     assert!(wt.allow("ip-pinned", t0, limit, window));
     assert!(!wt.allow("ip-pinned", t0, limit, window));
@@ -2287,7 +2169,6 @@ fn item9_l87_window_throttle_pins_saturated_keys_and_rejects_when_all_pinned() {
     assert!(wt.allow("ip-u2", t0 + 2, limit, window));
     assert_eq!(wt.len(), cap);
 
-    // Flood 2*cap new keys -> pinned key MUST stay limited and map stays <= cap!
     for j in 0..(2 * cap) {
         assert!(wt.allow(&format!("ip-flood-{j}"), t0 + 10 + j as u64, limit, window));
         assert!(wt.len() <= cap);
@@ -2297,7 +2178,6 @@ fn item9_l87_window_throttle_pins_saturated_keys_and_rejects_when_all_pinned() {
         "L-87: WindowThrottle must pin saturated key under 2x-cap flood"
     );
 
-    // Saturate all slots -> new key MUST be rejected.
     let wt_all = WindowThrottle::with_max_keys(cap);
     for i in 0..cap {
         let k = format!("ip-all-{i}");

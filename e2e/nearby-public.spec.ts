@@ -27,10 +27,6 @@ type SeededNearbyFlight = {
   tail: string;
 };
 
-/**
- * Seeds an active, verified second club and a live `public` flight with a curved 12-minute
- * trail ~5 km northeast of the demo club's SCTB base (-33.456, -70.548).
- */
 function seedNearbyOtherClubFlight(): SeededNearbyFlight {
   const tag = crypto.randomBytes(4).toString("hex");
   const clubId = `e2e-np-club-${tag}`;
@@ -49,7 +45,6 @@ function seedNearbyOtherClubFlight(): SeededNearbyFlight {
     const frac = i / 12;
     const arc = Math.sin(frac * Math.PI);
     const tMs = startedAt + i * 60_000;
-    // Curved track ~6-9 km NW of SCTB (-33.456, -70.548), clear of N101 (NE) and N202 (SW).
     const lat = (-33.438 + frac * 0.038 + arc * 0.008).toFixed(6);
     const lon = (-70.585 - frac * 0.036 + arc * 0.007).toFixed(6);
     const alt = (1080 + i * 14).toFixed(1);
@@ -129,7 +124,6 @@ test.describe("nearby public flights from other clubs on admin map and club scre
       });
       expect(adminLogin.ok()).toBeTruthy();
 
-      // Ensure demo club starts with nearby public enabled (50 km) and all own tails visible.
       const clearTails = await page.request.post("/api/admin/map/tails", {
         data: { tails: [] },
       });
@@ -140,7 +134,6 @@ test.describe("nearby public flights from other clubs on admin map and club scre
       });
       expect(resetNearby.ok()).toBeTruthy();
 
-      // Open admin live map.
       await stubArcgisTiles(page);
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
@@ -160,7 +153,6 @@ test.describe("nearby public flights from other clubs on admin map and club scre
       await expect(adminNonClubTrail).toHaveCount(1, { timeout: 15_000 });
       await expect(adminNonClubTrail).toHaveAttribute("data-trail-minutes", "15");
 
-      // Open club-screen.html in a second page of the same browser context.
       const screenPage = await context.newPage();
       await stubArcgisTiles(screenPage);
       await installForceKiosk2d(screenPage);
@@ -206,7 +198,6 @@ test.describe("nearby public flights from other clubs on admin map and club scre
         });
       }
 
-      // Admin toggles nearby public OFF -> both admin map and club screen remove it via sync!
       await toggle.uncheck();
       await expect(toggle).not.toBeChecked({ timeout: 10_000 });
       await expect(radiusSelect).toBeDisabled();
@@ -221,7 +212,6 @@ test.describe("nearby public flights from other clubs on admin map and club scre
       await expect(screenNonClubTrail).toHaveCount(0, { timeout: 10_000 });
       await expect(screenNonClubChip).toHaveCount(0, { timeout: 10_000 });
 
-      // Toggle back ON -> reappears on both admin map and club screen!
       await page.goto("/club-admin-settings.html", { waitUntil: "networkidle" });
       await toggle.check();
       await expect(toggle).toBeChecked({ timeout: 10_000 });

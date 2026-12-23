@@ -1,7 +1,4 @@
-/**
- * Writes `.br` / `.gz` sidecars next to compressible files under `dist/`
- * for static serving (`server-rs/src/static_files.rs`).
- */
+
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";

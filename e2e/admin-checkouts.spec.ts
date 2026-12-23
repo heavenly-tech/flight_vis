@@ -21,7 +21,6 @@ test("Habilitaciones: es-CL labels, Santiago date, type/tail selects, and revoke
       pilot_email: "ana@club.cl",
       type_code: "C152",
       tail: "CC-AAA",
-      // 2026-12-31T01:30:00Z -> 30/12/2026 in America/Santiago (UTC-3)
       expires_at: Date.UTC(2026, 11, 31, 1, 30, 0),
     },
     {
@@ -116,7 +115,6 @@ test("Habilitaciones: es-CL labels, Santiago date, type/tail selects, and revoke
   await expect(firstRow).toContainText("30/12/2026");
   await expect(firstRow).not.toContainText("2026-12-31T");
 
-  // Open revoke confirmation dialog, cancel -> keeps row and sends no DELETE.
   await firstRow.locator(".btn-revoke").click();
   const dialog = page.locator("#revoke-dialog");
   await expect(dialog).toBeVisible();
@@ -126,7 +124,6 @@ test("Habilitaciones: es-CL labels, Santiago date, type/tail selects, and revoke
   expect(deletedIds).toEqual([]);
   await expect(page.locator("#list li")).toHaveCount(2);
 
-  // Open revoke dialog again, confirm -> sends DELETE and removes row.
   await firstRow.locator(".btn-revoke").click();
   await expect(dialog).toBeVisible();
   await page.locator("#revoke-confirm").click();

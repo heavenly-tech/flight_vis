@@ -1,5 +1,3 @@
-//! Club slug rename, history redirects, and check-in token stability.
-
 use crate::club::auth::{hash_password, new_id, set_session_cookie};
 use crate::club::db_club_lifecycle::ClubSignupError;
 use crate::club::slug::validate_slug;

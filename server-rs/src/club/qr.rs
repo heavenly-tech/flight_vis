@@ -1,4 +1,3 @@
-//! Server-side QR symbols (SVG) for pairing and club check-in screens.
 use qrcode_generator::{
     qr::{Encoder, ErrorCorrection},
     Renderer,

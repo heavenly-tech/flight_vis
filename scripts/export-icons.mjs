@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-/**
- * Regenerate PNG/ICO web icons from assets/brand SVGs (offline; uses @resvg/resvg-js).
- * Run: npm run export:icons
- */
+
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

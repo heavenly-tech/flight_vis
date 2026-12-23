@@ -1,10 +1,3 @@
-//! Minimal GeoTIFF DEM tile reader (and a test writer).
-//!
-//! Production tiles are Copernicus GLO-90 Cloud Optimized GeoTIFFs: Float32,
-//! geographic, ModelPixelScale + ModelTiepoint. Decoding uses the pure-Rust
-//! `tiff` crate (`deflate` and `lzw` only). The test writer emits a classic
-//! little-endian uncompressed tile so bilinear tests do not need a real COG.
-
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
@@ -20,15 +13,12 @@ const GT_RASTER_TYPE_GEO_KEY: u16 = 1025;
 pub struct DemGrid {
     pub width: usize,
     pub height: usize,
-    /// World X (longitude) of the tiepoint.
     pub origin_x: f64,
-    /// World Y (latitude) of the tiepoint.
     pub origin_y: f64,
     pub tie_i: f64,
     pub tie_j: f64,
     pub scale_x: f64,
     pub scale_y: f64,
-    /// GeoTIFF `GTRasterTypeGeoKey`: point means the tiepoint is a pixel center.
     pub pixel_is_point: bool,
     pub nodata: Option<f64>,
     pub samples: Vec<f32>,
@@ -39,8 +29,6 @@ impl DemGrid {
         self.samples.len() * std::mem::size_of::<f32>()
     }
 
-    /// Geographic footprint. The south and west edges are inclusive; the north
-    /// and east edges belong to the next 1° tile.
     pub fn contains(&self, lat: f64, lon: f64) -> bool {
         let (west, east, south, north) = self.extent();
         lon >= west && lon < east && lat >= south && lat < north
@@ -69,8 +57,6 @@ impl DemGrid {
         (lon, lat)
     }
 
-    /// Bilinear elevation in meters. `None` when the point is outside the tile,
-    /// or any contributing sample is nodata / non-finite.
     pub fn sample(&self, lat: f64, lon: f64) -> Option<f64> {
         if !self.contains(lat, lon) || self.width == 0 || self.height == 0 {
             return None;
@@ -234,7 +220,6 @@ fn samples_f32(decoded: DecodingResult, expected: usize) -> Result<Vec<f32>, Str
     Ok(samples)
 }
 
-/// Classic little-endian uncompressed Float32 GeoTIFF for tests.
 #[cfg(test)]
 pub fn write_geotiff(path: &Path, grid: &DemGrid) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -274,19 +259,16 @@ fn encode_geotiff(grid: &DemGrid) -> Vec<u8> {
     }
 
     let raster_type = if grid.pixel_is_point { 2u16 } else { 1 };
-    // version, revision, minor, key count, then 3 keys of 4 shorts.
     let mut keys = Vec::new();
     for n in [1u16, 1, 0, 3] {
         keys.extend_from_slice(&n.to_le_bytes());
     }
-    // GTModelTypeGeoKey = 2 (geographic), stored inline.
     for n in [1024u16, 0, 1, 2] {
         keys.extend_from_slice(&n.to_le_bytes());
     }
     for n in [GT_RASTER_TYPE_GEO_KEY, 0, 1, raster_type] {
         keys.extend_from_slice(&n.to_le_bytes());
     }
-    // GeographicTypeGeoKey = 4326.
     for n in [2048u16, 0, 1, 4326] {
         keys.extend_from_slice(&n.to_le_bytes());
     }

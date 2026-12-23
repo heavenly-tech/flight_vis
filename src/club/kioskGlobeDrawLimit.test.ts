@@ -7,11 +7,9 @@ import {
 } from "./kioskGlobeDrawLimit";
 
 describe("kioskGlobeDrawLimit", () => {
-  /** Club demo base (SCTB fixture coordinates). */
   const base = { lat: -33.456, lon: -70.548 };
   const clubTileLevel = 12;
   const clubTileX = 1245;
-  /** Web Mercator row for the club base (linear-lat math wrongly yielded y=2467). */
   const clubTileY = 2452;
   const buggyLinearLatY = 2467;
 

@@ -1,10 +1,5 @@
 const GESTURE_DRAG_THRESHOLD_PX = 5;
 
-/**
- * Attaches capture-phase pointer/touch/wheel listeners to detect user camera
- * gestures reliably across mobile touchscreens, desktop mice, and Playwright.
- * Breaks follow mode once per follow session without reacting to programmatic moves.
- */
 export function attachGestureFollowBreaker(
   container: HTMLElement,
   isFollowing: () => boolean,

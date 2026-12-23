@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-/**
- * Capture Spanish (es) UI screenshots for PR evidence; one English sample.
- * Run with API + Vite up, or via Playwright webServer (see playwright.config).
- */
+
 import { chromium } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";

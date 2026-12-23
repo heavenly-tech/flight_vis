@@ -15,7 +15,6 @@ test("globe library panel opens for a signed-in club session", async ({ page }) 
   const authBody = await authMe.json();
   expect(authBody.authenticated).toBe(true);
 
-  // Disk library list answers JSON (not the SPA HTML, no redirect).
   const flights = await page.request.get("/api/flights");
   expect(flights.ok()).toBeTruthy();
   expect(flights.headers()["content-type"] ?? "").toContain("application/json");
@@ -23,7 +22,6 @@ test("globe library panel opens for a signed-in club session", async ({ page }) 
   expect(Array.isArray(flightsBody)).toBe(true);
 
   await page.goto("/", { waitUntil: "load", timeout: 60_000 });
-  // Auth is resolved during boot before the library panel is interactive.
   await expect(page.locator("#btn-login")).toBeHidden({ timeout: 30_000 });
   await waitForLibraryPanelOpen(page);
   const panel = page.locator("#library-panel");

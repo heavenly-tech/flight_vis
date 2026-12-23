@@ -1,13 +1,3 @@
-//! Flight videos: raw upload streaming, background 480p transcode, and
-//! range-request file serving for frame-accurate player seeking.
-//!
-//! Storage layout (flat, inside the flight dir):
-//!   video-<id>-orig.<ext>   the uploaded original
-//!   video-<id>-480p.mp4     the streaming rendition
-//! Records live in meta.json `videos[]`:
-//!   {id, name, fileName, size, durationS, offsetMs, status, error?}
-//! `offsetMs` is the track time (ms) at video t=0; the player computes
-//! `videoTime = (cursorMs - offsetMs) / 1000`.
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -19,8 +9,6 @@ use tokio::process::Command;
 
 pub const MAX_VIDEO_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 const TRANSCODE_WIDTH: u32 = 480;
-/// In-flight transcode jobs. The worker consumes one at a time; a full queue
-/// applies backpressure to upload and requeue instead of growing without bound.
 pub(crate) const VIDEO_QUEUE_CAPACITY: usize = 32;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,8 +43,6 @@ pub struct VideoJob {
 static VIDEO_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub fn new_video_id() -> String {
-    // 10 base-36 chars from OS randomness (falls back to time+counter).
-    // NOTE: read exactly 10 bytes — fs::read would never hit EOF on urandom.
     let random_suffix = (|| {
         use std::io::Read;
         let mut buf = [0u8; 10];
@@ -86,8 +72,6 @@ pub fn new_video_id() -> String {
     format!("vid-{suffix}")
 }
 
-/// Route ids are one path segment, at most 32 characters.
-/// New ids are `vid-` plus base-36. Ids already stored may use `vid_`.
 pub fn is_valid_video_id(id: &str) -> bool {
     fn charset(bytes: &[u8]) -> bool {
         !bytes.is_empty()
@@ -390,7 +374,6 @@ pub fn spawn_transcode_worker(
     })
 }
 
-/// Requeue interrupted transcodes after a restart.
 pub async fn requeue_transcoding(store: &Store, queue: &tokio::sync::mpsc::Sender<VideoJob>) {
     for item in store.list_flights().await {
         let Ok(videos) = store.video_list(&item.slug).await else {
@@ -1230,7 +1213,6 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 
-        // Wait for the background transcode.
         let mut ready = false;
         for _ in 0..60 {
             let (_, flight, _) =
@@ -1261,7 +1243,6 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(videos.as_array().unwrap().len(), 1);
 
-        // Range request against the rendition.
         let request: Request<Body> = Request::builder()
             .method("GET")
             .uri(format!("/api/flights/vid/videos/{id}/file"))
@@ -1281,7 +1262,6 @@ mod tests {
         let chunk = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(chunk.len(), 100);
 
-        // Full file + original + bad quality + bad range.
         let (status, _, full) = get_json(
             &mut router,
             "GET",
@@ -1322,7 +1302,6 @@ mod tests {
         let response = router.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
 
-        // Offset patch flows back into the flight record.
         let (status, record, _) = get_json(
             &mut router,
             "PATCH",

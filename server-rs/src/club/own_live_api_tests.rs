@@ -1,6 +1,3 @@
-//! `/api/live` for any authenticated pilot: own Postgres flights plus legacy sessions
-//! for library managers. Club-less flights stay owner-only (404, not 403).
-
 use crate::{
     auth::Auth,
     build_router,

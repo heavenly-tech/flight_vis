@@ -1,5 +1,3 @@
-//! Club-scoped map views and flight visibility (Postgres).
-
 use crate::club::{
     db::{now_ms, ClubDb, DbError, FlightRow},
     dem::DemIndex,
@@ -150,7 +148,6 @@ impl ClubDb {
     ) -> Vec<DeviceFix> {
         let mut out = Vec::new();
         for r in rows {
-            // `/api/club/map` is a club reader and must never include club-less flights.
             let Some(ref row_club_id) = r.club_id else {
                 continue;
             };
@@ -214,8 +211,6 @@ impl ClubDb {
     ) -> Option<FlightRow> {
         let flight = self.get_flight(flight_id).await?;
         let vis = FlightVisibility::parse(&flight.visibility)?;
-        // Club-less flights (`club_id IS NULL` / `aircraft_id IS NULL`) are strictly owner-only:
-        // never visible to another account, a club admin, or anonymous callers.
         let club_id: Option<String> = if flight.aircraft_id.is_some() {
             self.flight_aircraft_club_id(flight_id).await
         } else {
@@ -236,8 +231,6 @@ impl ClubDb {
                 status: PilotStatus::Approved,
                 ..
             } => {
-                // Personal pilots (club_id IS NULL) must never fall back to the flight's club
-                // or default_club_id.
                 let vc = self.pilot_club_id_opt(id).await.ok().flatten()?;
                 Some(vc)
             }
@@ -343,7 +336,6 @@ impl ClubDb {
                 status: PilotStatus::Approved,
                 ..
             } => {
-                // Personal pilots (club_id IS NULL) are not club members; never fall back to default_club_id.
                 let Some(club) = self.pilot_club_id_opt(id).await.ok().flatten() else {
                     return Vec::new();
                 };
@@ -445,9 +437,6 @@ impl ClubDb {
                 }
                 continue;
             }
-            // Club-less public flights (`club_id IS NULL`, verified non-suspended owner):
-            // strictly geo-bounded around the club base and gated by fail-closed 300 ft AGL floor.
-            // Never merged into own-club `dedupe_by_tail` and always emitted with `tailSource = "pilot"`.
             if r.club_id.is_none()
                 && !r.is_club_aircraft
                 && r.clubless_public_eligible
@@ -513,21 +502,6 @@ impl ClubDb {
         )
     }
 
-    /// Returns live `public` flights from OTHER active clubs and verified, non-suspended club-less
-    /// pilots within the viewing club's configured radius of its base aerodrome, strictly when
-    /// `clubs.show_nearby_public` is `true` and the club has valid base coordinates.
-    ///
-    /// - Never uses `default_club_id`.
-    /// - Never returns `private` or other clubs' `club`-only flights.
-    /// - Excludes suspended, pending/unverified, and deleted clubs, as well as unverified or
-    ///   suspended club-less owners.
-    /// - Respects `show_pilot_name_public`; never exposes `pilot_id`.
-    /// - Emits `tailSource = "club"` (with `clubName`/`clubSlug`) for club aircraft and
-    ///   `tailSource = "pilot"` (without club metadata) for club-less flights; free-text
-    ///   `tail_text` is never resolved against `aircraft`.
-    /// - Applies the viewing club's public altitude filter to other-club flights, and ALWAYS
-    ///   applies a fail-closed AGL floor (`>= 300` ft AGL) to club-less flights.
-    /// - Hard SQL candidate `LIMIT 500`, then capped at `MAX_NEARBY_PUBLIC_FLIGHTS` (30), nearest first.
     pub async fn nearby_public_positions_for_club(
         &self,
         own_club_id: &str,

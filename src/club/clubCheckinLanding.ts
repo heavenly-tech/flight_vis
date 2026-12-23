@@ -147,10 +147,8 @@ async function loadConfig(): Promise<void> {
   if (cfg.intentUrl) {
     intentBtn.href = cfg.intentUrl;
     intentBtn.textContent = t("checkin.openApp");
-    
-    // If we have a claimToken, update the URL to use it
+
     if (cfg.claimToken && paths?.token) {
-      // Replace the token in the URL with the claimToken for future page loads
       const newUrl = `/c/${encodeURIComponent(paths.slug)}/q/${encodeURIComponent(cfg.claimToken)}`;
       window.history.replaceState({}, "", newUrl);
     }
@@ -168,15 +166,12 @@ async function loadConfig(): Promise<void> {
     appLink.href = safeAppPath;
   }
 
-  // Try to fetch app release info
   const appRelease = await fetchAppRelease();
 
-  // Determine which release info to use
   let releaseAvailable = false;
   let apkUrl = "/app/flightvis.apk";
 
   if (appRelease) {
-    // Use app release info if available
     renderReleaseInfo(
       { version: appVersionEl, note: appReleaseNoteEl },
       appRelease,
@@ -185,7 +180,6 @@ async function loadConfig(): Promise<void> {
     releaseAvailable = appRelease.available && appRelease.apkUrl.length > 0;
     apkUrl = appRelease.apkUrl;
   } else {
-    // Fall back to landing config
     releaseAvailable =
       cfg.releaseAvailable === true && typeof cfg.apkUrl === "string" && cfg.apkUrl.length > 0;
     apkUrl = cfg.apkUrl ?? "/app/flightvis.apk";

@@ -1,7 +1,3 @@
-/**
- * Pure v1 JS bridge protocol parser, validator, flight state merger, and outbound emitter
- * for `/embed/3d?ui=mobile&v=1`. Treats all inbound payloads as untrusted input.
- */
 
 export const BRIDGE_PROTOCOL_VERSION = 1 as const;
 export const MAX_FLIGHTS = 50;
@@ -153,7 +149,6 @@ function parseFlightInput(raw: unknown): BridgeFlightInput | null {
     if (alt === null) {
       cleanAlt = null;
     } else if (isFiniteNumber(alt)) {
-      // Drop points whose altitude falls outside [-500, 20000] m without rejecting the batch.
       if (alt < MIN_ALT_M || alt > MAX_ALT_M) continue;
       cleanAlt = alt;
     } else {
@@ -324,7 +319,6 @@ export function parseBridgeMessage(raw: unknown): ParseBridgeResult {
   }
 }
 
-/** Reads the inbound `type` field without validating the full message. */
 export function bridgeInboundTypeOf(raw: unknown): string | null {
   let obj: unknown = raw;
   if (typeof raw === "string") {
@@ -456,7 +450,6 @@ export function applyFlightsUpdate(
     return { flights: next, added, updated, appendedStrictly, removed };
   }
 
-  // Delta mode: merge into existing flights and respect the 50-flight cap.
   const next = new Map<string, StoredFlight>();
   for (const [id, flight] of current.entries()) {
     next.set(id, flight);
@@ -511,7 +504,6 @@ export function emitBridgeEvent(
     try {
       host.FvBridge.postMessage(serialized);
     } catch {
-      /* isolate host channel exceptions */
     }
   }
   if (typeof host.dispatchEvent === "function" && typeof CustomEvent !== "undefined") {

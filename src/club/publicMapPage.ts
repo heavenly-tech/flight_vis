@@ -230,7 +230,6 @@ async function refresh(): Promise<void> {
   }
 }
 
-// Kick off i18n and initial map fetch in parallel so club name + map show immediately.
 const [_, initial, signedInNow] = await Promise.all([
   startClubPage({ persistUser: false }),
   fetchMapData(),

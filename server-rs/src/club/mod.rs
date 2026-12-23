@@ -1,4 +1,3 @@
-//! Flight-club registry: pilot auth, checkouts, shared live map.
 mod access_request;
 mod account_routes;
 mod admin_membership_routes;

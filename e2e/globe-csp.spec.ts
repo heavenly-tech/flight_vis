@@ -38,8 +38,6 @@ test.describe("production CSP globe", () => {
     });
     const { consoleErrors, pageErrors } = installCspObservers(page);
     await page.goto(hooksUrl("/"));
-    // Bare / polls nearby public flights and falls back to the demo sample.
-    // The empty state is only for a slug that does not resolve.
     await expect(page.locator("#globe-empty")).toBeHidden();
     await expect(page.locator("#demo-banner")).toBeVisible({ timeout: 90_000 });
     await expect(page.locator("#flight-name")).not.toHaveText(/Loading|Cargando/, {

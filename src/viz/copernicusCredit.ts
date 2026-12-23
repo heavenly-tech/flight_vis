@@ -1,6 +1,5 @@
 import { t } from "../i18n/index";
 
-/** GLO-90 licence line. Lives in the map footer next to the imagery credit. */
 export function mountCopernicusDemCredit(container: ParentNode): HTMLElement {
   const existing = container.querySelector<HTMLElement>("[data-copernicus-dem-credit]");
   const line = existing ?? document.createElement("div");

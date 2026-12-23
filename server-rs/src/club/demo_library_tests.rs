@@ -1,5 +1,3 @@
-//! Per-account demo library seeding (marker + GPX import pipeline).
-
 use super::db::now_ms;
 use super::demo_library::{
     load_demo_gpx_bytes, try_seed_account_demo, DemoSeedOutcome, DEMO_IMPORT_CLIENT_UUID,

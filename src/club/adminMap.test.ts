@@ -84,7 +84,6 @@ describe("club danger zone (delete club)", () => {
     input.dispatchEvent(new Event("input"));
     expect(btn.disabled).toBe(false);
 
-    // Renaming slug invalidates confirmation until admin types the new slug.
     ctrl.updateSlug("nuevo-club");
     expect(btn.disabled).toBe(true);
     expect(document.querySelector("#club-delete-slug-expected")?.textContent).toBe("nuevo-club");

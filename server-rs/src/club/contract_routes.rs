@@ -1,5 +1,3 @@
-//! Stable HTTP aliases expected by flightvis-client (I-5).
-
 use crate::club::auth_routes::{post_guest, post_magic_link};
 use crate::AppState;
 use axum::{

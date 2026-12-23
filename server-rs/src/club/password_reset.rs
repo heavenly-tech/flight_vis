@@ -1,11 +1,3 @@
-//! Forgotten-password recovery for accounts that already have a password.
-//!
-//! The request always answers with the same JSON (or the same redirect) after the
-//! same work: a dummy password verify, a 32-byte token, its SHA-256, an account
-//! lookup, and one write. Only a verified account with a non-empty password hash
-//! keeps the token and gets the email. SMTP delivery is spawned so the response
-//! time does not wait on the mail server.
-
 use crate::club::auth::{self, new_session_id};
 use crate::club::db::now_ms;
 use crate::club::db_account::{PasswordResetError, PasswordResetView, PASSWORD_RESET_TTL_MS};
@@ -35,8 +27,6 @@ const PRESESSION_COOKIE: &str = "__Host-fv_pwreset";
 const CSRF_SALT: &[u8] = b"flight-vis-password-reset-csrf-v1";
 const PRESESSION_CAP: usize = 1024;
 
-/// `/recuperar` is one path segment. An unknown segment is served as the globe
-/// SPA, so this route and `/auth/web/password-reset` stay on the strict CSP table.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(REQUEST_PATH, get(get_request_page))

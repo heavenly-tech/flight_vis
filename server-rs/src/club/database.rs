@@ -2,7 +2,6 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use std::{env, path::Path, time::Duration};
 
-/// Minimum Postgres major version supported in production and CI (no extensions required).
 #[allow(dead_code)]
 pub const MIN_POSTGRES_MAJOR: u32 = 18;
 
@@ -59,7 +58,6 @@ fn pg_password() -> Result<Option<String>, DbConnectError> {
     Ok(None)
 }
 
-/// Percent-encode userinfo for a postgres URL (minimal set).
 fn urlencode_userinfo(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -73,7 +71,6 @@ fn urlencode_userinfo(s: &str) -> String {
     out
 }
 
-/// Build `postgres://user:pass@host:port/db` from heavenly-style env (password file supported).
 pub fn database_url_from_pg_env() -> Result<Option<String>, DbConnectError> {
     let host = match env::var("PGHOST") {
         Ok(h) if !h.trim().is_empty() => h.trim().to_string(),
@@ -152,7 +149,6 @@ pub async fn connect_pool() -> Result<PgPool, DbConnectError> {
 #[cfg(test)]
 static TEST_MIGRATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Serializes the NOSUPERUSER owner-migration smoke test (shared `flight_vis_owner_test` DB).
 #[cfg(test)]
 static TEST_PG_INTEGRATION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -162,7 +158,6 @@ pub(crate) async fn acquire_test_pg_integration_lock() -> tokio::sync::MutexGuar
     TEST_PG_INTEGRATION_LOCK.lock().await
 }
 
-/// Migrated template DB name + maintenance URL, shared across parallel `open_test` calls.
 #[cfg(test)]
 struct TestPgTemplate {
     template_name: String,
@@ -191,8 +186,6 @@ fn parse_database_url(raw: &str) -> Result<url::Url, DbConnectError> {
 
 #[cfg(test)]
 async fn connect_pool_url(url: &str, max_connections: u32) -> Result<PgPool, DbConnectError> {
-    // CI under host load (docker build + parallel pipelines) can stall Postgres
-    // briefly while TEMPLATE clones run; 5s timed out too often as PoolTimedOut.
     let pool = PgPoolOptions::new()
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(30))
@@ -201,7 +194,6 @@ async fn connect_pool_url(url: &str, max_connections: u32) -> Result<PgPool, DbC
     Ok(pool)
 }
 
-/// Advisory lock key for cross-process template init (nextest = one process per test).
 #[cfg(test)]
 const TEST_PG_TEMPLATE_LOCK_KEY: i64 = 872_014_455;
 
@@ -223,7 +215,6 @@ async fn template_is_ready(maint: &PgPool, template_name: &str) -> Result<bool, 
 async fn ensure_test_pg_template() -> Result<&'static TestPgTemplate, DbConnectError> {
     TEST_PG_TEMPLATE
         .get_or_try_init(|| async {
-            // Snapshot URL under env lock so DATABASE_URL mutation tests cannot race init.
             let base_raw = {
                 let _g = env_lock();
                 resolve_database_url()?
@@ -233,7 +224,6 @@ async fn ensure_test_pg_template() -> Result<&'static TestPgTemplate, DbConnectE
             let template_name = "flight_vis_test_template";
             let maint = connect_pool_url(&maint_url, 2).await?;
 
-            // Coordinate across nextest worker processes.
             sqlx::query("SELECT pg_advisory_lock($1)")
                 .bind(TEST_PG_TEMPLATE_LOCK_KEY)
                 .execute(&maint)
@@ -249,7 +239,6 @@ async fn ensure_test_pg_template() -> Result<&'static TestPgTemplate, DbConnectE
                 ))
                 .execute(&maint)
                 .await;
-                // Clear IS_TEMPLATE so DROP is allowed if a partial template exists.
                 let _ = sqlx::query(&format!(
                     "ALTER DATABASE \"{template_name}\" WITH IS_TEMPLATE false ALLOW_CONNECTIONS true"
                 ))
@@ -265,7 +254,6 @@ async fn ensure_test_pg_template() -> Result<&'static TestPgTemplate, DbConnectE
                     .await?;
 
                 let template_url = postgres_url_with_db(&base_url, template_name)?;
-                // ALLOW_CONNECTIONS must be true while migrating.
                 let template_pool = connect_pool_url(&template_url, 2).await?;
                 {
                     let _migrate_guard = TEST_MIGRATE_LOCK.lock().await;
@@ -306,7 +294,6 @@ async fn ensure_test_pg_template() -> Result<&'static TestPgTemplate, DbConnectE
         .await
 }
 
-/// Lease for a per-test database cloned from the migrated template.
 #[cfg(test)]
 pub(crate) struct TestPgLease {
     db_name: String,
@@ -326,8 +313,6 @@ impl Drop for TestPgLease {
     fn drop(&mut self) {
         let db_name = self.db_name.clone();
         let maint_url = self.maint_url.clone();
-        // Do not pool.close() here: ClubDb still holds a clone of the same PgPool, and
-        // close() would wait forever for that clone. DROP … WITH (FORCE) terminates backends.
         let _ = self.pool.take();
         let _ = std::thread::spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
@@ -351,7 +336,6 @@ impl Drop for TestPgLease {
     }
 }
 
-/// Create an isolated Postgres database (TEMPLATE clone) for one integration test.
 #[cfg(test)]
 pub(crate) async fn open_isolated_test_pool() -> Result<TestPgLease, DbConnectError> {
     let template = ensure_test_pg_template().await?;
@@ -378,7 +362,6 @@ pub(crate) async fn open_isolated_test_pool() -> Result<TestPgLease, DbConnectEr
 pub async fn run_migrations(pool: &PgPool) -> Result<(), DbConnectError> {
     #[cfg(test)]
     let _migrate_guard = TEST_MIGRATE_LOCK.lock().await;
-    // Staging may apply PR #78's 000042 (drop webauthn) before this branch's 000043 lands in git.
     sqlx::migrate!("./migrations")
         .set_ignore_missing(true)
         .run(pool)
@@ -386,7 +369,6 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), DbConnectError> {
         .map_err(|e| DbConnectError::Sqlx(sqlx::Error::Migrate(Box::new(e))))
 }
 
-/// Postgres for integration tests (CI sets DATABASE_URL). Prefer `open_isolated_test_pool`.
 #[cfg(test)]
 #[allow(dead_code)]
 pub async fn open_test_pool() -> Result<PgPool, DbConnectError> {
@@ -462,7 +444,6 @@ mod tests {
         }
     }
 
-    /// CI runs this with `DATABASE_URL=postgres://flightvis:…/flight_vis_owner_test` after creating the NOSUPERUSER role.
     #[test]
     fn sqlx_applies_pending_migrations_in_version_order() {
         let migrator = sqlx::migrate!("./migrations");

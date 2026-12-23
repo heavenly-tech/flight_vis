@@ -1,8 +1,3 @@
-//! Flight disk store with behavior parity to the Node implementation:
-//! same slug rules, meta.json schema, error shapes, and sort order.
-//! Writes go through temp-file + rename and are serialized by a global
-//! mutex (Node interleaves async handlers the same way; serializing keeps
-//! read-modify-write paths like rename/overwrite race-free).
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     collections::HashSet,
@@ -83,8 +78,6 @@ pub struct FlightMeta {
     pub trim_end_ms: Option<i64>,
     #[serde(default)]
     pub tags: Vec<serde_json::Value>,
-    // Kept on disk always, but omitted from API responses while empty so
-    // payloads stay byte-identical to Node until videos exist (phase 4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub videos: Vec<serde_json::Value>,
     #[serde(rename = "updatedAt")]
@@ -150,7 +143,6 @@ pub struct RenameBody {
 
 pub fn normalize_slug(input: &str) -> String {
     let lower = input.trim().to_lowercase();
-    // NFKD then strip combining marks, mirroring String.prototype.normalize.
     let decomposed: String = unicode_normalization::UnicodeNormalization::nfkd(lower.chars())
         .filter(|ch| !('\u{0300}'..='\u{036f}').contains(ch))
         .collect();
@@ -198,7 +190,6 @@ pub fn is_valid_slug(slug: &str) -> bool {
     true
 }
 
-/// Mirrors `/\.[^.]+$/`: strip a trailing dot plus one-or-more non-dots.
 fn strip_extension(file_name: &str) -> &str {
     match file_name.rfind('.') {
         Some(idx) => {
@@ -260,7 +251,6 @@ pub fn allocate_slug(
     Err(StoreError::status(409, "Could not allocate slug"))
 }
 
-/// Current UTC time formatted like `Date.prototype.toISOString()`.
 pub fn now_iso() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let now = SystemTime::now()
@@ -271,7 +261,6 @@ pub fn now_iso() -> String {
 }
 
 fn iso_from_unix_ms(ms: i64) -> String {
-    // Howard Hinnant's civil-from-days algorithm.
     let days = ms.div_euclid(86_400_000);
     let ms_of_day = ms.rem_euclid(86_400_000);
     let z = days + 719_468;
@@ -309,8 +298,6 @@ impl Store {
         self.flights_dir.join(slug)
     }
 
-    /// Read-modify-write of meta.json under the write lock. Used for video
-    /// record transitions; returns 404 when the flight is missing.
     pub(crate) async fn update_meta(
         &self,
         slug: &str,
@@ -521,8 +508,6 @@ impl Store {
         let _guard = self.write_lock.lock().await;
         if requested != from_slug {
             if self.exists(&requested) && body.overwrite != Some(true) {
-                // Node attaches the slug to the error object but the response
-                // only carries `{ error }`, so neither do we.
                 return Err(StoreError::status(409, "exists"));
             }
             if self.exists(&requested) && body.overwrite == Some(true) {

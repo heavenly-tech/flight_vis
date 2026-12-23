@@ -112,16 +112,13 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     const pilotsBadge = document.querySelector<HTMLSpanElement>("#admin-nav-pilots-badge")!;
     expect(document.querySelectorAll("#pending-pilots li.pending-pilot-row")).toHaveLength(1);
     expect(document.querySelectorAll("#list article")).toHaveLength(2);
-    // Solicitudes badge sums pending pilots (1) + pending access requests (2) = 3.
     expect(pageBadge.hidden).toBe(false);
     expect(pageBadge.textContent).toBe("3");
     expect(navBadge.hidden).toBe(false);
     expect(navBadge.textContent).toBe("3");
-    // Pilotos nav badge stays hidden (pending pilots belong to Solicitudes).
     expect(pilotsBadge.hidden).toBe(true);
     expect(document.querySelector("#list")?.textContent).toContain("Matrícula CC-AAA · tipo C152");
 
-    // Approve pending pilot -> POSTs "{}" and updates counts to 2 + shows empty state.
     document
       .querySelector<HTMLButtonElement>('#pending-pilots li[data-pilot-id="pilot-p1"] .btn-approve')!
       .click();
@@ -134,7 +131,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
       t("club.admin.noPendingPilots"),
     );
 
-    // Open reject dialog -> cancel does not reject or call window.prompt
     const dialog = document.querySelector<HTMLDialogElement>("#reject-dialog")!;
     const rejectBtn = document.querySelector<HTMLButtonElement>('article[data-request-id="req-1"] .btn-reject')!;
     rejectBtn.click();
@@ -144,7 +140,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     expect(dialog.hasAttribute("open")).toBe(false);
     expect(rejected).toEqual([]);
 
-    // Open again, enter reason, submit -> POSTs reason and updates both badges to 1
     rejectBtn.click();
     document.querySelector<HTMLTextAreaElement>("#reject-reason")!.value = "Falta chequeo anual";
     document
@@ -276,7 +271,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     const ctrl = mountAdminPilots();
     await ctrl.refresh();
 
-    // Pending membership is excluded from Membresías; notice links to Solicitudes.
     const rows = document.querySelectorAll<HTMLDivElement>(".mem-row");
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("Piloto · Activo");
@@ -289,7 +283,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     expect(notice.textContent).toContain("1 piloto espera aprobación en Solicitudes.");
     expect(notice.querySelector("a")?.getAttribute("href")).toBe("/club-admin-requests.html");
 
-    // Ratings chips & Habilitar link on p-1 (expired PA28 excluded); empty ratings state on p-2.
     const p1Chips = [...rows[0].querySelectorAll(".rating-chip")].map((el) => el.textContent);
     expect(p1Chips).toEqual([`C152 · ${t("admin.checkouts.allTails")}`, "DA20 · CC-XYZ"]);
     expect(rows[0].querySelector<HTMLAnchorElement>(".rating-link")?.getAttribute("href")).toBe(
@@ -301,7 +294,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
       "/club-admin-checkouts.html?pilot=p-2",
     );
 
-    // Invite pilot (default) -> sends { email, role: "pilot" } and shows pilot success copy.
     const emailInput = document.querySelector<HTMLInputElement>("#invite-email")!;
     const roleSelect = document.querySelector<HTMLSelectElement>("#invite-role")!;
     const inviteStatus = document.querySelector<HTMLParagraphElement>("#invite-status")!;
@@ -313,7 +305,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     expect(inviteBodies[0]).toEqual({ email: "piloto@club.cl", role: "pilot" });
     expect(emailInput.value).toBe("");
 
-    // Invite admin -> sends { email, role: "admin" } and shows admin success copy.
     roleSelect.value = "admin";
     emailInput.value = "admin2@club.cl";
     document
@@ -322,7 +313,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     await vi.waitFor(() => expect(inviteStatus.textContent).toBe(t("club.admin.inviteSentAdmin")));
     expect(inviteBodies[1]).toEqual({ email: "admin2@club.cl", role: "admin" });
 
-    // Invite error is shown with role="alert" and error class, not success copy.
     failNextInvite = true;
     emailInput.value = "nuevo@club.cl";
     document
@@ -334,7 +324,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     expect(inviteStatus.textContent).toBe(t("api.dbError"));
     expect(emailInput.value).toBe("nuevo@club.cl");
 
-    // Quitar acceso opens confirmation dialog -> cancel keeps membership -> confirm removes it.
     const removeDialog = document.querySelector<HTMLDialogElement>("#remove-dialog")!;
     const removeBtn = document.querySelector<HTMLButtonElement>(
       '.mem-row[data-membership-id="mem-1"] .btn-remove-access',
@@ -485,7 +474,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     expect(tailItems[1].textContent).toContain("CC-BBB · DA20 · Inactiva");
     expect(tailItems[1].querySelector("button")?.textContent).toBe("Activar");
 
-    // Submitting keeps POST body shape and preserves selected type across refresh.
     document.querySelector<HTMLInputElement>("#tail-input")!.value = "CC-CCC";
     typeSelect.value = "DA20";
     document
@@ -495,7 +483,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     expect(posted[0]).toEqual({ tail: "CC-CCC", type: "DA20", active: true });
     expect(typeSelect.value).toBe("DA20");
 
-    // Empty types -> disables select + submit and displays hint link to Tipos.
     types = [];
     await tailsCtrl.refresh();
     expect(typeSelect.disabled).toBe(true);
@@ -504,7 +491,6 @@ describe("admin consoles (requests, pilots, tails, types)", () => {
     expect(hint.textContent).toBe("Primero crea un tipo en Tipos.");
     expect(hint.querySelector("a")?.getAttribute("href")).toBe("/club-admin-types.html");
 
-    // Tipos list also uses aligned rows and empty state.
     document.body.innerHTML = `
       <form id="form">
         <input id="code" />

@@ -34,8 +34,6 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
 
     await stubArcgisTiles(page);
 
-    // Isolate per-test persisted tails while forwarding GET/POST to the real backend so
-    // parallel --repeat-each workers never race on the shared demo admin row.
     let storedTails: string[] = [];
     await page.route("**/api/admin/map/tails", async (route) => {
       const res = await route.fetch();
@@ -64,12 +62,10 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
     try {
       await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
 
-      // Updated tailFilterHint copy
       await expect(page.locator('[data-i18n="admin.tailFilterHint"]')).toHaveText(
         "Las matrículas seleccionadas filtran esta vista y la pantalla del club.",
       );
 
-      // Live 2D map renders at the top with tiles
       const mapEl = page.locator('[data-testid="admin-map"]');
       await expect(mapEl).toBeVisible({ timeout: 15_000 });
       const mapBox = await mapEl.boundingBox();
@@ -80,13 +76,11 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
         .poll(() => mapEl.locator("img[data-tile]").count(), { timeout: 10_000 })
         .toBeGreaterThan(0);
 
-      // Empty state shows when no aircraft are flying
       const liveEmpty = page.locator("#live-empty");
       await expect(liveEmpty).toBeVisible();
       await expect(liveEmpty).toHaveText("No hay aeronaves en vuelo en este momento.");
       await expect(page.locator("#live li")).toHaveCount(0);
 
-      // Map / settings / pantalla tabs (settings moved to dedicated page)
       await expect(page.locator("#kiosk-card")).toHaveCount(0);
       const clubTabs = page.locator("nav.admin-club-tabs");
       await expect(clubTabs).toBeVisible();
@@ -102,7 +96,6 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       expect(mapSectionBox.y).toBeLessThan(tailsSectionBox.y);
       await expect(page.locator("#club-settings")).toHaveCount(0);
 
-      // Tail checkboxes load and quick buttons work
       const checkboxes = page.locator('#ticks input[type="checkbox"]');
       await expect.poll(() => checkboxes.count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
 
@@ -116,7 +109,6 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
         await expect(checkboxes.nth(i)).toBeChecked();
       }
 
-      // Uncheck the first tail and wait > 5s (at least one 5s poll) -> must STAY unchecked!
       const firstCb = checkboxes.first();
       const uncheckedTail = await firstCb.inputValue();
       const pollsBefore = liveMapPollCount;
@@ -127,21 +119,18 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
       expect(liveMapPollCount).toBeGreaterThan(pollsBefore);
       await expect(firstCb).not.toBeChecked();
 
-      // Save selection -> shows "Selección guardada." with role="status"
       await page.locator("#save").click();
       const tailsMsg = page.locator("#tails-msg");
       await expect(tailsMsg).toHaveAttribute("role", "status");
       await expect(tailsMsg).toHaveText("Selección guardada.", { timeout: 10_000 });
       await expect(page.locator(`#ticks input[value="${uncheckedTail}"]`)).not.toBeChecked();
 
-      // Reload -> confirm persistence from backend DB
       await page.reload({ waitUntil: "networkidle" });
       await expect(page.locator(`#ticks input[value="${uncheckedTail}"]`)).not.toBeChecked();
       for (let i = 1; i < count; i++) {
         await expect(checkboxes.nth(i)).toBeChecked();
       }
     } finally {
-      // Restore demo admin's tail filter so other specs see all tails.
       await page.request.post("/api/admin/map/tails", { data: { tails: [] } });
     }
   });
@@ -174,12 +163,10 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
 
     await page.goto("/club-admin-map.html", { waitUntil: "networkidle" });
 
-    // Live aircraft marker + list render when aircraft is flying
     await expect(page.locator('[data-testid="admin-map"] [data-marker="aircraft"][data-tail="N101"]')).toBeVisible();
     await expect(page.locator("#live li")).toHaveText(["N101 · Demo Pilot"]);
     await expect(page.locator("#live-empty")).toBeHidden();
 
-    // Top "Abrir pantalla del club" link opens /c/demo/screen in a new window with rel=noopener
     const topKioskLink = page.locator("a[data-open-kiosk-link]");
     await expect(topKioskLink).toBeVisible();
     await expect(topKioskLink).toHaveText("Abrir pantalla del club");
@@ -187,7 +174,6 @@ test.describe("admin live map, tail filter persistence, and kiosk links", () => 
     await expect(topKioskLink).toHaveAttribute("target", "_blank");
     await expect(topKioskLink).toHaveAttribute("rel", "noopener");
 
-    // Display activation token UI is completely gone
     await expect(page.locator("#kiosk-card")).toHaveCount(0);
     await expect(page.locator("#btn-kiosk")).toHaveCount(0);
     await expect(page.locator("#kiosk-display-token")).toHaveCount(0);

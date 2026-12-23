@@ -1,8 +1,5 @@
-//! Helpers for safe request logging (never log raw magic-link tokens).
-
 use axum::{body::Body, extract::Request, middleware::Next, response::Response};
 
-/// Query keys redacted from logged URIs.
 const SENSITIVE_QUERY_KEYS: &[&str] = &["token", "nonce", "csrf", "secret", "key"];
 
 pub fn redact_sensitive_query(uri: &str) -> String {

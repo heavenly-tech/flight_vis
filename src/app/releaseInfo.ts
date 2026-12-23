@@ -39,7 +39,6 @@ export function renderReleaseInfo(
   data: AppRelease,
   versionLabel: (v: string) => string,
 ): void {
-  // Version
   if (data.version && typeof data.version === "string" && data.version.trim() !== "") {
     els.version.textContent = versionLabel(data.version);
     els.version.hidden = false;
@@ -47,7 +46,6 @@ export function renderReleaseInfo(
     els.version.hidden = true;
   }
 
-  // Release note
   const note = releaseNoteText(data);
   if (note !== null) {
     renderMarkdownInto(els.note, note);

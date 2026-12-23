@@ -1,6 +1,5 @@
 use serde::Serialize;
 
-/// Chile club tail format: `CC-` plus exactly three alphanumeric characters (uppercased).
 pub fn normalize_tail(input: &str) -> Result<String, &'static str> {
     let t = input.trim().to_uppercase();
     let ok = t.len() == 6

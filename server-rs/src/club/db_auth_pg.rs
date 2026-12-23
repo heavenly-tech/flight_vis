@@ -18,7 +18,6 @@ pub enum MagicConsumeError {
     Expired,
     Used,
     ClubUnavailable,
-    /// App-bound token: caller sent a nonce that does not match (token not consumed).
     NonceMismatch,
 }
 
@@ -583,9 +582,6 @@ impl ClubDb {
         .flatten()
     }
 
-    /// Create a guest pilot for handoff without creating a session
-    /// This is used when a QR token is scanned in the browser and we need to create
-    /// a guest pilot that will be re-scoped to the club when the app submits the checkin
     pub async fn create_guest_for_handoff(
         &self,
         club_id: &str,
@@ -610,7 +606,6 @@ impl ClubDb {
         Ok(guest_pilot_id)
     }
 
-    /// Open a guest session for an existing guest pilot so the browser landing can claim it.
     pub async fn create_guest_session_for_pilot(
         &self,
         club_id: &str,

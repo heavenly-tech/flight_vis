@@ -226,4 +226,3 @@ export function mountAdminRequests(): AdminRequestsController {
 
   return { refresh };
 }
-

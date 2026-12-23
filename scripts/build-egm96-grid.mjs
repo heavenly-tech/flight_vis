@@ -1,7 +1,4 @@
-/**
- * Builds a 0.25° EGM96 undulation grid from NGA sample data (egm96-universal dev tool).
- * Output: public/geoid/egm96-025deg.bin + egm96-025deg.json
- */
+
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";

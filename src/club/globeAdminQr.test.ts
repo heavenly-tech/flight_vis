@@ -100,7 +100,6 @@ describe("clampOverlayRect", () => {
   });
 
   it("clamps to max size when rect exceeds MAX_OVERLAY_SIZE", () => {
-    // Use a larger viewport so MAX_OVERLAY_SIZE is the limiting factor
     const largeViewport = { width: 2000, height: 2000 };
     const rect = { x: 100, y: 100, width: MAX_OVERLAY_SIZE + 100, height: MAX_OVERLAY_SIZE + 100 };
     const result = clampOverlayRect(rect, largeViewport, minSize);

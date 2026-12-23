@@ -93,7 +93,6 @@ impl ClubDb {
         false
     }
 
-    /// Staff or admin may approve pilot check-ins; full admin APIs stay admin-only.
     pub async fn require_club_checkin_approver(
         &self,
         pilot_id: &str,
@@ -125,7 +124,6 @@ impl ClubDb {
             .is_some_and(|r| r == "superadmin")
     }
 
-    /// Account `global_role`, pilot `global_role`, or legacy env allowlist on verified approved pilot.
     pub async fn is_platform_superadmin(
         &self,
         pilot_id: &str,
@@ -160,7 +158,6 @@ impl ClubDb {
         crate::club::superadmin::is_superadmin_email(env_allowlist, &email)
     }
 
-    /// Live, email-verified, and not suspended.
     pub fn club_is_operational(row: &ClubPublicRow) -> bool {
         Self::is_public_verified(row)
     }
@@ -191,7 +188,6 @@ impl ClubDb {
         Some((row.try_get(0).ok()?, row.try_get(1).ok()?))
     }
 
-    /// Active `admin` membership only (not staff).
     pub async fn require_active_club_admin_role(
         &self,
         pilot_id: &str,

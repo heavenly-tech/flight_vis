@@ -4,7 +4,6 @@ export function liveResourcePath(id: string, kind: "fixes" | "stream"): string {
   return `/api/live/${encodeURIComponent(id)}/${kind}`;
 }
 
-/** Absent or unknown `source` stays `legacy` so current main responses keep working. */
 export function normalizeLiveSource(raw: unknown): LiveSource {
   return raw === "flight" ? "flight" : "legacy";
 }

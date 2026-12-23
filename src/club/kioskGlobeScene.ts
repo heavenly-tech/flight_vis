@@ -49,7 +49,6 @@ import type { KioskViewResult } from "./kioskMapView";
 export { KIOSK_GLOBE_FOLLOW_IDLE_MS };
 
 const FOLLOW_PITCH_RAD = CesiumMath.toRadians(-40);
-/** Wider overview so club base and surrounding relief read like prod kiosk TV. */
 const BASE_RANGE_M = 24_000;
 const FOCUS_RANGE_M = 4_200;
 const OVERVIEW_MIN_RANGE_M = 20_000;

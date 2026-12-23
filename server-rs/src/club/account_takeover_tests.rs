@@ -1,5 +1,3 @@
-//! C1: account signup / password must not hijack magic-only or invited emails.
-
 use crate::club::auth::hash_password;
 use crate::club::db::LoginError;
 use crate::club::{auth, auth::new_id, db::now_ms, ClubDb};

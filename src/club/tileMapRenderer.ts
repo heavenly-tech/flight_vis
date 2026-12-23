@@ -1,8 +1,4 @@
-/**
- * Shared 2D Web-Mercator tile map renderer reusing kioskMapView math.
- * Used by public-map.html so it matches the kiosk map behavior (base aerodrome,
- * ~15 km view, fallback when no base, fit to active flights + base).
- */
+
 import { computeKioskView, latToTileY, lonToTileX } from "./kioskMapView";
 import {
   DEFAULT_TRAIL_MINUTES,
@@ -42,12 +38,6 @@ export function parseTailSource(raw: unknown): TailSource | undefined {
   return raw === "club" || raw === "pilot" ? raw : undefined;
 }
 
-/**
- * Returns the user-visible disambiguation label for an aircraft whose registration comes
- * from free-text pilot input (`tailSource === "pilot"`) or from another club
- * (`otherClub === true`, or legacy `nonClub === true`), or `null` for an aircraft belonging
- * to the viewed club.
- */
 export function aircraftSourceBadgeLabel(ac: {
   tailSource?: TailSource;
   nonClub?: boolean;
@@ -396,7 +386,6 @@ export function renderClubTileMap(
     });
   }
 
-  // Render non-club / other-club / pilot-entered markers first so own-club aircraft stay visually on top.
   const isSecondarySource = (ac: PublicMapAircraft) =>
     ac.nonClub === true || ac.otherClub === true || ac.tailSource === "pilot";
   const orderedMarkers = [

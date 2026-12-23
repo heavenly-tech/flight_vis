@@ -71,7 +71,6 @@ try {
   parseWithAwkOnly('["x", 1]');
   errors.push("awk path parse: expected non-string array to fail");
 } catch {
-  // expected
 }
 
 if (errors.length) {

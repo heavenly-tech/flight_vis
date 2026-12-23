@@ -318,11 +318,11 @@ describe("parseBridgeMessage", () => {
       flights: [
         sampleFlight({
           points: [
-            [1000, -33.4, -70.6, MIN_ALT_M - 0.1], // drop
-            [2000, -33.4, -70.6, MIN_ALT_M], // keep
-            [3000, -33.4, -70.6, null], // keep
-            [4000, -33.4, -70.6, MAX_ALT_M], // keep
-            [5000, -33.4, -70.6, MAX_ALT_M + 0.1], // drop
+            [1000, -33.4, -70.6, MIN_ALT_M - 0.1],
+            [2000, -33.4, -70.6, MIN_ALT_M],
+            [3000, -33.4, -70.6, null],
+            [4000, -33.4, -70.6, MAX_ALT_M],
+            [5000, -33.4, -70.6, MAX_ALT_M + 0.1],
           ],
         }),
       ],
@@ -380,7 +380,6 @@ describe("applyFlightsUpdate", () => {
       ],
     }).flights;
 
-    // Monotonic append
     const d1 = applyFlightsUpdate(base, {
       type: "flights",
       mode: "delta",
@@ -397,7 +396,6 @@ describe("applyFlightsUpdate", () => {
     expect(d1.appendedStrictly.has("f1")).toBe(true);
     expect(d1.flights.get("f1")?.points.map((p) => p[0])).toEqual([1000, 2000, 3000, 4000]);
 
-    // Out-of-order + duplicate timestamp replaces same-t point and sorts
     const d2 = applyFlightsUpdate(d1.flights, {
       type: "flights",
       mode: "delta",
@@ -420,7 +418,6 @@ describe("applyFlightsUpdate", () => {
       [4000, -33.42, -70.63, 1300],
     ]);
 
-    // Delta never exceeds MAX_FLIGHTS (50)
     const full50 = applyFlightsUpdate(new Map(), {
       type: "flights",
       mode: "full",

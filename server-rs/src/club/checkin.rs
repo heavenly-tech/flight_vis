@@ -5,9 +5,8 @@ use subtle::ConstantTimeEq;
 type HmacSha256 = Hmac<Sha256>;
 
 pub const CHECKIN_STEP_SEC: i64 = 30;
-pub const HANDOFF_TOKEN_TTL_SEC: i64 = 600; // 10 minutes
+pub const HANDOFF_TOKEN_TTL_SEC: i64 = 600;
 
-/// Es-CL (tú) message for a machine reason code. Never include tokens or ids.
 pub fn reason_message(reason: &str) -> &'static str {
     match reason {
         "expired_qr" => "El código QR expiró. Escanea el código que está en pantalla.",
@@ -26,12 +25,10 @@ pub fn reason_message(reason: &str) -> &'static str {
     }
 }
 
-/// Log only the machine reason code (never q-tokens, handoff tokens, session ids or bearers).
 pub fn log_reason(route: &str, reason: &str) {
     log::warn!("reason={reason} route={route}");
 }
 
-/// Prefix for handoff tokens to distinguish from QR tokens
 pub const HANDOFF_TOKEN_PREFIX: &str = "h1.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,12 +59,10 @@ pub fn token_digest(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
-/// Check if a token is a handoff token (starts with h1.)
 pub fn is_handoff_token(token: &str) -> bool {
     token.trim().starts_with(HANDOFF_TOKEN_PREFIX)
 }
 
-/// Parse the club_id from a handoff token (format: h1.{club_id}.{random_id})
 pub fn parse_handoff_token_club_id(token: &str) -> Option<String> {
     let token = token.trim();
     if !token.starts_with(HANDOFF_TOKEN_PREFIX) {
@@ -81,7 +76,6 @@ pub fn parse_handoff_token_club_id(token: &str) -> Option<String> {
     }
 }
 
-/// Club id embedded in a `v1.{club}.{step}.{sig}` token (no HMAC verify).
 pub fn parse_checkin_token_club_id(token: &str) -> Option<String> {
     let token = token.trim();
     let mut parts = token.splitn(4, '.');

@@ -164,14 +164,12 @@ test.describe("Admin data UX (es-CL)", () => {
 
     await page.goto("/club-admin-pilots.html", { waitUntil: "networkidle" });
 
-    // Updated nav labels (Item 17a) and Solicitudes badge includes pending pilot; Pilotos badge hidden.
     await expect(page.locator('a[href="/club-admin-kiosk-layout.html"]')).toHaveText(
       "Diseño de pantalla",
     );
     await expect(page.locator("#admin-nav-requests-badge")).toHaveText("1");
     await expect(page.locator("#admin-nav-pilots-badge")).toBeHidden();
 
-    // No "Pilotos pendientes" list on Pilotos; pending membership excluded; notice links to Solicitudes.
     await expect(page.locator("#pending")).toHaveCount(0);
     await expect(page.locator("#memberships .mem-row")).toHaveCount(2);
     await expect(page.locator("#memberships")).not.toContainText("Pedro Pendiente");
@@ -180,7 +178,6 @@ test.describe("Admin data UX (es-CL)", () => {
     await expect(notice).toContainText("1 piloto espera aprobación en Solicitudes.");
     await expect(notice.locator('a[href="/club-admin-requests.html"]')).toBeVisible();
 
-    // Invite card sends { email, role: "pilot" } by default and { email, role: "admin" } when selected.
     await expect(page.locator("#invite-section h2")).toHaveText("Invitar al club");
     await expect(page.locator("#invite-role")).toHaveValue("pilot");
     await page.locator("#invite-email").fill("nuevo-piloto@demo.test");
@@ -200,7 +197,6 @@ test.describe("Admin data UX (es-CL)", () => {
       { email: "nuevo-admin@demo.test", role: "admin" },
     ]);
 
-    // Ratings chips & empty state + Habilitar link -> navigates with ?pilot= and preselects.
     const anaRow = page.locator('.mem-row[data-membership-id="mem-1"]');
     await expect(anaRow.locator(".rating-chip")).toHaveText([
       "C152 · Todas las matrículas del tipo",
@@ -215,7 +211,6 @@ test.describe("Admin data UX (es-CL)", () => {
     await expect(page.locator("#pilot")).toHaveValue("pilot-ok-1");
     await expect(page.locator("#pending-pilot-warning")).toBeHidden();
 
-    // Pending pilot appears in Solicitudes ABOVE checkout requests and can be approved there.
     await page.goto("/club-admin-requests.html", { waitUntil: "networkidle" });
     const pendingBox = (await page.locator("#pending-pilots-section").boundingBox())!;
     const accessBox = (await page.locator("#access-requests-section").boundingBox())!;
@@ -302,7 +297,6 @@ test.describe("Admin data UX (es-CL)", () => {
     await expect(typeSelect).toHaveValue("DA20-C1");
     expect(savedBodies).toEqual([{ tail: "CC-BBB", type: "DA20-C1", active: true }]);
 
-    // Empty types -> disables select + submit and shows link to Tipos.
     types = [];
     await page.reload({ waitUntil: "networkidle" });
     await expect(typeSelect).toBeDisabled();
@@ -365,7 +359,6 @@ test.describe("Admin data UX (es-CL)", () => {
 
     await page.goto("/club-admin-checkouts.html?pilot=unknown-id", { waitUntil: "networkidle" });
 
-    // Unknown ?pilot= is ignored.
     const pilotSelect = page.locator("#pilot");
     await expect(pilotSelect).toHaveValue("");
     await expect(pilotSelect.locator("option")).toHaveText([
@@ -374,13 +367,11 @@ test.describe("Admin data UX (es-CL)", () => {
       "Luis Pendiente (luis@demo.test) · pendiente",
     ]);
 
-    // 2-column grid on desktop: Piloto and Tipo sit on the same row.
     const pilotBox = (await page.locator("#pilot").boundingBox())!;
     const typeBox = (await page.locator("#type").boundingBox())!;
     expect(Math.abs(pilotBox.y - typeBox.y)).toBeLessThanOrEqual(4);
     expect(typeBox.x).toBeGreaterThan(pilotBox.x + pilotBox.width - 1);
 
-    // Selecting pending pilot reveals role=alert warning with link to Solicitudes; submit stays enabled.
     await pilotSelect.selectOption("p-pend");
     const warning = page.locator("#pending-pilot-warning");
     await expect(warning).toBeVisible();
@@ -391,7 +382,6 @@ test.describe("Admin data UX (es-CL)", () => {
     await expect(warning.locator('a[href="/club-admin-requests.html"]')).toBeVisible();
     await expect(page.locator('#form button[type="submit"]')).toBeEnabled();
 
-    // Switching to approved pilot hides warning.
     await pilotSelect.selectOption("p-ok");
     await expect(warning).toBeHidden();
   });
@@ -523,7 +513,6 @@ test.describe("Admin data UX (es-CL)", () => {
       );
     }
 
-    // On checkouts at 390px, form stacks to 1 column (Tipo sits below Piloto).
     const pilotBox = (await page.locator("#pilot").boundingBox())!;
     const typeBox = (await page.locator("#type").boundingBox())!;
     expect(typeBox.y).toBeGreaterThan(pilotBox.y + pilotBox.height - 1);

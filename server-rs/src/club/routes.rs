@@ -1316,8 +1316,6 @@ fn parse_visibility(raw: Option<&str>) -> Result<FlightVisibility, &'static str>
     }
 }
 
-/// Shared gate for every server path that sets or transitions a flight's visibility to `public`.
-/// Rejects unverified pilots and guests with HTTP 403 `email_not_verified`.
 pub(crate) async fn ensure_can_set_public_visibility(
     db: &ClubDb,
     pilot_id: &str,
@@ -1334,8 +1332,6 @@ pub(crate) async fn ensure_can_set_public_visibility(
     ))
 }
 
-/// Clamp an implicit start-flight default that resolves to `Public` down to `Club` when the
-/// acting pilot/guest is not permitted to publish publicly, rather than failing the flight start.
 pub(crate) fn clamp_default_start_visibility(
     default_vis: FlightVisibility,
     can_set_public: bool,
@@ -1394,9 +1390,6 @@ pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<String> {
     }
 }
 
-/// Explicit actor resolution for owner-only flight mutation/listing endpoints that support
-/// both club pilots and club-less (personal) pilots. Kept separate from `viewer()` so
-/// club/admin/kiosk endpoints never implicitly resolve a personal pilot.
 pub(crate) async fn resolve_flight_owner_actor(
     state: &AppState,
     db: &ClubDb,
@@ -1436,7 +1429,6 @@ pub(crate) async fn resolve_flight_owner_actor(
                 Json(json!({ "error": "unauthorized" })),
             ));
         }
-        // If a session cookie is also attached, ensure it belongs to the same pilot or account.
         if let Some(acct_sess) = auth::parse_account_session_cookie(headers) {
             if let Some((acct, _)) = db.account_from_session(&acct_sess, now).await {
                 if ident.account_id.as_deref() != Some(acct.id.as_str()) {
@@ -1463,8 +1455,6 @@ pub(crate) async fn resolve_flight_owner_actor(
     };
 
     if let Viewer::Pilot { id, .. } = viewer(state, headers).await {
-        // A club member with an active club session may still manage a personal flight
-        // they started in personal mode.
         if let (Some(fid), Some((acct, _))) = (target_flight_id, acct_session.as_ref()) {
             if let Some(personal_pid) = db.personal_pilot_id_for_account(&acct.id).await {
                 if db
@@ -1493,8 +1483,6 @@ pub(crate) async fn resolve_flight_owner_actor(
                 Json(json!({ "error": "unauthorized" })),
             ));
         }
-        // Active club membership exists but is unavailable; only permit managing an existing
-        // personal flight already owned by this account's personal pilot.
         if let (Some(fid), Some(pid)) = (target_flight_id, personal_pid) {
             if db.get_flight(fid).await.is_some_and(|f| f.pilot_id == pid) {
                 return Ok(pid);
@@ -1620,8 +1608,6 @@ pub async fn post_club_flight_start(
                     account_id: dev_ident.account_id.clone().unwrap_or_default(),
                 }
             } else {
-                // Either a club session cookie or a non-personal (club/guest) device token was
-                // presented for mode=personal; deny with device mismatch rather than 401.
                 return (
                     StatusCode::FORBIDDEN,
                     Json(json!({ "error": "device mismatch" })),
@@ -1708,7 +1694,6 @@ pub async fn post_club_flight_start(
             pilot_id.as_str()
         }
     };
-    // Device-ownership check runs before the verified-email gate (no cross-pilot/cross-mode oracle).
     if dev_pilot_id != target_pilot_id {
         return (
             StatusCode::FORBIDDEN,
@@ -1950,8 +1935,6 @@ async fn patch_club_flight_trail(
             .into_response();
     };
 
-    // Accept either device Bearer token (Android app) or club/account session cookie (web).
-    // When authenticated via cookie alone, enforce same-origin/CSRF checks.
     let pilot_id =
         match resolve_flight_owner_actor(&state, db, &headers, Some(&flight_id), true).await {
             Ok(pid) => pid,
@@ -2253,9 +2236,6 @@ async fn put_admin_map_tails(
     }
 }
 
-/// Resolves the viewer for `/api/flights/{id}/{fixes,gpx,stream}`.
-/// Preserves club `viewer()` semantics for club flights, while also permitting the owner
-/// of a club-less (personal) flight via `fv_account_session` or personal device Bearer token.
 async fn resolve_flight_reader_viewer(
     state: &AppState,
     db: &ClubDb,
@@ -2281,9 +2261,6 @@ async fn resolve_flight_reader_viewer(
     viewer(state, headers).await
 }
 
-/// Fixes for a flight the caller may already read. `None` when the club database is off,
-/// the flight does not exist, or [`ClubDb::flight_visible_to`] hides it (club-less flights
-/// are owner-only, which is a 404 so the id does not leak).
 pub(crate) async fn visible_flight_fixes(
     state: &AppState,
     headers: &HeaderMap,
@@ -2629,7 +2606,6 @@ async fn delete_my_flight(
     }
 }
 
-// --- admin ---
 #[derive(Deserialize)]
 struct TypeBody {
     code: String,
@@ -3377,7 +3353,6 @@ async fn create_device(
     let pilot_id = match resolve_device_owner_pilot(&state, db, &headers, mode, true).await {
         Ok(DeviceOwnerResolution::Pilot(id)) => id,
         Ok(DeviceOwnerResolution::NoSession | DeviceOwnerResolution::NoPersonalPilotYet) => {
-            // If no session, return a no-op response (app swallows errors in _restore)
             crate::club::checkin::log_reason("api/me/devices", "no_session");
             return (StatusCode::OK, Json(json!({ "ok": true, "ignored": true }))).into_response();
         }
@@ -3598,8 +3573,6 @@ fn expires_at_iso_utc(ms: i64) -> Option<String> {
 
 type KioskAdminErr = (StatusCode, Json<serde_json::Value>);
 
-/// Club-screen APIs require an authenticated club admin (or platform superadmin)
-/// via the normal account/club session, scoped to the session's active club.
 async fn require_kiosk_admin(
     state: &AppState,
     db: &ClubDb,
@@ -3679,7 +3652,6 @@ async fn post_checkin(
     let now = now_ms();
     let token = body.token.trim();
 
-    // Handoff and QR tokens both name their club.
     let target_club = if crate::club::checkin::is_handoff_token(token) {
         crate::club::checkin::parse_handoff_token_club_id(token)
     } else {
@@ -3697,7 +3669,6 @@ async fn post_checkin(
     let mut bearer_device_id: Option<String> = None;
     let mut bearer_pilot_id: Option<String> = None;
 
-    // Try to get device from bearer token first
     if let Some(tok) = bearer.as_deref() {
         if let Some(dev) = db.resolve_device_token(tok).await {
             if db.device_account_suspended(&dev).await {
@@ -3719,7 +3690,6 @@ async fn post_checkin(
         }
     }
 
-    // If no device found, try to get pilot from session (including guest sessions)
     if pilot_id.is_none() {
         let v = viewer(&state, &headers).await;
         if let Viewer::Pilot { id, .. } = v {
@@ -3727,8 +3697,6 @@ async fn post_checkin(
         }
     }
 
-    // Account session with no active club (or whose active club differs): resolve active
-    // membership in the target QR/handoff club explicitly without silent club creation.
     if pilot_id.is_none() {
         if let Some((acct, _)) = &acct_session {
             let Some(club_id) = target_club.as_deref() else {
@@ -3745,7 +3713,6 @@ async fn post_checkin(
         }
     }
 
-    // A session may name its device without a bearer; only accept it when it owns the device.
     if device_id.is_none() {
         if let (Some(pilot), Some(dev)) = (
             pilot_id.as_deref(),
@@ -3770,7 +3737,6 @@ async fn post_checkin(
         }
     }
 
-    // Validate device ownership if we have both device and pilot
     if let Some(dev) = &device_id {
         if db.device_pilot_id(dev).await.as_deref() != Some(pilot_id.as_str()) {
             return checkin_reason(StatusCode::FORBIDDEN, "invalid_device");
@@ -3790,7 +3756,6 @@ async fn post_checkin(
                     .into_response();
             };
 
-            // Get effective pilot status to include in response
             let effective_pilot_id = &record.pilot_id;
             let pilot_status: String = db
                 .pilot_status(effective_pilot_id)
@@ -3807,8 +3772,6 @@ async fn post_checkin(
                 "clubId": record.club_id,
             });
 
-            // Mint or reuse a device for `effective_pilot_id` when no bearer was sent OR when
-            // multi-club check-in resolved a different club's pilot row (never rebinding old devices).
             let switched_pilot = bearer_pilot_id
                 .as_deref()
                 .is_some_and(|bp| bp != effective_pilot_id.as_str());
@@ -3897,7 +3860,6 @@ async fn post_checkin(
     }
 }
 
-/// Machine reason + es-CL message; logs only the reason code.
 fn checkin_reason(status: StatusCode, reason: &str) -> axum::response::Response {
     crate::club::checkin::log_reason("api/checkin", reason);
     (
@@ -4073,7 +4035,6 @@ async fn gate_club_screen_response(
     }
 }
 
-/// Gate `/club-screen.html` (and normalized path variants) in the static fallback.
 pub(crate) async fn club_screen_html_gate(
     state: &AppState,
     headers: &HeaderMap,
@@ -4089,8 +4050,6 @@ pub(crate) async fn club_screen_html_gate(
     Some(gate_club_screen_response(state, headers, "/club-screen.html", query).await)
 }
 
-/// Sliding session renewal middleware: extends `expires_at` in place and refreshes
-/// `Set-Cookie` (keeping the SAME session id) at most once per `SESSION_RENEW_THROTTLE_SEC`.
 pub(crate) async fn sliding_session_renewal(
     State(state): State<AppState>,
     req: axum::extract::Request,

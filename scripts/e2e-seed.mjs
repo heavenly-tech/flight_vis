@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-/**
- * Prepare CI for Playwright: ensure Postgres exists and seed disk flight `vuelo-5`
- * for globe specs (map-first home removed the global boot-time disk seed).
- * Demo pilots/club are seeded by the Rust API on boot (FLIGHT_CLUB_SEED_DEMO).
- */
+
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

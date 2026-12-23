@@ -1,6 +1,4 @@
-/**
- * Blocking IIFE entry (bundled to /i18n-paint.js). Paints locale before first paint on shell pages.
- */
+
 import { applyI18nDocument, initI18n } from "./index";
 
 document.documentElement.classList.add("js");

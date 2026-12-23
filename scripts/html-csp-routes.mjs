@@ -1,9 +1,4 @@
-/**
- * Mirror of `server-rs/src/html_csp.rs` `HTML_CSP_ROUTE_TABLE`.
- * @typedef {"strict" | "map" | "globe"} HtmlCspKind
- */
 
-/** @type {Readonly<Record<string, HtmlCspKind>>} */
 export const HTML_CSP_ROUTE_TABLE = Object.freeze({
   "/index.html": "globe",
   "/home.html": "globe",
@@ -49,10 +44,6 @@ export const HTML_CSP_ROUTE_TABLE = Object.freeze({
 
 const SPA_GLOBE = HTML_CSP_ROUTE_TABLE["/__spa_index__"];
 
-/**
- * @param {string} path
- * @returns {HtmlCspKind | undefined}
- */
 export function policyKindForPath(path) {
   const pathOnly = path.split("?")[0];
   if (pathOnly in HTML_CSP_ROUTE_TABLE) {
@@ -61,7 +52,6 @@ export function policyKindForPath(path) {
   if (pathOnly === "/" || /^\/live\/[^/]+/.test(pathOnly)) {
     return SPA_GLOBE;
   }
-  // Extensionless single-segment paths (except /c/..., /s/..., /api/...) fall back to SPA
   if (!pathOnly.includes(".") && !pathOnly.endsWith("/")) {
     const segments = pathOnly.split("/").filter(Boolean);
     if (segments.length === 1 && segments[0] !== "c" && segments[0] !== "s" && segments[0] !== "api") {

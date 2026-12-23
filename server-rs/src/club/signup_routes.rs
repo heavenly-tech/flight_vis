@@ -1,5 +1,3 @@
-//! Self-serve club signup and public club listing.
-
 use crate::club::{
     db::now_ms,
     db_club_lifecycle::{validate_icao, ClubSignupError},

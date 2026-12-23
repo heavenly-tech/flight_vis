@@ -1,25 +1,15 @@
-/**
- * Kiosk map view utilities for club live screens.
- * Provides 2D tile map rendering with Web-Mercator (slippy-map) math.
- */
 
-/** Default view distance in kilometers when centered on base. */
 export const DEFAULT_BASE_VIEW_KM = 15;
 
-/** Default view distance in kilometers when focused on a single aircraft. */
 export const DEFAULT_FOCUS_VIEW_KM = 5;
 
-/** Fallback base coordinates (Santiago) when club has no valid base. */
 const FALLBACK_BASE = { lat: -33.4489, lon: -70.6693 };
 
-/** Fallback view distance in kilometers (wider view for fallback). */
 const FALLBACK_VIEW_KM = 60;
 
-/** Minimum and maximum zoom levels. */
 const MIN_ZOOM = 3;
 const MAX_ZOOM = 15;
 
-/** Earth's circumference in meters. */
 const EARTH_CIRCUMFERENCE = 2 * Math.PI * 6378137;
 
 const TILE_SIZE = 256;
@@ -32,11 +22,8 @@ export type KioskViewPadding = {
 };
 
 export type KioskViewOptions = {
-  /** When set with finite coordinates, center on this target at closer zoom (~5 km span). */
   focus?: { lat: number; lon: number } | null;
-  /** Override span in km for focus mode (defaults to DEFAULT_FOCUS_VIEW_KM = 5). */
   focusViewKm?: number;
-  /** Safe inset padding in pixels (e.g. to keep markers clear of top header/controls). */
   padding?: KioskViewPadding;
 };
 
@@ -135,10 +122,6 @@ function computeFitZoom(
   return clampZoom(Math.min(zoomX, zoomY));
 }
 
-/**
- * Compute the kiosk map view based on base, aircraft positions, and optional focus/padding.
- * Returns center coordinates and zoom level.
- */
 export function computeKioskView(
   base: { lat: number; lon: number } | null,
   aircraft: Array<{ lat: number; lon: number }>,
@@ -147,7 +130,6 @@ export function computeKioskView(
 ): KioskViewResult {
   const pad = normalizePadding(options?.padding, viewportPx);
 
-  // Explicit focus target takes precedence (e.g. user tapped a tail)
   const focus = options?.focus;
   if (focus && Number.isFinite(focus.lat) && Number.isFinite(focus.lon)) {
     const focusKm =
@@ -166,14 +148,11 @@ export function computeKioskView(
     };
   }
 
-  // Filter out non-finite coordinates
   const validAircraft = aircraft.filter(
     (a) => Number.isFinite(a.lat) && Number.isFinite(a.lon),
   );
 
-  // If we have a valid base
   if (base && Number.isFinite(base.lat) && Number.isFinite(base.lon)) {
-    // No aircraft: center on base
     if (validAircraft.length === 0) {
       const zoom = clampZoom(computeZoomForDistance(DEFAULT_BASE_VIEW_KM, pad.safeW));
       const { centerLat, centerLon } = offsetCenterForPadding(base.lat, base.lon, zoom, pad);
@@ -185,7 +164,6 @@ export function computeKioskView(
       };
     }
 
-    // With aircraft: fit bounding box including base
     const allPoints = [base, ...validAircraft];
     const bbox = computeBoundingBox(allPoints);
     const zoom = computeFitZoom(allPoints, bbox.centerLat, bbox.centerLon, pad.safeW, pad.safeH);
@@ -204,9 +182,7 @@ export function computeKioskView(
     };
   }
 
-  // No valid base
   if (validAircraft.length === 0) {
-    // No base, no aircraft: use fallback
     const zoom = clampZoom(computeZoomForDistance(FALLBACK_VIEW_KM, pad.safeW));
     const { centerLat, centerLon } = offsetCenterForPadding(
       FALLBACK_BASE.lat,
@@ -222,7 +198,6 @@ export function computeKioskView(
     };
   }
 
-  // No base but has aircraft: fit aircraft bounding box
   const bbox = computeBoundingBox(validAircraft);
   const zoom = computeFitZoom(validAircraft, bbox.centerLat, bbox.centerLon, pad.safeW, pad.safeH);
   const { centerLat, centerLon } = offsetCenterForPadding(
@@ -240,10 +215,6 @@ export function computeKioskView(
   };
 }
 
-/**
- * Compute bounding box from a list of points.
- * Returns center coordinates and span in meters.
- */
 function computeBoundingBox(
   points: Array<{ lat: number; lon: number }>,
 ): { centerLat: number; centerLon: number; spanMeters: number } {
@@ -280,10 +251,6 @@ function computeBoundingBox(
   return { centerLat, centerLon, spanMeters };
 }
 
-/**
- * Compute zoom level for a given distance (km) and viewport width (px).
- * Uses Web-Mercator tile math.
- */
 function computeZoomForDistance(distanceKm: number, viewportWidthPx: number): number {
   if (distanceKm <= 0 || viewportWidthPx <= 0) {
     return MAX_ZOOM;
@@ -296,56 +263,35 @@ function computeZoomForDistance(distanceKm: number, viewportWidthPx: number): nu
   return zoom;
 }
 
-/**
- * Convert longitude to tile X coordinate at a given zoom level.
- */
 export function lonToTileX(lon: number, zoom: number): number {
   return ((lon + 180) / 360) * Math.pow(2, zoom);
 }
 
-/**
- * Convert tile X coordinate back to longitude at a given zoom level.
- */
 export function tileXToLon(tileX: number, zoom: number): number {
   return (tileX / Math.pow(2, zoom)) * 360 - 180;
 }
 
-/**
- * Convert latitude to tile Y coordinate at a given zoom level.
- */
 export function latToTileY(lat: number, zoom: number): number {
   const latRad = (lat * Math.PI) / 180;
   const mercator = Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI;
   return ((1 - mercator) / 2) * Math.pow(2, zoom);
 }
 
-/**
- * Convert tile Y coordinate back to latitude at a given zoom level.
- */
 export function tileYToLat(tileY: number, zoom: number): number {
   const n = Math.PI * (1 - (2 * tileY) / Math.pow(2, zoom));
   return (Math.atan(Math.sinh(n)) * 180) / Math.PI;
 }
 
-/**
- * Compute meters per pixel at a given latitude and zoom level.
- */
 export function metersPerPixel(lat: number, zoom: number): number {
   const latRad = (lat * Math.PI) / 180;
   const metersPerPixelEquator = EARTH_CIRCUMFERENCE / (TILE_SIZE * Math.pow(2, zoom));
   return metersPerPixelEquator / Math.cos(latRad);
 }
 
-/**
- * Get the fallback base coordinates.
- */
 export function getFallbackBase(): { lat: number; lon: number } {
   return { ...FALLBACK_BASE };
 }
 
-/**
- * Get the fallback view distance in km.
- */
 export function getFallbackViewKm(): number {
   return FALLBACK_VIEW_KM;
 }

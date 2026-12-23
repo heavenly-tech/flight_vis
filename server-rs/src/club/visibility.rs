@@ -1,5 +1,3 @@
-//! Who may see a flight, fixes, and pilot names on each surface.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlightVisibility {
     Private,
@@ -52,7 +50,6 @@ pub enum Viewer {
     },
 }
 
-/// Whether this viewer may read fixes/history/stream for the flight.
 pub fn can_view_flight(
     viewer: &Viewer,
     owner_pilot_id: &str,
@@ -87,8 +84,6 @@ pub fn can_view_flight(
     }
 }
 
-/// Whether the viewer may see the pilot's name in the payload.
-/// Admin map: own-club flights keep full name visibility; other clubs' public tracks use the public opt-in flag.
 pub fn show_pilot_name_admin_map(
     viewer: &Viewer,
     owner_is_member_of_viewing_club: bool,
@@ -134,7 +129,6 @@ pub fn show_pilot_name(
     }
 }
 
-/// Approved-only club map surface (not the anonymous public map).
 pub fn includes_in_club_map(viewer: &Viewer, owner: &str, visibility: FlightVisibility) -> bool {
     match viewer {
         Viewer::Pilot {
@@ -145,7 +139,6 @@ pub fn includes_in_club_map(viewer: &Viewer, owner: &str, visibility: FlightVisi
     }
 }
 
-/// Anonymous public map: public flights only.
 pub fn includes_in_public_map(visibility: FlightVisibility) -> bool {
     visibility == FlightVisibility::Public
 }

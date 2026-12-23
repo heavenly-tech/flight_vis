@@ -3,7 +3,6 @@ import type { FlightViewer, PathMode } from "./viewer";
 import type { PublicTrailDraw } from "./publicTrailLayer";
 import type { FollowMode } from "./follow";
 
-/** Minimal FlightViewer for Playwright (skips Cesium WebGL boot). */
 export function createE2eFlightViewer(): FlightViewer {
   return {
     setFlight: async () => {},

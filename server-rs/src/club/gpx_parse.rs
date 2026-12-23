@@ -1,5 +1,3 @@
-//! Streaming GPX 1.1 parser for account flight import (no DTD/entity expansion).
-
 use crate::live::{valid_lat_lon, LiveFix, ALT_REF_WGS84_ELLIPSOID};
 use quick_xml::events::Event;
 use quick_xml::name::{Namespace, ResolveResult};
@@ -55,7 +53,6 @@ pub(crate) fn fv_ns(ns: &ResolveResult<'_>) -> bool {
     )
 }
 
-/// GPX 1.0/1.1 standard `speed`/`course`, fv extensions, and unqualified elements.
 pub(crate) fn speed_course_ns(ns: &ResolveResult<'_>) -> bool {
     if fv_ns(ns) {
         return true;
@@ -245,7 +242,6 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                 }
             }
             Ok((ns, Event::Empty(e))) => {
-                // Self-closing elements do not affect document depth.
                 let lname = e.local_name().as_ref().to_vec();
                 if lname.as_slice() == b"trkpt" || lname.as_slice() == b"rtept" {
                     trkpt.clear();
@@ -259,7 +255,6 @@ pub fn parse_gpx_document(body: &[u8]) -> Result<ParsedGpx, GpxParseError> {
                         }
                     }
                 } else if in_trkpt && lname.as_slice() == b"accuracy" && fv_ns(&ns) {
-                    // empty fv:accuracy — ignore
                 }
             }
             Ok((_, Event::Text(t))) => {

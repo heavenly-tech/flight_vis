@@ -8,10 +8,6 @@ const PARSE_ERROR_KEYS: Record<string, string> = {
   "at least two fixes are required.": "globe.errorTooFewPoints",
 };
 
-/**
- * Maps caught errors (API errors, parser errors, HTTP statuses, or unexpected exceptions)
- * to friendly localized messages without exposing internal codes, JSON payloads, or env vars.
- */
 export function friendlyErrorMessage(error: unknown, fallbackKey = "api.genericError"): string {
   if (error instanceof Error) {
     const raw = error.message.trim();

@@ -102,14 +102,12 @@ test("Solicitudes: nav badge matches page count and reject uses in-page dialog",
   await expect(page.locator("#admin-nav-requests-badge")).toHaveText("3");
   await expect(page.locator("#admin-nav-pilots-badge")).toBeHidden();
 
-  // Approve pending pilot -> updates total badge to 2.
   await page.locator('#pending-pilots li[data-pilot-id="pilot-e2e-p1"] .btn-approve').click();
   await expect(page.locator("#pending-pilots li.pending-pilot-row")).toHaveCount(0);
   await expect(page.locator("#badge")).toHaveText("2");
   await expect(page.locator("#admin-nav-requests-badge")).toHaveText("2");
   expect(approvedPilots).toEqual(["pilot-e2e-p1"]);
 
-  // Open reject dialog -> cancel keeps card.
   const firstCard = page.locator('article[data-request-id="req-e2e-1"]');
   await firstCard.locator(".btn-reject").click();
   const dialog = page.locator("#reject-dialog");
@@ -119,7 +117,6 @@ test("Solicitudes: nav badge matches page count and reject uses in-page dialog",
   expect(rejectedPayloads).toEqual([]);
   await expect(page.locator("#list article")).toHaveCount(2);
 
-  // Reject with reason -> removes card and updates both badges to 1.
   await firstCard.locator(".btn-reject").click();
   await page.locator("#reject-reason").fill("Requiere vuelo con instructor");
   await page.locator("#reject-confirm").click();
@@ -210,7 +207,6 @@ test("Pilotos: invite error displays as alert and Quitar acceso requires dialog 
   const row = page.locator('.mem-row[data-membership-id="mem-e2e-1"]');
   await expect(row).toContainText("Piloto · Activo");
 
-  // Invite error renders with role="alert" and error class, never success copy.
   await page.locator("#invite-email").fill("nuevo@club.cl");
   await page.locator('#invite-form button[type="submit"]').click();
   const inviteStatus = page.locator("#invite-status");
@@ -218,7 +214,6 @@ test("Pilotos: invite error displays as alert and Quitar acceso requires dialog 
   await expect(inviteStatus).toHaveClass(/status-error/);
   await expect(inviteStatus).not.toContainText("enviamos una invitación");
 
-  // Quitar acceso opens confirmation dialog -> cancel keeps row -> confirm removes it.
   await row.locator(".btn-remove-access").click();
   const dialog = page.locator("#remove-dialog");
   await expect(dialog).toBeVisible();

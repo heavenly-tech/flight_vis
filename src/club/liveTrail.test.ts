@@ -84,7 +84,7 @@ describe("liveTrail pure helpers", () => {
   it("prepareTrailPoints trims to window, handles Off/All, and attaches live marker fix", () => {
     const now = 1_700_000_000_000;
     const pts: TrailPoint[] = [
-      [now - 130 * 60_000, -33.6, -70.7], // older than 120 min
+      [now - 130 * 60_000, -33.6, -70.7],
       [now - 20 * 60_000, -33.55, -70.65],
       [now - 4 * 60_000, -33.5, -70.6],
       [now - 1 * 60_000, -33.47, -70.57],
@@ -211,7 +211,6 @@ describe("club trail chip setting control", () => {
     const chips = () =>
       Array.from(document.querySelectorAll<HTMLButtonElement>("#club-trail-chips button"));
 
-    // Disabled until configured as admin
     expect(chips()).toHaveLength(ALLOWED_TRAIL_MINUTES.length);
     expect(chips().every((b) => b.disabled)).toBe(true);
 
@@ -439,7 +438,6 @@ describe("nearby public flights rendering and settings control", () => {
     expect(ownTrail?.getAttribute("data-non-club")).toBeNull();
     expect(ownTrail?.getAttribute("data-other-club")).toBeNull();
 
-    // Secondary (nearby) trails render before own-club trails so own-club stays on top.
     const renderedOrder = Array.from(
       container.querySelectorAll('[data-testid="live-trail"]'),
     ).map((el) => el.getAttribute("data-trail-tail"));
@@ -489,7 +487,6 @@ describe("nearby public flights rendering and settings control", () => {
     expect(radius.disabled).toBe(true);
     expect(msg.textContent).toBe("Configuración de vuelos cercanos guardada.");
 
-    // Failed PATCH reverts toggle
     globalThis.fetch = vi.fn(async () => ({
       ok: false,
       status: 403,

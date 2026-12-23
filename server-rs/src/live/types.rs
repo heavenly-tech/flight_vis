@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// Fix timestamp in Unix milliseconds (UTC).
 pub type FixTime = i64;
 
 pub const ALT_REF_WGS84_ELLIPSOID: &str = "wgs84_ellipsoid";
@@ -29,8 +28,6 @@ pub enum SessionPhase {
     Ended,
 }
 
-/// Where a `/api/live` row came from. Legacy rows are in-memory `LiveEngine` sessions.
-/// Flight rows are the caller's active Postgres flights; `id` is the flight UUID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum LiveSessionSource {
@@ -48,7 +45,6 @@ pub struct LiveSessionSummary {
     pub ended_at: Option<FixTime>,
     pub last_fix_at: Option<FixTime>,
     pub fix_count: usize,
-    /// `"legacy"` for a `LiveEngine` session, `"flight"` for a Postgres flight.
     #[serde(default)]
     pub source: LiveSessionSource,
 }
@@ -95,10 +91,6 @@ pub struct IngestFixInput {
     pub seq: Option<i64>,
 }
 
-/// Parse either the batch envelope (`{"fixes":[...], "flight_id"|"flightId"?: ..., "seq"?: ...}`)
-/// or a single-fix object (`{"t":..., "lat":..., "lon":..., "flight_id"|"flightId"?: ..., "seq"?: ...}`).
-/// If the top-level JSON object contains a `"fixes"` key (even malformed or `null`), it is parsed
-/// strictly as a batch rather than falling through to the single-fix form.
 pub fn parse_ingest_payload(body: &[u8]) -> Result<IngestBatch, &'static str> {
     if let Ok(peek) = serde_json::from_slice::<PeekFixesKey>(body) {
         if peek.has_fixes {

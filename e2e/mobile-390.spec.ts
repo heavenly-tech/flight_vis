@@ -36,7 +36,6 @@ test("globe top bar at 390x844 has no overlapping actions/title and hides wordma
   await expect(flightName).toBeVisible();
   await expect(flightName).not.toHaveText(/Loading|Cargando/, { timeout: 15_000 });
 
-  // Wordmark text is hidden on narrow mobile viewports (icon stays visible)
   await expect(brandWordmark).toBeHidden();
 
   const items = [
@@ -53,7 +52,6 @@ test("globe top bar at 390x844 has no overlapping actions/title and hides wordma
     expect(item.box.x + item.box.width, `${item.name} right <= 390`).toBeLessThanOrEqual(390.5);
   }
 
-  // No pairwise overlaps among topbar logo, actions, and flight title
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       expect(
@@ -63,11 +61,9 @@ test("globe top bar at 390x844 has no overlapping actions/title and hides wordma
     }
   }
 
-  // Flight title gets full row width and sits below the top action row
   const titleBox = items.find((i) => i.name === "flight-name")!.box;
   expect(titleBox.width).toBeGreaterThan(250);
 
-  // Bottom transport fits inside the 390x844 viewport with safe bottom margin
   const transportBox = (await transport.boundingBox())!;
   expect(transportBox).not.toBeNull();
   expect(transportBox.x + transportBox.width).toBeLessThanOrEqual(390.5);
@@ -138,11 +134,9 @@ test("/app.html at 390x844 wraps SHA-256 inside card, aligns CTA buttons, and ha
   const dlBox = (await downloadBtn.boundingBox())!;
   const openBox = (await openInAppBtn.boundingBox())!;
 
-  // SHA-256 element stays within its card bounds
   expect(shaBox.x).toBeGreaterThanOrEqual(cardBox.x - 1);
   expect(shaBox.x + shaBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
 
-  // CTA buttons stay inside card, do not overlap, and align cleanly (same row OR flush-left wrapped row)
   expect(dlBox.x + dlBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
   expect(openBox.x + openBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
   expect(boxesOverlap(dlBox, openBox)).toBe(false);

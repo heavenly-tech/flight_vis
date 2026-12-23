@@ -42,19 +42,16 @@ describe("kioskQrLayout", () => {
   });
 
   it("shrinks large QR to at most 28% width on narrow viewports (<=480px) with 96px minimum when it fits", () => {
-    // At 390px wide, 28% is 109.2px (> 96px), so size=0.5 (195px) shrinks to 109.2px.
     const box390 = computeQrBoxPx({ x: 0.9, y: 0.9, size: 0.5 }, { width: 390, height: 844 });
     expect(box390.side).toBeCloseTo(390 * NARROW_QR_MAX_WIDTH_RATIO, 3);
     expect(box390.left + box390.side).toBeLessThanOrEqual(390.001);
     expect(box390.top + box390.side).toBeLessThanOrEqual(844.001);
 
-    // At 320px wide, 28% is 89.6px (< 96px), so minimum 96px applies because 96 <= 320 fits.
     const box320 = computeQrBoxPx({ x: 0.9, y: 0.9, size: 0.5 }, { width: 320, height: 568 });
     expect(box320.side).toBe(NARROW_QR_MIN_SIDE_PX);
     expect(box320.left).toBe(320 - NARROW_QR_MIN_SIDE_PX);
     expect(box320.top + box320.side).toBeLessThanOrEqual(568.001);
 
-    // On a tiny 80x80 viewport where 96px does not fit, side stays <= 80px.
     const boxTiny = computeQrBoxPx({ x: 0.9, y: 0.9, size: 0.5 }, { width: 80, height: 80 });
     expect(boxTiny.side).toBe(40);
     expect(boxTiny.left + boxTiny.side).toBeLessThanOrEqual(80.001);

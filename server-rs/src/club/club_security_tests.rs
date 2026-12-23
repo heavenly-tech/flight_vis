@@ -1,5 +1,3 @@
-//! Security review fixes: migration backfill, superadmin gate, magic POST, suspend revoke.
-
 use crate::club::db::now_ms;
 use crate::club::{auth::new_id, ClubDb};
 use serial_test::serial;

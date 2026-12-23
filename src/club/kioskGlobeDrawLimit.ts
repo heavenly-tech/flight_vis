@@ -10,7 +10,6 @@ import { drawDistanceKmToMeters } from "./kioskDrawDistance";
 
 export type DrawLimitCenter = { lat: number; lon: number };
 
-/** Overview / follow camera range (m); keep far plane beyond this plus draw window. */
 const KIOSK_OVERVIEW_CAMERA_ALTITUDE_M = 24_000;
 const FRUSTUM_FAR_MAX_M = 2_000_000;
 const FRUSTUM_FAR_SLACK_M = 8_000;
@@ -54,7 +53,6 @@ function pointWithinRadius(
   return Cartesian3.distance(c, p) <= radiusM;
 }
 
-/** True when every corner lies outside the draw circle (safe to skip terrain tile). */
 export function tileFullyOutsideRadius(
   level: number,
   x: number,

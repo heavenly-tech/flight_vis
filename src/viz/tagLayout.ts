@@ -1,7 +1,4 @@
-/**
- * Cheap, deterministic layout offsets and distance display limits for Cesium
- * flight event-tag labels so adjacent tags along a track avoid stacking.
- */
+
 export type TagAnchor = {
   id: string;
   x: number;

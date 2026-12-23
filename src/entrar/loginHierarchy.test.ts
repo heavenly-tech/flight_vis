@@ -22,7 +22,6 @@ describe("login and pilot signup hierarchy", () => {
     initI18n({ stored: "es" });
     applyI18nDocument(document);
 
-    // Magic link remains the default login method (password stays hidden until toggled).
     const form = document.querySelector<HTMLFormElement>("#login-form")!;
     expect(form.getAttribute("action")).toBe("/api/account/magic-link");
     const loginLead = document.querySelector<HTMLParagraphElement>("#login-lead")!;
@@ -45,8 +44,6 @@ describe("login and pilot signup hierarchy", () => {
     expect(legacyDetails.hasAttribute("open")).toBe(false);
     expect(submitMagic.compareDocumentPosition(usePassword) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // Signup CTA hierarchy: both Registrar piloto (/signup.html) and Registrar club (/club-signup.html)
-    // use secondary styling so the main login submit stays the single primary CTA.
     const registerPilot = document.querySelector<HTMLAnchorElement>("#register-pilot")!;
     const registerClub = document.querySelector<HTMLAnchorElement>("#register-club")!;
     expect(registerPilot).not.toBeNull();
@@ -68,7 +65,6 @@ describe("login and pilot signup hierarchy", () => {
     );
     expect(ordered).toEqual(["submit-magic", "use-password", "register-pilot", "register-club"]);
 
-    // Verify English locale strings also stay aligned.
     initI18n({ stored: "en" });
     applyI18nDocument(document);
     expect(submitMagic.textContent?.trim()).toBe("Send sign-in link");
@@ -97,7 +93,6 @@ describe("login and pilot signup hierarchy", () => {
       ).not.toMatch(forbiddenHref);
     }
 
-    // Main site (index.html) shows only Iniciar sesión (#btn-login), no signup CTAs.
     document.body.innerHTML = loadHtmlBody("index.html");
     initI18n({ stored: "es" });
     applyI18nDocument(document);

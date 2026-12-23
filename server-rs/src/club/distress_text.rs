@@ -1,12 +1,9 @@
-//! Distress field sanitization (no CR/LF injection; tight charsets).
-
 pub const MAX_AIRCRAFT_REG_LEN: usize = 16;
 pub const MAX_AIRCRAFT_TYPE_LEN: usize = 16;
 pub const MAX_APP_VERSION_LEN: usize = 32;
 pub const MAX_RESOLVE_NOTE_LEN: usize = 280;
 pub const MAX_OPS_EMAIL_LEN: usize = 254;
 
-/// Strip `\r` and `\n`; returns `None` if input contained them (reject) or is empty after trim.
 pub fn strip_crlf_strict(s: &str) -> Option<String> {
     if s.contains('\r') || s.contains('\n') {
         return None;
@@ -18,7 +15,6 @@ pub fn strip_crlf_strict(s: &str) -> Option<String> {
     Some(t.to_string())
 }
 
-/// Uppercase `[A-Z0-9-]`, max 16.
 pub fn parse_aircraft_registration(raw: Option<&str>) -> Option<String> {
     let s = raw?.trim();
     if s.is_empty() || s.contains('\r') || s.contains('\n') {
@@ -37,7 +33,6 @@ pub fn parse_aircraft_registration(raw: Option<&str>) -> Option<String> {
     Some(upper)
 }
 
-/// Aircraft type code: ASCII alnum + hyphen, max 16.
 pub fn parse_aircraft_type_code(raw: Option<&str>) -> Option<String> {
     let s = raw?.trim();
     if s.is_empty() || s.contains('\r') || s.contains('\n') {
@@ -86,7 +81,6 @@ pub fn parse_resolve_note(raw: Option<&str>) -> Result<Option<String>, ()> {
     Ok(Some(t.to_string()))
 }
 
-/// Push `type` field and similar tokens: short alphanumeric + underscore.
 pub fn parse_push_payload_type(raw: &str) -> Option<String> {
     let t = raw.trim();
     if t.is_empty() || t.len() > 32 {
@@ -104,7 +98,6 @@ pub fn parse_push_payload_type(raw: &str) -> Option<String> {
     Some(t.to_string())
 }
 
-/// Single addr-spec: one `@`, no commas, no CR/LF, printable ASCII, max 254.
 pub fn parse_ops_contact_email(raw: &str) -> Option<String> {
     let t = raw.trim();
     if t.is_empty() || t.len() > MAX_OPS_EMAIL_LEN {
@@ -132,7 +125,6 @@ pub fn parse_ops_contact_email(raw: &str) -> Option<String> {
     Some(t.to_ascii_lowercase())
 }
 
-/// Emergency label: strip CR/LF, no ASCII controls, max len elsewhere.
 pub fn sanitize_emergency_label(raw: &str) -> Option<String> {
     if raw.contains('\r') || raw.contains('\n') {
         return None;

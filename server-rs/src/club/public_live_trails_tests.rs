@@ -1,18 +1,3 @@
-//! Tests for anonymous `GET /api/public/live-trails` and bundled fixes:
-//! - Anonymous access by default (no `Set-Cookie`). Only platform superadmins may lower `min_agl_ft`
-//!   below 300 ft. Guests keep `Cache-Control: public, max-age=5`. Signed-in responses are `private, no-cache`.
-//! - Visibility & lifecycle scoping (`public` only, operational clubs, no ended/stale/NULL `club_id`)
-//! - PII rules (`pilotName` only when `show_pilot_name_public`, never pilot/account/device IDs)
-//! - Radius defaults & clamping (`5..=500`, default `20`), exact haversine, antimeridian wrap
-//! - Strict query validation (`lat`, `lon`, `radius_km`, `min_agl_ft`)
-//! - Per-IP rate limiting (30 req/min -> `429 {"error":"rate_limited"}` + `Retry-After`), trusted-proxy IP extraction, injectable/resettable throttle
-//! - Weak ETag / `If-None-Match` -> `304 Not Modified`
-//! - K-1: `GET /api/me/live-trails` runs auth BEFORE query validation (`401` signed-out, `400` signed-in)
-//! - L-77: SQL `LIMIT` enforced on both authenticated & anonymous public-layer queries (`PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT == 500`)
-//! - L-76 / M-58: `min_agl_ft` on public live-trails (default 300; platform superadmin may go to 0)
-//! - M-27: Anonymous `/api/public/live-trails` keeps the 300 ft floor (`min_agl_ft` below 300 clamps up)
-//! - L-79: Hard distinct-key cap on `LoginThrottle` (`public_live_trails_throttle`)
-
 use crate::{
     club::{
         auth::new_id,
@@ -95,10 +80,6 @@ fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuar
     let guard = FlightDataEnvGuard::set(dem_root.path());
     (dem_root, guard)
 }
-
-// ---------------------------------------------------------------------------
-// Unit tests: PublicArea parser (/api/me/live-trails & /api/public/live-trails)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn public_area_parser_validates_location_radius_and_min_agl_ft() {
@@ -211,10 +192,8 @@ fn public_area_parser_validates_location_radius_and_min_agl_ft() {
         );
     }
 
-    // Club-only /api/me/live-trails still ignores min_agl_ft
     assert!(LiveTrailsQuery::parse_query(Some("layers=club&min_agl_ft=abc")).is_ok());
 
-    // Anonymous /api/public/live-trails parser: default 300 ft, clamp 300..=20000, reject negative
     assert_eq!(
         PublicArea::parse_anonymous_query(Some("lat=-33.456&lon=-70.548")).unwrap(),
         PublicArea {
@@ -267,17 +246,11 @@ fn public_area_parser_validates_location_radius_and_min_agl_ft() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Tests 1, 2, 3: Anonymous access, visibility/suspension/ended/stale/null-club
-// filtering, pilotName opt-in, cookie/bearer ignored, headers
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    // 600 m flat DEM so airborne make_fixes (~930-960 m MSL) sit > 300 ft AGL.
     let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
@@ -299,7 +272,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     )
     .await;
 
-    // Pending / unverified club
     let now = now_ms();
     let club_pend = new_id();
     let pend_slug = format!("pub-lt-p-{}", &new_id()[..8]);
@@ -326,7 +298,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     let (p_susp, _) = seed_member(&db, &club_susp, "Susp Pilot", "pub-susp@test", "pilot").await;
     let (p_pend, _) = seed_member(&db, &club_pend, "Pend Pilot", "pub-pend@test", "pilot").await;
 
-    // 1) In-radius public flight with show_pilot_name_public = true, inherits Club A's 10-min default
     let (fid_pub_named, pilot_bearer) = seed_live_flight(
         &db,
         &club_a,
@@ -339,7 +310,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     )
     .await;
 
-    // 2) In-radius public flight with show_pilot_name_public = false, flight override 2 min
     let (fid_pub_anon, _) = seed_live_flight(
         &db,
         &club_a,
@@ -352,7 +322,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     )
     .await;
 
-    // 3) In-radius public flight with trailMinutes = Off (0) -> latest point only
     let (fid_pub_off, _) = seed_live_flight(
         &db,
         &club_a,
@@ -365,7 +334,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     )
     .await;
 
-    // 4) Non-public flights (club, private) -> MUST NOT appear
     let (fid_club_only, _) = seed_live_flight(
         &db,
         &club_a,
@@ -389,7 +357,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     )
     .await;
 
-    // 5) Ended public flight -> MUST NOT appear
     let (fid_ended, _) = seed_live_flight(
         &db,
         &club_a,
@@ -403,7 +370,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     .await;
     db.end_flight(&p_ended, &fid_ended, now).await.unwrap();
 
-    // 6) Stale public flight (> 10 min old) -> MUST NOT appear
     let (fid_stale, _) = seed_live_flight(
         &db,
         &club_a,
@@ -416,7 +382,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     )
     .await;
 
-    // 7) NULL club_id public flight -> MUST NOT appear
     let (fid_null_club, _) = seed_live_flight(
         &db,
         &club_a,
@@ -436,7 +401,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     .await
     .unwrap();
 
-    // 8) Suspended-club public flight -> MUST NOT appear
     let (fid_susp, _) = seed_live_flight(
         &db,
         &club_susp,
@@ -450,7 +414,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     .await;
     db.set_club_suspended(&club_susp, now).await.unwrap();
 
-    // 9) Unverified/pending-club public flight -> MUST NOT appear
     let (fid_pend, _) = seed_live_flight(
         &db,
         &club_pend,
@@ -463,7 +426,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     )
     .await;
 
-    // Anonymous request (no Cookie, no Authorization) -> 200
     let (st, headers, body) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548",
@@ -525,7 +487,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     assert!(!ids.contains(fid_susp.as_str()));
     assert!(!ids.contains(fid_pend.as_str()));
 
-    // Verify PII & field contract
     let f_named = flights
         .iter()
         .find(|f| f["flightId"] == fid_pub_named)
@@ -534,7 +495,7 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     assert_eq!(f_named["layer"], json!("public"));
     assert_eq!(f_named["trailMinutes"], json!(10));
     assert_eq!(f_named["pilotName"], json!("Visible Pilot"));
-    assert_eq!(f_named["points"].as_array().unwrap().len(), 3); // 8, 3, 0 min ago
+    assert_eq!(f_named["points"].as_array().unwrap().len(), 3);
 
     let f_anon = flights
         .iter()
@@ -547,7 +508,7 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
         f_anon.get("pilotName").is_none(),
         "pilotName must be omitted when show_pilot_name_public=false"
     );
-    assert_eq!(f_anon["points"].as_array().unwrap().len(), 2); // 1, 0 min ago
+    assert_eq!(f_anon["points"].as_array().unwrap().len(), 2);
 
     let f_off = flights
         .iter()
@@ -569,10 +530,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
         assert_eq!(first_pt.len(), 4);
     }
 
-    // Without `min_agl_ft`, cookies and bearer do not change the body (default floor is 300
-    // for everyone). A signed-in `min_agl_ft` below 300 is the one exception, covered separately.
-    // - Never 401/403 on bogus bearer
-    // - Never emits Set-Cookie on the public response
     for (cookie, bearer) in [
         (Some(pilot_cookie.as_str()), Some(pilot_bearer.as_str())),
         (Some("fv_club_session=bogus"), Some("invalid-token")),
@@ -595,7 +552,6 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
         assert_eq!(body2, body, "cookies/bearer must not change behaviour");
     }
 
-    // Unknown /api/public/* paths must return JSON 404 (never SPA/HTML fallback or html_csp)
     let (st_404, h_404, b_404) = send_public_req(
         &mut router,
         "/api/public/nonexistent",
@@ -611,17 +567,11 @@ async fn public_live_trails_anonymous_scoping_visibility_pii_and_headers() {
     assert!(h_404.get(header::CONTENT_SECURITY_POLICY).is_none());
 }
 
-// ---------------------------------------------------------------------------
-// Tests 4, 5, 7: Radius clamping & geo filtering, validation 400s, ETag / 304
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
-    // Cover both SCTB (-33.x -> S34W071) and the ~500 km north points (-28.9x -> S29W071)
-    // at 600 m terrain so 1200 m MSL test flights are ~1968 ft AGL (> 300 ft default floor).
     let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0), ("S29W071", 600.0)]);
 
     let center_lat = -33.456;
@@ -673,7 +623,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
         fids.insert(tail, fid);
     }
 
-    // Diagonal bbox corner (~22.6 km from center: inside 20 km lat/lon box, outside 20 km circle)
     let (p_corner, _) = seed_member(&db, &club_a, "Corner", "pg-corner@test", "pilot").await;
     let (fid_corner, _) = seed_live_flight(
         &db,
@@ -687,7 +636,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     )
     .await;
 
-    // Missing/invalid lat or lon -> 400 {"error":"invalid location"}
     for bad_loc in [
         "/api/public/live-trails",
         "/api/public/live-trails?lat=-33.456",
@@ -703,7 +651,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
         assert_eq!(body, json!({ "error": "invalid location" }));
     }
 
-    // Invalid radius_km -> 400 {"error":"invalid radius_km"}
     for bad_rad in [
         "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=abc",
         "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=NaN",
@@ -715,7 +662,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
         assert_eq!(body, json!({ "error": "invalid radius_km" }));
     }
 
-    // Default radius = 20 km
     let (st, h_def, b_def) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548",
@@ -744,7 +690,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     assert!(!ids_def.contains(fids["CC-P021"].as_str()));
     assert!(!ids_def.contains(fid_corner.as_str()));
 
-    // Clamping low: 1 -> 5 km (4 km in, 6 km out)
     let (st, h_r1, b_r1) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=1",
@@ -766,7 +711,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     assert!(ids_r1.contains(fids["CC-P004"].as_str()));
     assert!(!ids_r1.contains(fids["CC-P006"].as_str()));
 
-    // Clamping high: 9999 -> 500 km (499 km in, 501 km out)
     let (st, _, b_r9999) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=9999",
@@ -788,7 +732,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     assert!(ids_r9999.contains(fids["CC-P499"].as_str()));
     assert!(!ids_r9999.contains(fids["CC-P501"].as_str()));
 
-    // ETag / If-None-Match -> 304 Not Modified (and clamped radius=1 matches radius=5)
     let etag_def = h_def
         .get(header::ETAG)
         .unwrap()
@@ -833,7 +776,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
     .await;
     assert_eq!(st304_r5, StatusCode::NOT_MODIFIED);
 
-    // Flipping show_pilot_name_public on an included flight invalidates the ETag
     sqlx::query("UPDATE flights SET show_pilot_name_public = TRUE WHERE id = $1")
         .bind(&fids["CC-P004"])
         .execute(&db.pool)
@@ -855,11 +797,6 @@ async fn public_live_trails_radius_clamping_geo_validation_and_etag_304() {
         etag_r1
     );
 }
-
-// ---------------------------------------------------------------------------
-// Test 6: Per-IP rate limit (30/min -> 429 + Retry-After, different IP 200,
-// untrusted peer cannot spoof XFF, resettable throttle)
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 #[serial]
@@ -885,7 +822,6 @@ async fn public_live_trails_rate_limit_per_ip_with_retry_after_and_reset() {
         assert_eq!(st, StatusCode::OK, "request #{i} should succeed");
     }
 
-    // 31st request from same IP -> 429 {"error":"rate_limited"} with Retry-After: <seconds>
     let (st, headers, body) = send_public_req(
         &mut router,
         uri,
@@ -910,7 +846,6 @@ async fn public_live_trails_rate_limit_per_ip_with_retry_after_and_reset() {
         "Retry-After should be within 1..=60, got {retry_after}"
     );
 
-    // Different IP still succeeds (200)
     let (st_other, _, _) = send_public_req(
         &mut router,
         uri,
@@ -923,7 +858,6 @@ async fn public_live_trails_rate_limit_per_ip_with_retry_after_and_reset() {
     .await;
     assert_eq!(st_other, StatusCode::OK);
 
-    // Untrusted peer cannot bypass rate limit by rotating spoofed X-Forwarded-For
     let untrusted_peer = Some(SocketAddr::from(([203, 0, 113, 50], 0)));
     for i in 0..PUBLIC_LIVE_TRAILS_MAX_REQUESTS {
         let spoofed = format!("192.0.2.{}", (i % 200) + 1);
@@ -952,7 +886,6 @@ async fn public_live_trails_rate_limit_per_ip_with_retry_after_and_reset() {
     assert_eq!(st_u_over, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(body_u_over, json!({ "error": "rate_limited" }));
 
-    // Resetting the injected throttle restores allowance immediately
     throttle.reset();
     let (st_after_reset, _, _) = send_public_req(
         &mut router,
@@ -966,8 +899,6 @@ async fn public_live_trails_rate_limit_per_ip_with_retry_after_and_reset() {
     .await;
     assert_eq!(st_after_reset, StatusCode::OK);
 
-    // L-79: Hard distinct-key cap rejects unknown IPs with 429 + Retry-After without growing map,
-    // while already-tracked IPs continue working normally.
     let capped_throttle = LoginThrottle::with_max_keys_and_policy(2, OverflowPolicy::RejectNew);
     let (_tmp2, mut capped_router) = http_stack_with_throttle(db, capped_throttle.clone()).await;
     for ip in ["198.51.100.1", "198.51.100.2"] {
@@ -1024,10 +955,6 @@ async fn public_live_trails_rate_limit_per_ip_with_retry_after_and_reset() {
     assert_eq!(st_existing, StatusCode::OK);
 }
 
-// ---------------------------------------------------------------------------
-// Test 8 (K-1): /api/me/live-trails auth runs BEFORE query validation
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn me_live_trails_runs_auth_before_query_validation_k1() {
@@ -1044,7 +971,6 @@ async fn me_live_trails_runs_auth_before_query_validation_k1() {
     let (_pilot_id, pilot_cookie) =
         seed_member(&db, &club_a, "K1 Pilot", "p-k1@test", "pilot").await;
 
-    // Signed-out caller ALWAYS gets 401 even with missing/invalid coords or invalid layers/min_agl_ft
     for uri in [
         "/api/me/live-trails?layers=public",
         "/api/me/live-trails?layers=club,public",
@@ -1063,7 +989,6 @@ async fn me_live_trails_runs_auth_before_query_validation_k1() {
         assert_eq!(body, json!({ "error": "unauthorized" }));
     }
 
-    // Signed-in caller still gets 400 for missing coords / invalid params
     let (st_loc, _, body_loc) = send_req(
         &mut router,
         "GET",
@@ -1095,17 +1020,12 @@ async fn me_live_trails_runs_auth_before_query_validation_k1() {
     assert_eq!(body_layers, json!({ "error": "invalid layers" }));
 }
 
-// ---------------------------------------------------------------------------
-// Test 9 (L-77): Hard SQL candidate LIMIT enforced on both public-layer queries
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn public_layer_sql_queries_enforce_hard_candidate_limit_l77() {
     assert_eq!(PUBLIC_LIVE_TRAILS_SQL_CANDIDATE_LIMIT, 500);
 
     let db = ClubDb::open_test().await.unwrap();
-    // 600 m flat DEM so 1200 m MSL test flights (~1968 ft AGL) pass the anonymous 300 ft floor.
     let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
     let (club_a, _) = create_live_club(
         &db,
@@ -1127,7 +1047,6 @@ async fn public_layer_sql_queries_enforce_hard_candidate_limit_l77() {
             "pilot",
         )
         .await;
-        // Strictly increasing last_fix_at: index 2 is newest, index 0 is oldest
         let t = now - (2 - i) as i64 * 10_000;
         let (fid, _) = seed_live_flight(
             &db,
@@ -1165,7 +1084,6 @@ async fn public_layer_sql_queries_enforce_hard_candidate_limit_l77() {
         active_club_ids: Vec::new(),
     };
 
-    // With injected SQL LIMIT 2, BOTH queries must return only the 2 most recent flights (fids[2], fids[1])
     let auth_limited = db
         .query_public_layer_live_flights_with_limit(&empty_caller, &[], live_cutoff_ms, area, 2)
         .await;
@@ -1181,17 +1099,12 @@ async fn public_layer_sql_queries_enforce_hard_candidate_limit_l77() {
     assert_eq!(anon_limited[1].flight_id, fids[1]);
 }
 
-// ---------------------------------------------------------------------------
-// Test 10 (L-76): Optional min_agl_ft altitude floor on both endpoints
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_l76() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Deterministic 600 m flat DEM tile covering (-34..-33, -71..-70) -> S34W071.tif.
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
     crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
@@ -1221,7 +1134,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     let (p_pub_noalt, _) = seed_member(&db, &club_b, "Pub NoAlt", "l76-pn@test", "pilot").await;
 
     let now = now_ms();
-    // Own-club flight at 650 m MSL over 600 m DEM (~164 ft AGL): must stay visible on /api/me/live-trails club layer!
     let (fid_club_low, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1234,7 +1146,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     )
     .await;
 
-    // Public flight at 700 m MSL (~2297 ft MSL) over 600 m DEM = 100 m AGL (~328 ft < 500 ft AGL)
     let (fid_pub_low, _) = seed_live_flight(
         &db,
         &club_b,
@@ -1247,7 +1158,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     )
     .await;
 
-    // Public flight at 900 m MSL over 600 m DEM = 300 m AGL (~984 ft >= 500 ft AGL)
     let (fid_pub_high, _) = seed_live_flight(
         &db,
         &club_b,
@@ -1260,7 +1170,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     )
     .await;
 
-    // Public flight with missing altitude -> shown when min_agl_ft absent, hidden when min_agl_ft present
     let (fid_pub_noalt, _) = seed_live_flight(
         &db,
         &club_b,
@@ -1273,7 +1182,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     )
     .await;
 
-    // 1) Invalid min_agl_ft -> 400 {"error":"invalid min_agl_ft"} on BOTH endpoints
     for bad_uri in [
         "/api/public/live-trails?lat=-33.456&lon=-70.548&min_agl_ft=abc",
         "/api/public/live-trails?lat=-33.456&lon=-70.548&min_agl_ft=NaN",
@@ -1303,8 +1211,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
         assert_eq!(body, json!({ "error": "invalid min_agl_ft" }));
     }
 
-    // 2a) Absent min_agl_ft on /api/public/live-trails -> default 300 ft AGL floor, fail-closed:
-    //     fid_pub_low (~328 ft) and fid_pub_high (~984 ft) pass, fid_pub_noalt excluded, minAglFt = 300.0
     let (st_default_floor, h_default_floor, b_default_floor) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548",
@@ -1333,9 +1239,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
         "anonymous endpoint must fail closed on alt NULL"
     );
 
-    // 2b) Absent min_agl_ft on /api/me/live-trails (L-76 closed in E2):
-    //     enforces the same fail-closed 300 ft AGL floor on the public layer (drops alt NULL),
-    //     while club layer stays exempt (keeps low-altitude fid_club_low).
     let (st_me_default_floor, _, b_me_default_floor) = send_req(
         &mut router,
         "GET",
@@ -1367,7 +1270,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
         "public layer of /api/me/live-trails must fail closed on alt NULL (L-76)"
     );
 
-    // 3) With DEM + min_agl_ft=500 on /api/public/live-trails -> only fid_pub_high shown, publicArea.minAglFt = 500.0
     let (st_500, h_500, b_500) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548&min_agl_ft=500",
@@ -1390,7 +1292,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     assert!(!ids_500.contains(fid_pub_low.as_str()));
     assert!(!ids_500.contains(fid_pub_noalt.as_str()));
 
-    // ETag differs between default (300) and 500 (and between 500 and 600 even with same flights!)
     let etag_default_floor = h_default_floor.get(header::ETAG).unwrap().to_str().unwrap();
     let etag_500 = h_500.get(header::ETAG).unwrap().to_str().unwrap();
     assert_ne!(etag_default_floor, etag_500);
@@ -1407,9 +1308,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     assert_eq!(st_600, StatusCode::OK);
     assert_ne!(h_600.get(header::ETAG).unwrap().to_str().unwrap(), etag_500);
 
-    // 4) With DEM + min_agl_ft=500 on /api/me/live-trails?layers=club,public:
-    //    - public layer drops fid_pub_low and fid_pub_noalt, keeps fid_pub_high
-    //    - club layer is UNAFFECTED and still returns low-altitude fid_club_low!
     let (st_me, _, b_me) = send_req(
         &mut router,
         "GET",
@@ -1438,8 +1336,6 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     assert!(!ids_me.contains(fid_pub_low.as_str()));
     assert!(!ids_me.contains(fid_pub_noalt.as_str()));
 
-    // 5) Without DEM coverage:
-    //    BOTH /api/public/live-trails AND /api/me/live-trails?layers=public FAIL CLOSED (M-27 + L-76)
     env_guard.update(empty_root.path());
     let (st_pub_nodem, _, b_pub_nodem) = send_public_req(
         &mut router,
@@ -1477,18 +1373,12 @@ async fn live_trails_min_agl_ft_filters_public_layer_with_dem_fallback_and_etag_
     );
 }
 
-// ---------------------------------------------------------------------------
-// Test 11 (M-27): Anonymous /api/public/live-trails 300 ft AGL default floor & fail-closed
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // 600 m flat DEM covering ONLY (-34..-33, -71..-70) -> S34W071.tif.
-    // Positions south of -34.0 (tile S35W071) intentionally have NO DEM coverage.
     let (_dem_root, _env_guard) = make_flat_dem(&[("S34W071", 600.0)]);
 
     let (club_a, _) = create_live_club(
@@ -1511,7 +1401,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
 
     let now = now_ms();
 
-    // 1) Ground flight at airfield: earlier fix airborne (900 m MSL), latest fix at terrain (605 m MSL ≈ 16 ft AGL) -> EXCLUDED
     let (fid_ground, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1529,7 +1418,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 2) Low flight at ~151 ft AGL (646 m MSL over 600 m terrain = 46 m ≈ 150.9 ft) -> EXCLUDED under default and min_agl_ft=0
     let (fid_150ft, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1542,7 +1430,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 3) Airborne flight at 500 ft AGL (752.4 m MSL over 600 m terrain; earlier fix on ground) -> INCLUDED at 300, EXCLUDED at 1000
     let (fid_500ft, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1560,7 +1447,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 4) Higher flight at ~1509 ft AGL (1060 m MSL over 600 m terrain) -> INCLUDED at 300 & 1000, EXCLUDED at 20000
     let (fid_1500ft, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1573,7 +1459,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 5) Very high flight at ~21161 ft AGL (7050 m MSL over 600 m terrain) -> INCLUDED even when min_agl_ft=50000 (clamped to 20000)
     let (fid_21000ft, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1586,7 +1471,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 6) Latest fix with alt NULL (even with high earlier fix) -> EXCLUDED (fail closed)
     let (fid_null_alt, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1604,8 +1488,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 7) Fix outside DEM coverage (-34.05, -70.548 is ~66 km south, inside radius_km=100, tile S35W071 missing)
-    //    at high MSL (3000 m ≈ 9842 ft MSL) -> EXCLUDED (fail closed, no NoDemFallbackMsl)
     assert!(haversine_km(-33.456, -70.548, -34.05, -70.548) < 100.0);
     let (fid_no_dem, _) = seed_live_flight(
         &db,
@@ -1619,9 +1501,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // 8) alt_ref semantics at ~740 m HAE over 600 m terrain (EGM96 N ≈ +27.5 m at lat -33.45):
-    //    - alt_ref="hae" -> ~712 m orthometric -> ~369 ft AGL (>= 300 ft) -> INCLUDED
-    //    - alt_ref="msl" -> 680.00 m orthometric -> ~262 ft AGL (< 300 ft) -> EXCLUDED
     let (fid_hae_pass, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1645,7 +1524,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     )
     .await;
 
-    // Case A: Default (no min_agl_ft) -> effective floor 300 ft AGL, fail closed
     let (st_def, h_def, b_def) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=100",
@@ -1701,7 +1579,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
         "740 m HAE (~369 ft AGL) must be included"
     );
 
-    // Case B: min_agl_ft=0 -> clamped up to 300 (cannot lower floor); identical ETag -> 304
     let (st_zero, h_zero, b_zero) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=100&min_agl_ft=0",
@@ -1734,7 +1611,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
         "min_agl_ft=0 and omitted min_agl_ft share canonical floor 300 and identical ETag"
     );
 
-    // Case C: min_agl_ft=1000 raises the floor -> 500 ft excluded, 1500 ft & 21000 ft included
     let (st_1000, _, b_1000) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=100&min_agl_ft=1000",
@@ -1761,7 +1637,6 @@ async fn public_live_trails_enforces_300ft_default_agl_floor_fail_closed_m27() {
     assert!(ids_1000.contains(fid_1500ft.as_str()));
     assert!(ids_1000.contains(fid_21000ft.as_str()));
 
-    // Case D: min_agl_ft=50000 -> clamped to 20000 (1500 ft excluded, 21000 ft included)
     let (st_50k, _, b_50k) = send_public_req(
         &mut router,
         "/api/public/live-trails?lat=-33.456&lon=-70.548&radius_km=100&min_agl_ft=50000",
@@ -1793,8 +1668,6 @@ fn ids_of(body: &Value) -> HashSet<&str> {
         .collect()
 }
 
-/// M-58: non-admin signed-in callers cannot lower the public floor; per-club floors apply.
-/// Platform superadmins may still request `min_agl_ft=0`.
 #[tokio::test]
 #[serial]
 async fn m58_public_live_trails_platform_and_club_altitude_floors() {
@@ -1858,7 +1731,6 @@ async fn m58_public_live_trails_platform_and_club_altitude_floors() {
     .await;
 
     let now = now_ms();
-    // ~33 ft AGL over the 600 m tile. Below the anonymous floor, above 0.
     let (fid_club_ground, _) = seed_live_flight(
         &db,
         &club_id,
@@ -1870,7 +1742,6 @@ async fn m58_public_live_trails_platform_and_club_altitude_floors() {
         &make_fixes_with_alt(now, -33.450, -70.548, &[(0, Some(610.0), Some("msl"))]),
     )
     .await;
-    // ~328 ft AGL — passes the 300 ft platform floor but not the club's 1000 ft floor.
     let (fid_mid, _) = seed_live_flight(
         &db,
         &club_id,

@@ -48,8 +48,34 @@ if (dockerArg !== channel) {
   );
 }
 
+const NODE_SOURCE = ".node-version";
+const nodePin = fs.existsSync(NODE_SOURCE)
+  ? fs.readFileSync(NODE_SOURCE, "utf8").trim().split(/\s+/)[0]
+  : "";
+if (!nodePin) {
+  errors.push(`${NODE_SOURCE}: missing Node pin (expected a version like 22.23.5)`);
+} else {
+  const nodeRe = new RegExp(String.raw`\bnode:${nodePin.replace(/\./g, "\\.")}(?:-|$|@)`);
+  const nodeSkip = new Set([NODE_SOURCE, "package-lock.json", "scripts/check-rust-toolchain.mjs"]);
+  for (const file of tracked) {
+    if (!file || nodeSkip.has(file) || !fs.existsSync(file)) continue;
+    const buf = fs.readFileSync(file);
+    if (buf.includes(0)) continue;
+    buf
+      .toString("utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        if (/\bnode:\d/.test(line) && !nodeRe.test(line)) {
+          errors.push(
+            `${file}:${i + 1}: hardcoded Node image (${line.trim()}). Fix: use node:${nodePin}-… or bump ${NODE_SOURCE}.`,
+          );
+        }
+      });
+  }
+}
+
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-console.log(`Rust ${channel} from ${SOURCE}; no other pins`);
+console.log(`Rust ${channel} from ${SOURCE}; Node ${nodePin} from ${NODE_SOURCE}; no other pins`);

@@ -1,8 +1,4 @@
-/**
- * Cross-window signal bus between admin pages and club-screen.html on the same PC.
- * Transports ONLY lightweight signals ("refetch" | "logout") — never flight, map, QR, or club data.
- * Uses BroadcastChannel with a localStorage ping fallback (timestamp + nonce).
- */
+
 export const KIOSK_SYNC_CHANNEL = "fv-kiosk";
 export const KIOSK_SYNC_STORAGE_KEY = "fv-kiosk-sync";
 
@@ -45,14 +41,12 @@ export function sendKioskSignal(type: KioskSyncSignal): void {
       ch.postMessage(msg);
       ch.close();
     } catch {
-      /* ignore BroadcastChannel errors and still emit storage ping */
     }
   }
   if (typeof localStorage !== "undefined") {
     try {
       localStorage.setItem(KIOSK_SYNC_STORAGE_KEY, makePingValue(type));
     } catch {
-      /* storage may be unavailable in private browsing */
     }
   }
 }
@@ -97,7 +91,6 @@ export function subscribeKioskSignals(
       try {
         channel.close();
       } catch {
-        /* ignore */
       }
       channel = null;
     }

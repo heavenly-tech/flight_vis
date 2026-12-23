@@ -1,5 +1,3 @@
-//! L-18 / L-23: cross-site POST CSRF (explicit test names).
-
 use crate::club::auth::{hash_password, new_id, set_account_session_cookie, set_session_cookie};
 use crate::club::{db::now_ms, ClubDb};
 use crate::{

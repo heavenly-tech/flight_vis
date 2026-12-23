@@ -12,20 +12,14 @@ use tokio::sync::{broadcast, RwLock};
 
 pub const SESSION_IDLE_END_MS: i64 = 10 * 60 * 1000;
 pub const SESSION_RETAIN_MS: i64 = 24 * 60 * 60 * 1000;
-pub const MAX_FIXES_PER_SESSION: usize = 12 * 60 * 60; // 12 h at 1 Hz
+pub const MAX_FIXES_PER_SESSION: usize = 12 * 60 * 60;
 pub const MAX_CONCURRENT_SESSIONS: usize = 32;
 pub const MAX_FUTURE_MS: i64 = 60 * 1000;
-pub const MIN_FIX_MS: i64 = 1_577_836_800_000; // 2020-01-01 UTC
+pub const MIN_FIX_MS: i64 = 1_577_836_800_000;
 pub const MAX_INGEST_BATCH: usize = 120;
 pub const MAX_INGEST_PER_MINUTE: usize = 600;
-/// Sliding window for per-device DB-backed position ingest rate limiting (club and club-less flights).
 pub const CLUB_INGEST_WINDOW_MS: i64 = 60_000;
-/// Maximum fixes accepted per device per `CLUB_INGEST_WINDOW_MS` (120 fixes/min = 2 Hz sustained).
-/// Batches count by fix count (`fixes.len().max(1)`); any request that would exceed the cap
-/// (including a single batch > 120 fixes) is rejected atomically with HTTP 429 without ending the flight.
 pub const MAX_CLUB_INGEST_FIXES_PER_MINUTE: usize = 120;
-/// Maximum `409 flight_mismatch` responses allowed per device per 60 s sliding window
-/// before returning `429 Too Many Requests` + `Retry-After` (L-91).
 pub const MAX_INGEST_FLIGHT_MISMATCH_PER_MINUTE: usize = 10;
 
 #[derive(Clone, Debug)]
@@ -178,9 +172,6 @@ impl LiveEngine {
             .is_ok()
     }
 
-    /// Bounded per-device sliding-window throttle for `409 flight_mismatch` attempts (L-91).
-    /// Reuses `LoginThrottle` with `OverflowPolicy::RejectNew` and the engine's clock so
-    /// mismatch probing cannot loop open-flight lookups cheaply.
     pub fn allow_flight_mismatch(&self, device_key: &str) -> Result<(), u64> {
         let now_secs = (self.now_ms() / 1000).max(0) as u64;
         self.ingest_mismatch_throttle.check_up_to(
@@ -190,7 +181,6 @@ impl LiveEngine {
         )
     }
 
-    /// Returns `Err(retry_after)` when the device is already at the mismatch cap, without charging.
     pub fn peek_flight_mismatch_throttle(&self, device_key: &str) -> Result<(), u64> {
         let now_secs = (self.now_ms() / 1000).max(0) as u64;
         self.ingest_mismatch_throttle.peek_up_to(
@@ -205,9 +195,6 @@ impl LiveEngine {
         self.ingest_mismatch_throttle.policy()
     }
 
-    /// Sliding-window per-device fix budget. Counts batches by fix count (`fix_count.max(1)`).
-    /// Rejects atomically (recording no hits) if the batch would push the 60s window above `max_per_minute`,
-    /// returning `Err(retry_after_secs)` (rounded up, minimum 1) until the window has room for this request.
     pub async fn allow_ingest_fixes(
         &self,
         device_key: &str,
@@ -541,9 +528,6 @@ impl LiveEngine {
         let _ = self.persist.replace_index(&index).await;
     }
 
-    /// Immediately terminate and purge all live sessions, disk logs, and ingest rate-limit
-    /// entries associated with `device_ids` (used on account deletion so nothing keeps
-    /// broadcasting or retaining telemetry in memory or on disk).
     pub async fn purge_devices(&self, device_ids: &[String]) {
         if device_ids.is_empty() {
             return;

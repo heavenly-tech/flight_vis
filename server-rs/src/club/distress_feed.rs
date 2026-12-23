@@ -1,5 +1,3 @@
-//! Distress alert JSON for club-scoped map feeds (kiosk, admin, member — never public).
-
 use super::db_distress_pg::DistressAlertRow;
 use super::emergency_numbers::{distress_backup_disclaimer_es, emergency_numbers_to_json};
 use super::map::TailLivePosition;

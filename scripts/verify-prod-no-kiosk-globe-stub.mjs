@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-/**
- * Ensures production build does not bake VITE_E2E_SKIP_GLOBE and does not use the
- * removed compile-time kiosk stub flag. The lazy kioskGlobeE2eStub chunk may exist
- * but is only loaded when tests set ?kioskGlobeStub=1 or window.__fvKioskGlobeStub.
- */
+
 import fs from "node:fs";
 import path from "node:path";
 

@@ -1,5 +1,3 @@
-//! HTTP (L-13) tests for multi-admin membership APIs.
-
 use crate::club::db::now_ms;
 use crate::club::db_memberships_admin::{ADMIN_INVITE_PURPOSE, PILOT_INVITE_PURPOSE};
 use crate::club::{auth, auth::hash_password, ClubDb};
@@ -626,7 +624,6 @@ async fn http_pilot_invite_captures_mail_consumes_as_pilot_and_audits() {
     assert!(captured.body.contains("purpose=pilot_invite"));
     let token = invite_token_from_mailer(&state, invitee);
 
-    // GET confirmation page does not consume the token and resolves pilot_invite purpose.
     let get_res = router
         .call(
             Request::builder()
@@ -654,7 +651,6 @@ async fn http_pilot_invite_captures_mail_consumes_as_pilot_and_audits() {
             .unwrap();
     assert!(still_unused);
 
-    // Consume token -> redirects to /account-clubs.html and sets fv_account_session.
     let accept_res = router
         .call(
             Request::builder()
@@ -704,7 +700,6 @@ async fn http_pilot_invite_captures_mail_consumes_as_pilot_and_audits() {
     assert_eq!(p_role, "pilot");
     assert_eq!(p_status, "approved");
 
-    // Must not grant membership in club B.
     let club_b_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM club_memberships m
          JOIN pilots p ON p.id = m.pilot_id
@@ -717,7 +712,6 @@ async fn http_pilot_invite_captures_mail_consumes_as_pilot_and_audits() {
     .unwrap();
     assert_eq!(club_b_count, 0);
 
-    // Accept audit row exists in club A with entity_id = membership_id, actor_pilot_id = pid.
     let accept_audit: (String, String, Option<String>, Option<String>) = sqlx::query_as(
         "SELECT entity_type, entity_id, detail, actor_pilot_id
          FROM audit_log
@@ -733,7 +727,6 @@ async fn http_pilot_invite_captures_mail_consumes_as_pilot_and_audits() {
     assert_eq!(accept_audit.2.as_deref(), Some("pilot"));
     assert_eq!(accept_audit.3.as_deref(), Some(pid.as_str()));
 
-    // Single-use token: replay rejected.
     let replay_res = router
         .call(
             Request::builder()
@@ -779,7 +772,6 @@ async fn http_pilot_invite_token_cannot_be_consumed_as_admin() {
     assert_eq!(res.status(), StatusCode::OK);
     let token = invite_token_from_mailer(&state, invitee);
 
-    // Attempt to tamper purpose=admin_invite when consuming a pilot_invite token.
     let accept_res = router
         .call(
             Request::builder()
@@ -859,7 +851,6 @@ async fn http_pilot_invite_unknown_role_is_noop_and_csrf_rejected() {
     }
     assert!(state.mailer.captured().is_empty());
 
-    // CSRF rejection via Sec-Fetch-Site: cross-site and mismatched Origin/Host.
     let csrf_sfs = router
         .call(
             Request::builder()
@@ -907,7 +898,6 @@ async fn http_pilot_invite_existing_admin_stays_admin_and_cross_club_isolated() 
     let (_, _, cookie_a) = signup_admin_session(&db, &club_a).await;
     let (_, mid_b, _) = signup_admin_session(&db, &club_b).await;
 
-    // Create a second approved admin in club A (with linked account via admin invite).
     let (mut router, state, db) = http_stack(db).await;
     let existing_admin_email = "keep-admin@test";
     let res = router
@@ -948,7 +938,6 @@ async fn http_pilot_invite_existing_admin_stays_admin_and_cross_club_isolated() 
         Some("/club-admin-pilots.html")
     );
 
-    // Now invite that existing admin as a pilot -> must NOT demote them.
     let res2 = router
         .call(
             Request::builder()
@@ -994,7 +983,6 @@ async fn http_pilot_invite_existing_admin_stays_admin_and_cross_club_isolated() 
     assert_eq!(m_status, "active");
     assert_eq!(p_role, "admin");
 
-    // Admin A cannot promote/demote/remove Club B's membership.
     for action in ["promote", "demote", "remove"] {
         let cross = router
             .call(
@@ -1010,7 +998,6 @@ async fn http_pilot_invite_existing_admin_stays_admin_and_cross_club_isolated() 
         assert_eq!(cross.status(), StatusCode::NOT_FOUND, "cross-club {action}");
     }
 
-    // Add a pending pilot in Club A and verify GET /api/admin/pilots returns `status` and stays club-scoped.
     let now = now_ms();
     let pending_id = auth::new_id();
     sqlx::query(

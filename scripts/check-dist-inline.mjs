@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-/**
- * Fail if built HTML still contains inline scripts (other than empty markers).
- * External scripts via src= and live-route-boot.js are allowed.
- */
+
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 

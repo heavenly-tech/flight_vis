@@ -73,14 +73,12 @@ test("signup optional club picker toggles select, lists only public clubs, and s
   await expect(wrap).toBeHidden();
   await expect(select).toBeDisabled();
 
-  // Submit without toggling club membership -> must omit clubSlug.
   await page.locator('#form input[name="email"]').fill("pilot-no-club@example.test");
   await page.locator('#form button[type="submit"]').click();
   await expect.poll(() => postedPayloads.length).toBe(1);
   expect(postedPayloads[0]).toEqual({ email: "pilot-no-club@example.test" });
   expect("clubSlug" in postedPayloads[0]).toBe(false);
 
-  // Toggle club membership -> select appears and contains only the listed clubs.
   await toggle.check();
   await expect(wrap).toBeVisible();
   await expect(select).toBeEnabled();
@@ -90,7 +88,6 @@ test("signup optional club picker toggles select, lists only public clubs, and s
     .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
   expect(optionValues).toEqual(["", "andes-club", "demo"]);
 
-  // Pick a club and submit -> sends clubSlug in POST payload.
   await select.selectOption("andes-club");
   await page.locator('#form input[name="email"]').fill("pilot-with-club@example.test");
   await page.locator('#form button[type="submit"]').click();

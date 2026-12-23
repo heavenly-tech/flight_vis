@@ -1,11 +1,3 @@
-//! Integration & unit tests for:
-//! - Part 1: `GET /api/me/live-trails?layers=club,public` (auth, isolation, visibility,
-//!   membership lifecycle, club suspension, multi-club own-flight exclusion, effective trail
-//!   minutes, Off latest-point-only, caps, validation, weak ETag/304).
-//! - Part 2: Club nearby public flights (`GET/PATCH /api/admin/club/nearby-public`,
-//!   `/api/admin/map`, `/api/admin/map/trails`, `/api/display/map`, `/api/display/map/trails`,
-//!   toggle, radius, base requirement, visibility/suspension isolation, cap, admin auth + CSRF).
-
 use crate::{
     auth::Auth,
     build_router,
@@ -35,10 +27,6 @@ use serde_json::{json, Value};
 use serial_test::serial;
 use std::{collections::HashSet, sync::Arc};
 use tower::Service;
-
-// ---------------------------------------------------------------------------
-// Fixtures & HTTP helpers
-// ---------------------------------------------------------------------------
 
 pub(super) async fn http_stack_with_throttle(
     db: ClubDb,
@@ -303,10 +291,6 @@ pub(super) async fn send_req(
     (status, headers, parsed)
 }
 
-// ---------------------------------------------------------------------------
-// PART 1 — Unit test for layers query parser
-// ---------------------------------------------------------------------------
-
 #[test]
 fn layers_query_parser_validates_strictly() {
     assert_eq!(
@@ -367,11 +351,6 @@ fn layers_query_parser_validates_strictly() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// PART 1 — Tests 1, 2, 4, 5: cross-club isolation, private never returned,
-// public layer opt-in & deduplication, own flight excluded (single & multi-club)
-// ---------------------------------------------------------------------------
-
 fn make_flat_dem(tiles: &[(&str, f64)]) -> (tempfile::TempDir, FlightDataEnvGuard) {
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
@@ -405,7 +384,6 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
     )
     .await;
 
-    // Multi-club caller account with active pilots in Club A AND Club B
     let (caller_acct, _) = seed_account_session(&db, "multi-caller@test").await;
     let (caller_a, caller_a_cookie) = seed_member_with_status(
         &db,
@@ -430,12 +408,10 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
     )
     .await;
 
-    // Other pilots in Club A and Club B
     let (peer_a_club, _) = seed_member(&db, &club_a, "Peer A Club", "pac@test", "pilot").await;
     let (peer_a_pub, _) = seed_member(&db, &club_a, "Peer A Pub", "pap@test", "pilot").await;
     let (peer_a_priv, _) = seed_member(&db, &club_a, "Peer A Priv", "papr@test", "pilot").await;
 
-    // Club C: caller is NOT a member of Club C
     let (club_c, _) = create_live_club(
         &db,
         "plt-c",
@@ -448,7 +424,6 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
     let (peer_c_priv, _) = seed_member(&db, &club_c, "Peer C Priv", "pcpr@test", "pilot").await;
 
     let now = now_ms();
-    // Caller's OWN flights (in Club A and in Club B via same account) — BOTH must be excluded!
     let (fid_own_a, caller_a_bearer) = seed_live_flight(
         &db,
         &club_a,
@@ -472,7 +447,6 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
     )
     .await;
 
-    // Peer flights in Club A
     let (fid_a_club, _) = seed_live_flight(
         &db,
         &club_a,
@@ -507,7 +481,6 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
     )
     .await;
 
-    // Peer flights in Club C (non-member club)
     let (fid_c_club, _) = seed_live_flight(
         &db,
         &club_c,
@@ -542,8 +515,6 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
     )
     .await;
 
-    // 1) Default (no layers param) AND layers=club: only Club A's club+public peer flights!
-    // Never own flights (neither Club A nor Club B), never private, never Club C (club or public).
     for (uri, cookie, bearer) in [
         ("/api/me/live-trails", Some(caller_a_cookie.as_str()), None),
         ("/api/me/live-trails", None, Some(caller_a_bearer.as_str())),
@@ -608,7 +579,6 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
             "leaked Club C private flight"
         );
 
-        // Verify minimal fields & zero PII
         for f in flights {
             assert_eq!(f["layer"], json!("club"));
             assert!(f.get("pilotId").is_none());
@@ -638,8 +608,6 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
         );
     }
 
-    // 2) layers=club,public: Club C public (~102 km from SCTB, within radius_km=150) now included with layer="public";
-    // Club A public appears ONCE with layer="club"; private & Club C club-only still excluded; own still excluded!
     let (st, _, body) = send_req(
         &mut router,
         "GET",
@@ -687,11 +655,6 @@ async fn pilot_live_trails_isolation_visibility_dedup_and_own_exclusion() {
     assert!(!ids.contains(fid_c_priv.as_str()));
 }
 
-// ---------------------------------------------------------------------------
-// PART 1 — Test 3 + Safety tests: membership states (none, pending, suspended,
-// removed), suspended club, and NULL club_id flights
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
@@ -714,7 +677,6 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
     )
     .await;
 
-    // Seed an active club-only flight AND a public flight in Club A
     let (peer_a, _) = seed_member(&db, &club_a, "Peer A", "pms-a@test", "pilot").await;
     let (peer_a_pub, _) = seed_member(&db, &club_a, "Peer A Pub", "pms-ap@test", "pilot").await;
     let (peer_null, _) = seed_member(&db, &club_a, "Peer Null", "pms-null@test", "pilot").await;
@@ -757,7 +719,6 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
         &make_fixes(now, -33.47, -70.57, &[2, 0]),
     )
     .await;
-    // Simulate a club-less flight row (club_id NULL, aircraft_id NULL, free-text tail)
     sqlx::query(
         "UPDATE flights SET club_id = NULL, aircraft_id = NULL, tail_text = 'CC-NULL' WHERE id = $1",
     )
@@ -778,11 +739,8 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
     )
     .await;
 
-    // Suspend club_susp
     db.set_club_suspended(&club_susp, now).await.unwrap();
 
-    // 1) Active viewer in Club A with layers=club,public (50 km covers both Club A and suspended Club S):
-    //    NEVER sees suspended club's public flight; NEVER sees NULL club_id flight.
     let (st, _, body) = send_req(
         &mut router,
         "GET",
@@ -813,7 +771,6 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
         "NULL club_id flight must be excluded"
     );
 
-    // 2) Viewer with NO membership at all (account session, 0 memberships) -> zero club rows (NO default_club_id fallback!)
     let (_acct_none, no_mem_cookie) = seed_account_session(&db, "nomem@test").await;
     let (st, _, body_club) = send_req(
         &mut router,
@@ -833,7 +790,6 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
         "no-membership viewer must get zero club rows"
     );
 
-    // Same no-membership viewer with layers=club,public -> zero club rows, gets public rows only
     let (st, _, body_both) = send_req(
         &mut router,
         "GET",
@@ -855,7 +811,6 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
     assert!(flights_both.iter().any(|f| f["flightId"] == fid_a_pub));
     assert!(!flights_both.iter().any(|f| f["flightId"] == fid_a_club));
 
-    // 3) PENDING member -> zero club rows
     let (_pend_id, pend_cookie) = seed_member_with_status(
         &db,
         &club_a,
@@ -885,7 +840,6 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
         "pending member must get zero club rows"
     );
 
-    // 4) SUSPENDED member -> zero club rows
     let (_susp_id, susp_cookie) = seed_member_with_status(
         &db,
         &club_a,
@@ -915,7 +869,6 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
         "suspended member must get zero club rows"
     );
 
-    // 5) REMOVED membership -> zero club rows
     let (rem_id, rem_cookie) = seed_member(&db, &club_a, "Removed", "rem-ms@test", "pilot").await;
     sqlx::query("DELETE FROM club_memberships WHERE pilot_id = $1 AND club_id = $2")
         .bind(&rem_id)
@@ -942,11 +895,6 @@ async fn pilot_live_trails_membership_states_suspended_club_and_null_club_id() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// PART 1 — Tests 6, 8, 9: effective trail minutes, Off latest-point-only,
-// stale exclusion, 400/401 validation, and weak ETag / 304 Not Modified
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() {
@@ -960,7 +908,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
         Some(("SCTB", -33.456, -70.548)),
     )
     .await;
-    // Set club default to 10 min
     db.set_club_trail_minutes_default(&club_a, crate::club::trail::TrailMinutes::Min10)
         .await
         .unwrap();
@@ -973,7 +920,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
     let (p_stale, _) = seed_member(&db, &club_a, "P Stale", "pstale@test", "pilot").await;
 
     let now = now_ms();
-    // Fixes at 20, 8, 3, 1, 0 min ago -> 10-min club default gets 4 pts; 2-min override gets 2 pts; Off gets 1 latest pt
     let (fid_def, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1007,7 +953,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
         &make_fixes(now, -33.47, -70.57, &[10, 5, 0]),
     )
     .await;
-    // Stale flight whose latest fix is 15 min old (> 10 min live threshold) -> excluded
     let (fid_stale, _) = seed_live_flight(
         &db,
         &club_a,
@@ -1020,7 +965,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
     )
     .await;
 
-    // Unauthenticated -> 401
     let (st, _, _) = send_req(
         &mut router,
         "GET",
@@ -1035,7 +979,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
     .await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
-    // Invalid Bearer token -> 401
     let (st, _, _) = send_req(
         &mut router,
         "GET",
@@ -1050,7 +993,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
     .await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
-    // Unknown / malformed layers -> 400
     for bad_uri in [
         "/api/me/live-trails?layers=bogus",
         "/api/me/live-trails?layers=",
@@ -1074,7 +1016,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
         assert!(body.get("error").and_then(Value::as_str).is_some());
     }
 
-    // Valid GET -> 200 + weak ETag + effective trail windows + Off latest point only
     let (st, headers, body) = send_req(
         &mut router,
         "GET",
@@ -1116,7 +1057,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
     assert_eq!(off_pts.len(), 1, "Off flight must return latest point only");
     assert_eq!(off_pts[0][0], json!(now));
 
-    // Repeat with matching If-None-Match -> 304 Not Modified
     let (st304, headers304, body304) = send_req(
         &mut router,
         "GET",
@@ -1136,7 +1076,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
         etag1
     );
 
-    // Changing trail setting changes ETag -> old If-None-Match gets 200 with a new ETag
     db.set_club_trail_minutes_default(&club_a, crate::club::trail::TrailMinutes::Min5)
         .await
         .unwrap();
@@ -1162,10 +1101,6 @@ async fn pilot_live_trails_effective_windows_off_validation_auth_and_etag_304() 
     assert_ne!(etag2, etag1);
 }
 
-// ---------------------------------------------------------------------------
-// PART 1 — Test 7: Caps (> MAX_FLIGHTS truncated; > MAX_TRAIL_POINTS downsampled keeping first/last)
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn pilot_live_trails_enforces_flight_and_point_caps() {
@@ -1184,7 +1119,6 @@ async fn pilot_live_trails_enforces_flight_and_point_caps() {
     db.upsert_type(&club_a, "C152").await.unwrap();
 
     let now = now_ms();
-    // Create 53 live club flights with strictly increasing last_fix_at so we verify truncation keeps the newest 50!
     let total_flights = PILOT_LIVE_TRAILS_MAX_FLIGHTS + 3;
     let mut created_fids = Vec::with_capacity(total_flights);
 
@@ -1215,7 +1149,6 @@ async fn pilot_live_trails_enforces_flight_and_point_caps() {
 
         let last_t = now - ((total_flights - 1 - i) as i64) * 1_000;
         let fixes = if i == total_flights - 1 {
-            // Newest flight gets 450 fixes within 15 minutes (> MAX_TRAIL_POINTS = 300)
             (0..450i64)
                 .map(|k| LiveFix {
                     t: last_t - (449 - k) * 2_000,
@@ -1260,7 +1193,6 @@ async fn pilot_live_trails_enforces_flight_and_point_caps() {
     let flights = body["flights"].as_array().unwrap();
     assert_eq!(flights.len(), PILOT_LIVE_TRAILS_MAX_FLIGHTS);
 
-    // Newest flight must be first, downsampled to MAX_TRAIL_POINTS keeping exact first & last timestamps!
     let (newest_fid, newest_last_t) = &created_fids[total_flights - 1];
     assert_eq!(flights[0]["flightId"], json!(newest_fid));
     let pts = flights[0]["points"].as_array().unwrap();
@@ -1268,7 +1200,6 @@ async fn pilot_live_trails_enforces_flight_and_point_caps() {
     assert_eq!(pts.first().unwrap()[0], json!(newest_last_t - 449 * 2_000));
     assert_eq!(pts.last().unwrap()[0], json!(*newest_last_t));
 
-    // Oldest 3 flights must be truncated out
     let returned_ids: HashSet<&str> = flights
         .iter()
         .filter_map(|f| f["flightId"].as_str())
@@ -1278,17 +1209,12 @@ async fn pilot_live_trails_enforces_flight_and_point_caps() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// PART 2 — Nearby public flights on club view (admin map & club screen)
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 #[serial]
 async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspension() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Club A at SCTB (-33.456, -70.548) — show_nearby_public defaults to TRUE, radius = 50 km
     let (club_a, _) = create_live_club(
         &db,
         "np-a",
@@ -1296,7 +1222,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         Some(("SCTB", -33.456, -70.548)),
     )
     .await;
-    // Club B (active, trail default = 15 min)
     let (club_b, _) = create_live_club(
         &db,
         "np-b",
@@ -1308,7 +1233,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         .await
         .unwrap();
 
-    // Club S (will be suspended)
     let (club_s, _) = create_live_club(
         &db,
         "np-s",
@@ -1327,7 +1251,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
     let (ps_pub, _) = seed_member(&db, &club_s, "Susp Pub", "ps1@test", "pilot").await;
 
     let now = now_ms();
-    // ~5 km north of SCTB (inside 10 km and 50 km): public, show_pilot_name_public = false, inherits Club B's 15-min default
     let (fid_near_anon, _) = seed_live_flight(
         &db,
         &club_b,
@@ -1339,7 +1262,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         &make_fixes(now, -33.41, -70.548, &[12, 6, 0]),
     )
     .await;
-    // ~8 km south of SCTB: public, show_pilot_name_public = true, explicit 2-min override
     let (fid_near_named, _) = seed_live_flight(
         &db,
         &club_b,
@@ -1351,7 +1273,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         &make_fixes(now, -33.528, -70.548, &[12, 1, 0]),
     )
     .await;
-    // ~30 km north of SCTB (outside 25 km, inside 50 km)
     let (fid_mid, _) = seed_live_flight(
         &db,
         &club_b,
@@ -1363,7 +1284,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         &make_fixes(now, -33.186, -70.548, &[4, 0]),
     )
     .await;
-    // ~65 km north of SCTB (outside default 50 km, inside 100 km)
     let (fid_far, _) = seed_live_flight(
         &db,
         &club_b,
@@ -1375,7 +1295,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         &make_fixes(now, -32.871, -70.548, &[4, 0]),
     )
     .await;
-    // ~2 km from SCTB but club-only & private -> NEVER returned
     let (fid_club_only, _) = seed_live_flight(
         &db,
         &club_b,
@@ -1398,7 +1317,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         &make_fixes(now, -33.44, -70.55, &[2, 0]),
     )
     .await;
-    // ~2 km from SCTB, public, but Club S is suspended -> NEVER returned
     let (fid_susp, _) = seed_live_flight(
         &db,
         &club_s,
@@ -1412,8 +1330,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
     .await;
     db.set_club_suspended(&club_s, now).await.unwrap();
 
-    // 1) Default settings (on = true, radius = 50 km):
-    //    GET /api/club/me and GET /api/admin/club/nearby-public expose defaults
     let (st_me, _, me_body) = send_req(
         &mut router,
         "GET",
@@ -1430,7 +1346,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
     assert_eq!(me_body["clubShowNearbyPublic"], json!(true));
     assert_eq!(me_body["clubNearbyPublicRadiusKm"], json!(50));
 
-    // Check ALL FOUR map & trail endpoints (admin + display)
     for map_uri in ["/api/admin/map", "/api/display/map"] {
         let (st, _, body) = send_req(
             &mut router,
@@ -1562,7 +1477,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         assert!(!trails.iter().any(|t| t["flightId"] == fid_susp));
     }
 
-    // 2) Shrink radius to 25 km -> 30 km flight excluded; expand to 100 km -> 65 km flight included
     let (st, _, body) = send_req(
         &mut router,
         "PATCH",
@@ -1639,7 +1553,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         "65 km flight must be included at 100 km radius"
     );
 
-    // 3) Toggle OFF -> server returns ZERO nearby public flights on ALL 4 endpoints
     let (st, _, body_off) = send_req(
         &mut router,
         "PATCH",
@@ -1692,7 +1605,6 @@ async fn club_view_nearby_public_default_toggle_radius_base_visibility_and_suspe
         );
     }
 
-    // 4) Toggle back ON, then remove Club A's base coordinates -> ZERO nearby flights returned
     let (st, _, _) = send_req(
         &mut router,
         "PATCH",
@@ -1772,7 +1684,6 @@ async fn club_view_nearby_public_cap_keeps_nearest_30() {
             "pilot",
         )
         .await;
-        // Spread from ~1 km to ~34 km north of SCTB (all within 50 km default radius)
         let lat = -33.456 + (i + 1) as f64 * 0.009;
         let (fid, _) = seed_live_flight(
             &db,
@@ -1804,7 +1715,6 @@ async fn club_view_nearby_public_cap_keeps_nearest_30() {
     let ac = body["aircraft"].as_array().unwrap();
     assert_eq!(ac.len(), MAX_NEARBY_PUBLIC_FLIGHTS);
     let returned: HashSet<&str> = ac.iter().filter_map(|x| x["flightId"].as_str()).collect();
-    // Nearest 30 kept, farthest 4 dropped
     for fid in &fids_by_dist[..MAX_NEARBY_PUBLIC_FLIGHTS] {
         assert!(returned.contains(fid.as_str()));
     }
@@ -1830,7 +1740,6 @@ async fn patch_admin_club_nearby_public_auth_csrf_and_validation() {
     let (_staff, staff_cookie) = seed_member(&db, &club_a, "Staff", "stf-npa@test", "staff").await;
     let (_pilot, pilot_cookie) = seed_member(&db, &club_a, "Pilot", "pil-npa@test", "pilot").await;
 
-    // Unauthenticated -> 401
     let (st, _, _) = send_req(
         &mut router,
         "PATCH",
@@ -1845,7 +1754,6 @@ async fn patch_admin_club_nearby_public_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 
-    // Pilot -> 403
     let (st, _, _) = send_req(
         &mut router,
         "PATCH",
@@ -1860,7 +1768,6 @@ async fn patch_admin_club_nearby_public_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
-    // Staff -> 403
     let (st, _, _) = send_req(
         &mut router,
         "PATCH",
@@ -1875,7 +1782,6 @@ async fn patch_admin_club_nearby_public_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
-    // Cross-site Origin -> 403
     let (st, _, _) = send_req(
         &mut router,
         "PATCH",
@@ -1890,7 +1796,6 @@ async fn patch_admin_club_nearby_public_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
-    // Wrong Content-Type -> 415
     let (st, _, _) = send_req(
         &mut router,
         "PATCH",
@@ -1905,7 +1810,6 @@ async fn patch_admin_club_nearby_public_auth_csrf_and_validation() {
     .await;
     assert_eq!(st, StatusCode::UNSUPPORTED_MEDIA_TYPE);
 
-    // Invalid payloads -> 400
     for bad in [
         json!({}),
         json!({ "showNearbyPublic": "yes" }),
@@ -1930,7 +1834,6 @@ async fn patch_admin_club_nearby_public_auth_csrf_and_validation() {
         assert_eq!(st, StatusCode::BAD_REQUEST);
     }
 
-    // Valid GET & PATCH -> 200
     let (st, _, body) = send_req(
         &mut router,
         "PATCH",
@@ -2032,10 +1935,6 @@ async fn club_view_nearby_public_altitude_filter_msl_alt_ref_missing_and_legacy_
     )
     .await;
 
-    // Configure Club A's public altitude filter to MSL >= 1500 ft, and set legacy
-    // show_public_tracks = false / tiny legacy radius & cap to verify only the altitude
-    // filter (and NOT legacy show_public_tracks / public_radius_km / public_flights_cap)
-    // governs nearby public flights.
     sqlx::query(
         "UPDATE clubs
          SET public_altitude_mode = 'msl',
@@ -2060,7 +1959,6 @@ async fn club_view_nearby_public_altitude_filter_msl_alt_ref_missing_and_legacy_
     let (pb_msl_fail, _) = seed_member(&db, &club_b, "MSL Fail", "pbf@test", "pilot").await;
 
     let now = now_ms();
-    // Own-club flight well below 1500 ft MSL -> exempt from public altitude filter.
     let (fid_own_low, _) = seed_live_flight(
         &db,
         &club_a,
@@ -2078,7 +1976,6 @@ async fn club_view_nearby_public_altitude_filter_msl_alt_ref_missing_and_legacy_
     )
     .await;
 
-    // Nearby public flight above 1500 ft MSL (600 m = ~1968.5 ft) -> included.
     let (fid_above_msl, _) = seed_live_flight(
         &db,
         &club_b,
@@ -2096,8 +1993,6 @@ async fn club_view_nearby_public_altitude_filter_msl_alt_ref_missing_and_legacy_
     )
     .await;
 
-    // Nearby public flight whose earlier fix was above min (800 m) but LATEST fix is below
-    // 1500 ft MSL (300 m = ~984.3 ft) -> excluded.
     let (fid_below_msl, _) = seed_live_flight(
         &db,
         &club_b,
@@ -2115,7 +2010,6 @@ async fn club_view_nearby_public_altitude_filter_msl_alt_ref_missing_and_legacy_
     )
     .await;
 
-    // Nearby public flight whose latest fix has missing altitude -> excluded.
     let (fid_missing_alt, _) = seed_live_flight(
         &db,
         &club_b,
@@ -2133,8 +2027,6 @@ async fn club_view_nearby_public_altitude_filter_msl_alt_ref_missing_and_legacy_
     )
     .await;
 
-    // 500 m HAE at lat -33.40 has EGM96 N ≈ +27.5 m -> ~472.5 m orthometric (~1550 ft >= 1500 ft)
-    // -> included; proves alt_ref is carried from latest fix.
     let (fid_hae_pass, _) = seed_live_flight(
         &db,
         &club_b,
@@ -2152,7 +2044,6 @@ async fn club_view_nearby_public_altitude_filter_msl_alt_ref_missing_and_legacy_
     )
     .await;
 
-    // 440 m with alt_ref = "msl" is ~1443.6 ft < 1500 ft -> excluded.
     let (fid_msl_fail, _) = seed_live_flight(
         &db,
         &club_b,
@@ -2298,7 +2189,6 @@ async fn club_view_nearby_public_altitude_filter_runs_before_nearest_30_cap() {
         seed_member(&db, &club_a, "Admin A", "adm-npac@test", "admin").await;
 
     let now = now_ms();
-    // Seed 30 closer nearby public flights (~1..28 km N of SCTB) below 1500 ft MSL.
     for i in 0..MAX_NEARBY_PUBLIC_FLIGHTS {
         let tail = format!("CC-LO{i:02}");
         let (pid, _) = seed_member(
@@ -2328,7 +2218,6 @@ async fn club_view_nearby_public_altitude_filter_runs_before_nearest_30_cap() {
         .await;
     }
 
-    // Seed 1 farther nearby public flight (~35 km N, still within 50 km) above 1500 ft MSL.
     let (p_far_high, _) = seed_member(&db, &club_b, "Far High", "npac-hi@test", "pilot").await;
     let (fid_far_high, _) = seed_live_flight(
         &db,
@@ -2382,7 +2271,6 @@ async fn club_view_nearby_public_altitude_filter_agl_with_dem_and_fallback() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Deterministic 600 m flat DEM tile covering (-34..-33, -71..-70) -> S34W071.tif.
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
     crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
@@ -2421,8 +2309,6 @@ async fn club_view_nearby_public_altitude_filter_agl_with_dem_and_fallback() {
     let (pb_high_agl, _) = seed_member(&db, &club_b, "High AGL", "pbah@test", "pilot").await;
 
     let now = now_ms();
-    // 800 m MSL (~2625 ft MSL) over 600 m terrain = 200 m AGL (~656 ft < 1000 ft AGL) ->
-    // excluded when DEM tile is present, included via NoDemFallbackMsl when DEM is absent.
     let (fid_low_agl, _) = seed_live_flight(
         &db,
         &club_b,
@@ -2440,7 +2326,6 @@ async fn club_view_nearby_public_altitude_filter_agl_with_dem_and_fallback() {
     )
     .await;
 
-    // 1000 m MSL over 600 m terrain = 400 m AGL (~1312 ft >= 1000 ft AGL) -> included.
     let (fid_high_agl, _) = seed_live_flight(
         &db,
         &club_b,
@@ -2461,7 +2346,6 @@ async fn club_view_nearby_public_altitude_filter_agl_with_dem_and_fallback() {
     )
     .await;
 
-    // 1) With DEM tile present -> AGL check drops fid_low_agl and keeps fid_high_agl on all 4 endpoints.
     for (uri, field) in [
         ("/api/admin/map", "aircraft"),
         ("/api/display/map", "aircraft"),
@@ -2497,7 +2381,6 @@ async fn club_view_nearby_public_altitude_filter_agl_with_dem_and_fallback() {
         );
     }
 
-    // 2) Without DEM coverage -> NoDemFallbackMsl compares MSL (~2625 ft >= 1000 ft), keeping both.
     env_guard.update(empty_root.path());
     for (uri, field) in [
         ("/api/admin/map", "aircraft"),
@@ -2534,7 +2417,6 @@ async fn club_view_nearby_public_altitude_filter_agl_with_dem_and_fallback() {
 
 #[test]
 fn live_trails_query_parser_validates_public_location_and_radius() {
-    // Club-only ignores coordinates and radius (even malformed values)
     for ok_club in [
         None,
         Some("layers=club"),
@@ -2546,7 +2428,6 @@ fn live_trails_query_parser_validates_public_location_and_radius() {
         assert!(parsed.public_area.is_none());
     }
 
-    // Default radius = 20 km and default fail-closed AGL floor = 300 ft when omitted (L-76)
     let def = LiveTrailsQuery::parse_query(Some("layers=public&lat=-33.456&lon=-70.548")).unwrap();
     assert_eq!(
         def.public_area,
@@ -2558,7 +2439,6 @@ fn live_trails_query_parser_validates_public_location_and_radius() {
         })
     );
 
-    // Server-side clamping to 5..=500
     let low = LiveTrailsQuery::parse_query(Some("layers=public&lat=0&lon=0&radius_km=1")).unwrap();
     assert_eq!(
         low.public_area.unwrap().radius_km,
@@ -2583,7 +2463,6 @@ fn live_trails_query_parser_validates_public_location_and_radius() {
         PILOT_LIVE_TRAILS_MAX_PUBLIC_RADIUS_KM
     );
 
-    // Invalid / missing location when public is requested -> "invalid location"
     for bad_loc in [
         "layers=public",
         "layers=club,public",
@@ -2607,7 +2486,6 @@ fn live_trails_query_parser_validates_public_location_and_radius() {
         );
     }
 
-    // Invalid radius_km -> "invalid radius_km"
     for bad_radius in [
         "layers=public&lat=0&lon=0&radius_km=abc",
         "layers=public&lat=0&lon=0&radius_km=NaN",
@@ -2665,7 +2543,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
         accuracy: Some(5.0),
     };
 
-    // Own-club peer > 600 km away: club layer is NOT geo-filtered, so it always appears on layers=club.
     let (fid_club_far, _) = seed_live_flight(
         &db,
         &club_a,
@@ -2678,8 +2555,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
     )
     .await;
 
-    // Seed public flights from Club B at exact distances north of (center_lat, center_lon):
-    // 1 deg lat ≈ 111.1949 km.
     let specs: [(&str, &str, f64, f64, f64, f64); 6] = [
         ("CC-D004", "pg-d4@test", -33.4200, center_lon, 3.9, 4.1),
         ("CC-D006", "pg-d6@test", -33.4020, center_lon, 5.9, 6.1),
@@ -2724,7 +2599,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
         fids_by_tail.insert(tail, fid);
     }
 
-    // Flight whose earlier fix was AT center (0 km), but LATEST fix moved ~28.5 km away (> 20 km).
     let (p_moved, _) = seed_member(&db, &club_b, "Moved Out", "pg-mv@test", "pilot").await;
     let moved_lat = -33.200;
     assert!(haversine_km(center_lat, center_lon, moved_lat, center_lon) > 25.0);
@@ -2743,7 +2617,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
     )
     .await;
 
-    // Diagonal bounding-box corner: inside 20 km SQL lat/lon bbox, but great-circle distance ~22.6 km > 20 km!
     let corner_lat = -33.312;
     let corner_lon = -70.375;
     let corner_dist = haversine_km(center_lat, center_lon, corner_lat, corner_lon);
@@ -2764,7 +2637,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
     )
     .await;
 
-    // 1) Missing or invalid lat/lon when public is requested -> 400 {"error":"invalid location"}
     for bad_loc_uri in [
         "/api/me/live-trails?layers=public",
         "/api/me/live-trails?layers=club,public",
@@ -2797,7 +2669,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
         );
     }
 
-    // Invalid radius_km -> 400
     for bad_rad_uri in [
         "/api/me/live-trails?layers=public&lat=-33.456&lon=-70.548&radius_km=abc",
         "/api/me/live-trails?layers=public&lat=-33.456&lon=-70.548&radius_km=NaN",
@@ -2819,7 +2690,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
         assert!(body.get("error").and_then(Value::as_str).is_some());
     }
 
-    // 2) layers=club works without coordinates AND ignores coordinates when sent (never 400)
     for club_uri in [
         "/api/me/live-trails",
         "/api/me/live-trails?layers=club",
@@ -2855,7 +2725,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
         );
     }
 
-    // 3) Default radius (20 km when omitted): shows 4, 6, 19 km; hides 21, 499, 501, moved_out, corner
     let (st, headers_def, body_def) = send_req(
         &mut router,
         "GET",
@@ -2894,7 +2763,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
         "bbox corner outside 20 km circle must be hidden by exact haversine"
     );
 
-    // 4) Lower clamping: radius_km=1 behaves as 5 km (4 km shown, 6 km hidden)
     let (st, headers_r1, body_r1) = send_req(
         &mut router,
         "GET",
@@ -2921,7 +2789,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
     assert!(ids_r1.contains(fids_by_tail["CC-D004"].as_str()));
     assert!(!ids_r1.contains(fids_by_tail["CC-D006"].as_str()));
 
-    // 5) Upper clamping: radius_km=9999 behaves as 500 km (499 km shown, 501 km hidden)
     let (st, _, body_r9999) = send_req(
         &mut router,
         "GET",
@@ -2948,10 +2815,6 @@ async fn pilot_live_trails_public_layer_geo_radius_clamping_validation_and_etag(
     assert!(ids_r9999.contains(fids_by_tail["CC-D499"].as_str()));
     assert!(!ids_r9999.contains(fids_by_tail["CC-D501"].as_str()));
 
-    // 6) ETag incorporates (lat, lon, effective radius_km):
-    //    - radius_km=1 and radius_km=5 share ETag -> 304
-    //    - omitted radius_km and radius_km=20 share ETag -> 304
-    //    - different radius (10 vs 15, same flights!) or different lat produces a different ETag
     let etag_def = headers_def
         .get(header::ETAG)
         .unwrap()
@@ -3087,9 +2950,6 @@ async fn pilot_live_trails_public_layer_handles_antimeridian_wrap() {
         accuracy: Some(5.0),
     };
 
-    // Query at (0.0, 179.95), radius 20 km:
-    // - (0.0, -179.95) is ~11.1 km east across the antimeridian -> INCLUDED
-    // - (0.0, 179.50) is ~50.0 km west -> EXCLUDED
     let (fid_across, _) = seed_live_flight(
         &db,
         &club_b,
@@ -3148,13 +3008,11 @@ async fn club_view_nearby_public_hides_ground_taxi_at_terrain_default_agl() {
     let db = ClubDb::open_test().await.unwrap();
     let (_tmp, mut router) = http_stack(db.clone()).await;
 
-    // Deterministic 600 m flat DEM tile covering (-34..-33, -71..-70) -> S34W071.tif.
     let dem_root = tempfile::tempdir().unwrap();
     let dem_dir = dem_root.path().join("dem");
     crate::club::dem::write_flat_tile(&dem_dir, "S34W071", 600.0);
     let _env_guard = FlightDataEnvGuard::set(dem_root.path());
 
-    // Leave club_a at DB defaults (public_altitude_mode = 'agl', public_altitude_min_ft = 300.0).
     let (club_a, _) = create_live_club(
         &db,
         "np-taxi-a",
@@ -3176,7 +3034,6 @@ async fn club_view_nearby_public_hides_ground_taxi_at_terrain_default_agl() {
     let (pb_air, _) = seed_member(&db, &club_b, "Airborne", "pbair@test", "pilot").await;
 
     let now = now_ms();
-    // Nearby public flight from Club B at terrain level: 600 m MSL over 600 m DEM = 0 ft AGL, speed 5 m/s.
     let taxi_fixes = vec![
         LiveFix {
             t: now - 120_000,
@@ -3211,7 +3068,6 @@ async fn club_view_nearby_public_hides_ground_taxi_at_terrain_default_agl() {
     )
     .await;
 
-    // Control airborne nearby public flight: 800 m MSL over 600 m DEM = 200 m (~656 ft >= default 300 ft AGL).
     let (fid_air, _) = seed_live_flight(
         &db,
         &club_b,

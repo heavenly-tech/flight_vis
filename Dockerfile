@@ -1,12 +1,15 @@
 ARG RUST_VERSION=1.100.1
 
 # Frontend: Vite + TypeScript bundle.
-FROM node:22-alpine AS frontend
+FROM node:22.23.5-alpine AS frontend
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+# Typecheck + bundle only (npm prebuild still runs). Unit tests run in CI
+# (`just test` / frontend step); re-running vitest here races other pipeline
+# steps for CPU and flakes under load.
+RUN npm run build:image
 
 # Backend: Rust server. Alpine's rustc defaults to musl for the host
 # architecture, so x86_64 and ARM both produce a static binary.

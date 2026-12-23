@@ -47,7 +47,6 @@ pub struct DeviceFix {
     pub fix: LiveFix,
 }
 
-/// One aircraft per tail: best accuracy within 5s among device fixes.
 pub fn dedupe_by_tail(inputs: Vec<DeviceFix>) -> Vec<TailLivePosition> {
     let mut by_tail: HashMap<String, Vec<DeviceFix>> = HashMap::new();
     for row in inputs {
@@ -94,7 +93,6 @@ pub fn dedupe_by_tail(inputs: Vec<DeviceFix>) -> Vec<TailLivePosition> {
     out
 }
 
-/// Admin display map only: filter by selected tail numbers (empty = show all).
 pub fn filter_admin_tails(
     positions: Vec<TailLivePosition>,
     tails: &[String],

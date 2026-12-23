@@ -1,4 +1,3 @@
-/** Matches server `kiosk_qr` draw-distance policy. */
 export const KIOSK_DRAW_DISTANCE_KM_MIN = 5;
 export const KIOSK_DRAW_DISTANCE_KM_MAX = 80;
 export const KIOSK_DRAW_DISTANCE_KM_DEFAULT = 20;

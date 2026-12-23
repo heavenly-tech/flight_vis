@@ -46,10 +46,6 @@ function toCartesian(point: PublicTrailPoint): Cartesian3 {
   return Cartesian3.fromDegrees(point[2], point[1], pointAlt(point[1], point[2], point[3]));
 }
 
-/**
- * Multiple public live flights on the home Cesium widget.
- * Replaces entities in place so a poll does not blink the markers.
- */
 export function createPublicTrailLayer(widget: CesiumWidget): {
   setFlights: (flights: readonly PublicTrailDraw[], opts?: { fly?: boolean }) => void;
   clear: () => void;

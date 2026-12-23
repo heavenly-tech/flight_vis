@@ -1,4 +1,3 @@
-/** Fix timestamp in Unix milliseconds (UTC). */
 export type FixTime = number;
 
 export const ALT_REF_WGS84_ELLIPSOID = "wgs84_ellipsoid";
@@ -16,7 +15,6 @@ export type LiveFix = {
 
 export type SessionPhase = "active" | "ended";
 
-/** `flight` ids are Postgres flight UUIDs. Missing on the wire means `legacy`. */
 export type LiveSource = "legacy" | "flight";
 
 export type LiveSessionSummary = {

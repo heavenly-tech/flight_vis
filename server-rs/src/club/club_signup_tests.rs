@@ -1,5 +1,3 @@
-//! Club self-serve signup, verification, superadmin, and pilot register gates.
-
 use crate::club::db::MagicConsumeError;
 use crate::club::{
     db::now_ms,

@@ -1,8 +1,4 @@
-/**
- * Real-network tile budget benchmark for kiosk draw-distance culling.
- * Run: npm run benchmark:kiosk-draw-tiles
- * Not part of default CI (see playwright.config testIgnore).
- */
+
 import { expect, test } from "@playwright/test";
 import {
   dragKioskMapToPauseFollow,
@@ -58,7 +54,6 @@ async function attachTileCounters(page: import("@playwright/test").Page): Promis
     await cdp.send("Network.enable");
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
   } catch {
-    // CDP cache disable is best-effort; Playwright response events carry the counts.
   }
 
   let imageryRequests = 0;
@@ -164,7 +159,6 @@ async function runCameraScript(page: import("@playwright/test").Page): Promise<v
     })
     .toMatch(/^(arcgis|ellipsoid)$/);
 
-  // Overview settle.
   await page.waitForTimeout(4_000);
 
   const tailBtn = page.locator('#map button[data-tail="CC-BENCH"]');
@@ -247,7 +241,6 @@ test("benchmark kiosk tile traffic at 20 km vs 80 km (cache off, real Esri)", as
   expect(rows[0].totalRequests + rows[1].totalRequests, "expected Esri tile traffic").toBeGreaterThan(
     2,
   );
-  // Live Esri totals vary between isolated contexts; wider draw still pulls at least as much terrain.
   expect(rows[1].terrainBytes).toBeGreaterThanOrEqual(rows[0].terrainBytes);
   expect(rows[0].terrainBytes + rows[1].terrainBytes).toBeGreaterThan(0);
   if (savedTotal > 0) {

@@ -1,4 +1,3 @@
-//! Flight CRUD routes with response parity to the Node implementation.
 use crate::{
     require_auth,
     store::{is_valid_slug, normalize_slug, RenameBody, StoreError, UploadFile, WriteFlightBody},
@@ -29,8 +28,6 @@ async fn list_flights(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> axum::response::Response {
-    // Any valid session can list; managers see the shared disk library; every account also
-    // sees their own GPX imports merged in (see `club::library_globe`).
     if !crate::signed_in(&state, &headers).await {
         return crate::auth_denied(&state);
     }
@@ -100,8 +97,6 @@ async fn put_flight(
         )
             .into_response();
     }
-    // Malformed JSON falls through to a 500 here in Node (uncaught throw);
-    // Axum rejects earlier with 4xx. Frontend only ever sends valid JSON.
     let parsed: WriteFlightBody = match serde_json::from_slice(&body) {
         Ok(parsed) => parsed,
         Err(_) => {
@@ -464,7 +459,6 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["slug"], "demo");
         assert!(body["track"].as_str().unwrap().contains("<gpx"));
-        // Byte-parity guard: no videos key until videos exist, Node order.
         let keys: Vec<&str> = body
             .as_object()
             .unwrap()
@@ -637,8 +631,6 @@ mod tests {
             &blocked_body,
         )
         .await;
-        // NOTE: TS test uses PATCH for rename; PUT with a slug body only writes.
-        // Rename-path coverage follows below via PATCH.
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["slug"], "source");
 
@@ -853,8 +845,6 @@ mod tests {
                 .header("x-forwarded-for", ip)
                 .body(Body::from(body.to_string()))
                 .unwrap();
-            // Loopback is in the default trusted proxy CIDRs, so the
-            // X-Forwarded-For header above is honored as the client address.
             request.extensions_mut().insert(axum::extract::ConnectInfo(
                 std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
             ));

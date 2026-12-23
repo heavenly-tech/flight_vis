@@ -1,15 +1,3 @@
-//! Copernicus GLO-90 elevation lookup.
-//!
-//! Tiles are 1°×1° GeoTIFFs named by their south-west corner (`S34W071` covers
-//! latitude [-34, -33) and longitude [-71, -70)) and live in `{FLIGHT_DATA}/dem`.
-//! `scripts/fetch_dem_tiles.sh` downloads them from
-//! `scripts/dem_tiles_chile.txt` (mainland Chile). They are not committed.
-//!
-//! A missing tile, a nodata sample, or a fix outside the tile is
-//! [`DemSample::NoCoverage`]. Public live-trails treat that as fail-closed for
-//! personal and club flights alike. [`log_missing_dem_once`] reports an empty
-//! tile directory once at boot.
-
 use crate::club::geotiff::{read_geotiff, DemGrid};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -37,7 +25,6 @@ impl DemIndex {
         &self.data_dir
     }
 
-    /// True when at least one GeoTIFF tile sits directly in the DEM directory.
     pub fn has_tiles(&self) -> bool {
         let Ok(entries) = std::fs::read_dir(&self.data_dir) else {
             return false;
@@ -56,10 +43,6 @@ impl DemIndex {
             if let Some(elev) = grid.sample(lat, lon) {
                 return DemSample::Ok(elev);
             }
-            // Nodata inside the raster stays excluded. A point just outside
-            // this file can still sit on the neighbor's half-pixel overhang:
-            // GLO-90 is pixel-is-point, so the south and east slivers of a
-            // 1° cell live in the next tile.
             if grid.contains(lat, lon) {
                 return DemSample::NoCoverage;
             }
@@ -88,8 +71,6 @@ impl DemIndex {
     }
 }
 
-/// Half a 3 arc-second sample, with a little slack. Used only when the named
-/// tile file is absent, so an interior miss does not decode a neighbor.
 const EDGE_SLIVER_DEG: f64 = 0.001;
 
 fn raster_edge_neighbors(grid: &DemGrid, lat: f64, lon: f64) -> Vec<String> {
@@ -145,8 +126,6 @@ fn tile_path(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-/// South-west corner name. `S34W071` is latitude [-34, -33) and longitude [-71, -70).
-/// The boundary itself belongs to the tile whose corner is that point (`-33` is `S33`).
 pub fn tile_name(lat: f64, lon: f64) -> Option<String> {
     if !(-90.0..90.0).contains(&lat) || !lon.is_finite() {
         return None;
@@ -177,7 +156,6 @@ fn format_sw(lat_sw: i32, lon_sw: i32) -> String {
     format!("{lat_hemi}{lat_n:02}{lon_hemi}{lon_n:03}")
 }
 
-/// Parse a `S34W071` / `N00E000` stem into `(lat_sw, lon_sw)` degrees.
 #[cfg(test)]
 fn parse_tile_stem(stem: &str) -> Option<(i32, i32)> {
     let bytes = stem.as_bytes();
@@ -202,10 +180,6 @@ fn parse_tile_stem(stem: &str) -> Option<(i32, i32)> {
     Some((lat_sw, lon_sw))
 }
 
-/// Log once, at error level, when `{flight_data}/dem` has no GeoTIFF tiles.
-///
-/// Personal and club public flights stay fail-closed until a tile covers the
-/// fix. The log names the path so an empty feed is not silent.
 pub fn log_missing_dem_once(flight_data_dir: &Path) {
     let index = DemIndex::new(flight_data_dir);
     if index.has_tiles() {
@@ -309,7 +283,6 @@ fn cached_grid(path: &Path) -> Option<std::sync::Arc<DemGrid>> {
     }))
 }
 
-/// Flat 2×2 pixel-is-area tile covering the named 1° cell. Test fixtures only.
 #[cfg(test)]
 pub fn write_flat_tile(dem_dir: &Path, stem: &str, elev_m: f64) {
     let (lat_sw, lon_sw) = parse_tile_stem(stem).unwrap_or_else(|| panic!("bad tile stem {stem}"));
@@ -430,9 +403,6 @@ mod tests {
 
     #[test]
     fn pixel_is_point_sliver_comes_from_the_neighbor_tile() {
-        // GLO-90 puts the NW sample on the integer corner and the opposite
-        // corner one sample short, so the south and east edges of the named
-        // cell are in the next tile. Scale 0.5 makes that sliver obvious.
         let dir = tempfile::tempdir().unwrap();
         let dem = dir.path().join("dem");
         let point = |stem: &str, origin_x: f64, origin_y: f64, elev: f32| {

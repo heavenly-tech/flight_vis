@@ -4,6 +4,7 @@
 # Shared named volume flight_vis-ci-cache per runner; CARGO_HOME is event-slug shared,
 # CARGO_TARGET_DIR is per-pipeline (arch + slug + CI_PIPELINE_NUMBER) so concurrent runs
 # cannot clobber nextest binaries. concurrency.limit serializes flight_vis-ci on the server.
+# fmt / lint / test steps mirror root justfile recipes (exact commands; just not in base image).
 when:
   - event: pull_request
   - event: push
@@ -66,11 +67,60 @@ steps:
       - npm run lint:woodpecker-secrets
       - npm run lint:woodpecker-triggers
       - sh scripts/check-kiosk-workflow.sh
+      - node scripts/check-url-only-comments.mjs
+      - npm run lint:agent-skills
+      - npm run lint:dockerfile-runtime
+      - npm run lint:node-parity
+      - npm run lint:woodpecker-only-ci
+      - npm run lint:spec-anchors
 
-  - name: rust
+  - name: fmt
     image: flight_vis-ci-rust:1.100.1-bookworm
     pull: false
     depends_on: [ci-images]
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      CI: "true"
+      CARGO_INCREMENTAL: "0"
+      CI_TOOLS_ROOT: /cache/tools-${CI_PIPELINE_EVENT}
+      PATH: /cache/tools-${CI_PIPELINE_EVENT}/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    commands:
+      - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh)
+        eval "$cargo_env"
+        sh scripts/ci-init-cache.sh
+        timeout 5m cargo fmt --manifest-path server-rs/Cargo.toml -- --check
+
+  - name: lint
+    image: flight_vis-ci-rust:1.100.1-bookworm
+    pull: false
+    depends_on: [ci-images]
+    volumes:
+      - flight_vis-ci-cache:/cache
+    environment:
+      CI: "true"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CI_TOOLS_ROOT: /cache/tools-${CI_PIPELINE_EVENT}
+      PATH: /cache/tools-${CI_PIPELINE_EVENT}/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      CI_CARGO_TARGET_SUFFIX: lint
+    commands:
+      - |
+        set -eu
+        cargo_env=$(sh scripts/ci-cargo-env.sh)
+        eval "$cargo_env"
+        sh scripts/ci-init-cache.sh
+        sh scripts/ci-apt-install.sh rust
+        timeout 10m cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
+
+  - name: test
+    image: flight_vis-ci-rust:1.100.1-bookworm
+    pull: false
+    # Wait for clippy so nextest is not stacked with another full crate compile
+    # on the same agent (parallel lint+test+release-build starved the 15m cap).
+    depends_on: [ci-images, lint]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -81,13 +131,12 @@ steps:
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
       CI_TOOLS_ROOT: /cache/tools-${CI_PIPELINE_EVENT}
       PATH: /cache/tools-${CI_PIPELINE_EVENT}/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      CI_CARGO_TARGET_SUFFIX: test
     commands:
       - |
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
-        # PATH comes from step environment (do not re-export ${PATH} here — Woodpecker
-        # substitutes empty ${PATH}/${CI_TOOLS_ROOT} in commands and wipes cargo).
         sh scripts/ci-init-cache.sh
         sh scripts/ci-apt-install.sh rust
         sh scripts/ci-pg-wait.sh
@@ -101,11 +150,6 @@ steps:
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
-        cargo fmt --manifest-path server-rs/Cargo.toml -- --check
-      - |
-        set -eu
-        cargo_env=$(sh scripts/ci-cargo-env.sh)
-        eval "$cargo_env"
         sh scripts/ci-ensure-tools.sh nextest
         DATABASE_URL=postgres://flightvis:flightvis_ci_test@postgres:5432/flight_vis_owner_test \
           cargo test --manifest-path server-rs/Cargo.toml club::database::tests::flightvis_owner_migrations -- --exact --nocapture
@@ -114,14 +158,8 @@ steps:
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
         sh scripts/ci-ensure-tools.sh nextest
-        # Owner smoke test runs in the dedicated step above with the NOSUPERUSER URL.
-        cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml --profile ci \
+        timeout 20m cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml --profile ci \
           -E 'not test(flightvis_owner_migrations)'
-      - |
-        set -eu
-        cargo_env=$(sh scripts/ci-cargo-env.sh)
-        eval "$cargo_env"
-        cargo clippy --manifest-path server-rs/Cargo.toml --all-targets -- -D warnings
       - sh scripts/log-ci-cache-sizes.sh
 
   - name: release-build
@@ -189,11 +227,15 @@ steps:
   - name: docker-image
     image: docker:27.4.1-cli
     pull: false
-    # After ci-images so two docker.sock clients do not bake host images and the
-    # app image at once; still overlaps rust/frontend for wall time.
-    depends_on: [ci-images]
+    # After ci-images (docker.sock) and frontend (vitest already green). Image build
+    # typechecks+bundles only (`build:image`); waiting on frontend avoids CPU
+    # contention that used to flake a second in-image vitest under parallel load.
+    # Soft path filter via scripts/ci-docker-image.sh always runs this step
+    # (build or skip log) so required checks never hang pending.
+    depends_on: [ci-images, frontend]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - flight_vis-ci-cache:/cache
     commands:
       - sh scripts/ci-docker-image.sh
 
@@ -202,9 +244,9 @@ steps:
     pull: false
     # Wait for dist-guards: e2e's npm ci would race shared workspace node_modules
     # if it starts as soon as release-build+frontend finish (before rust ends).
-    # Wait for rust so DB-heavy nextest is not stacked with Playwright+Postgres reset
+    # Wait for test so DB-heavy nextest is not stacked with Playwright+Postgres reset
     # on the same agent when the runner is already near capacity.
-    depends_on: [ci-images, rust, release-build, frontend, dist-guards]
+    depends_on: [ci-images, test, release-build, frontend, dist-guards]
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
@@ -246,7 +288,9 @@ steps:
     depends_on:
       - ci-images
       - policy-lints
-      - rust
+      - fmt
+      - lint
+      - test
       - release-build
       - frontend
       - dist-guards

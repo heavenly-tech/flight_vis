@@ -1,6 +1,4 @@
-/// Slugs that collide with Axum routes (`main.rs`, club routers) or dist top-level paths.
 pub const RESERVED: &[&str] = &[
-    // main.rs + shared routers
     "admin",
     "api",
     "app",
@@ -25,7 +23,6 @@ pub const RESERVED: &[&str] = &[
     "superadmin",
     "well-known",
     "www",
-    // static fallback (`dist/` top-level)
     "demo",
     "geoid",
     "index",
@@ -34,7 +31,6 @@ pub const RESERVED: &[&str] = &[
     "static",
 ];
 
-/// Top-level first path segments served by the Axum app (keep aligned with `RESERVED`).
 #[allow(dead_code)]
 pub const ROUTER_TOP_LEVEL_SEGMENTS: &[&str] = &[
     "admin",
@@ -72,7 +68,6 @@ pub fn normalize_slug(raw: &str) -> String {
     raw.trim().to_ascii_lowercase()
 }
 
-/// Map confusable glyphs/sequences so lookalike slugs collide (cas ≈ ca5, rn ≈ m, vv ≈ w).
 pub fn confusable_slug_skeleton(slug: &str) -> String {
     let s = normalize_slug(slug);
     let bytes = s.as_bytes();
@@ -121,7 +116,6 @@ pub fn validate_slug(slug: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Whether a normalized club slug collides with an existing flight data directory slug.
 pub fn slug_conflicts_with_flight(slug: &str, flight_slugs: &[String]) -> bool {
     let slug = normalize_slug(slug);
     if slug.is_empty() {
@@ -130,7 +124,6 @@ pub fn slug_conflicts_with_flight(slug: &str, flight_slugs: &[String]) -> bool {
     flight_slugs.iter().any(|f| normalize_slug(f) == slug)
 }
 
-/// Static slug rules plus flight slug reservation (signup, rename, seed).
 pub fn validate_club_slug_candidate(
     slug: &str,
     flight_slugs: &[String],

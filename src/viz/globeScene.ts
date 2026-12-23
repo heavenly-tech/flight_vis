@@ -28,9 +28,7 @@ export type GlobeSceneOptions = {
   tileCacheSize?: number;
   minimumZoomDistance?: number;
   maximumZoomDistance?: number;
-  /** When `ellipsoid`, skip fetching ArcGIS/Ion terrain (lighter for kiosk). */
   terrain?: "default" | "ellipsoid";
-  /** Override globe SSE when set (kiosk uses ~3 with ArcGIS terrain). */
   terrainMaximumScreenSpaceError?: number;
   depthTestAgainstTerrain?: boolean;
   terrainLoadTimeoutMs?: number;
@@ -204,14 +202,10 @@ export async function createGlobeScene(
       new UrlTemplateImageryProvider({
         url: ESRI_IMAGERY_URL,
         credit: ESRI_CREDIT_TEXT,
-        // Level 18 (~0.6 m/px) is plenty from flight altitudes and halves
-        // the deepest tile count vs 19.
         maximumLevel: 18,
       }),
     ),
     sceneMode: SceneMode.SCENE3D,
-    // Render on demand instead of every frame: the globe idles the GPU while
-    // paused, and every mutation ends with an explicit requestRender().
     requestRenderMode: true,
     useBrowserRecommendedResolution: true,
   });
@@ -225,22 +219,15 @@ export async function createGlobeScene(
   widget.scene.globe.enableLighting = true;
   widget.scene.globe.depthTestAgainstTerrain = false;
   widget.scene.fog.enabled = true;
-  // CesiumWidget adds a default Tycho-2 starfield skybox; with the far plane
-  // clipping the atmosphere in follow mode the sky read as night. Drop the
-  // stars (keep Sun/Moon/lighting) so the sky is always the haze backdrop.
   const defaultSkyBox = widget.scene.skyBox;
   if (defaultSkyBox) {
     widget.scene.skyBox = undefined;
     defaultSkyBox.destroy();
   }
-  // Untextured/loading tiles show baseColor (default dark navy): keep it haze
-  // so streaming terrain blooms in as fog instead of flashing dark.
   const hazeColor = Color.fromCssColorString(HAZE_COLOR_HEX);
   widget.scene.globe.baseColor = hazeColor;
   widget.scene.backgroundColor = hazeColor.clone();
   if (widget.scene.skyAtmosphere) widget.scene.skyAtmosphere.show = true;
-  // Fill-rate and geometry budget: the globe is ~95% of every frame, so cap
-  // pixel and terrain density where flight altitudes make it invisible.
   const terrainSseCeiling =
     typeof opts?.terrainMaximumScreenSpaceError === "number" &&
     Number.isFinite(opts.terrainMaximumScreenSpaceError)
@@ -248,10 +235,7 @@ export async function createGlobeScene(
       : undefined;
   widget.scene.globe.maximumScreenSpaceError =
     terrainSseCeiling ?? QUALITY_LEVELS[0].sse;
-  // 2x MSAA by default (configurable for mobile): lines stay smooth, fill halves.
   widget.scene.msaaSamples = resolved.msaaSamples;
-  // Imagery diet for flaky links: fewer parallel fetches competing (default 18/server)
-  // and a deeper tile cache so rotations reuse instead of refetching.
   RequestScheduler.maximumRequestsPerServer = resolved.maximumRequestsPerServer;
   widget.scene.globe.tileCacheSize = resolved.tileCacheSize;
   widget.scene.screenSpaceCameraController.minimumZoomDistance = resolved.minimumZoomDistance;

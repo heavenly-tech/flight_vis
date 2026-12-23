@@ -1,5 +1,3 @@
-//! Platform superadmin (email allowlist via `FLIGHT_SUPERADMIN_EMAILS`).
-
 use std::collections::HashSet;
 
 pub fn superadmin_emails_from_env() -> HashSet<String> {

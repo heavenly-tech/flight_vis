@@ -1,13 +1,10 @@
-//! Club live-ingest validation (parity with legacy live engine + speed gate).
 use crate::live::engine::{
     MAX_FUTURE_MS, MAX_INGEST_BATCH, MAX_INGEST_PER_MINUTE, MIN_FIX_MS,
 };
 use crate::live::types::{valid_lat_lon, LiveFix};
 use std::f64::consts::PI;
 
-/// WGS84 mean Earth radius (m).
 const EARTH_RADIUS_M: f64 = 6_371_000.0;
-/// Max ground speed between fixes (600 km/h).
 const MAX_SPEED_MPS: f64 = 600_000.0 / 3600.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,7 +37,6 @@ pub fn validate_batch_len(n: usize) -> Result<(), FixReject> {
     Ok(())
 }
 
-/// Normalize device time: use server `now` when device timestamp is unusable.
 pub fn normalize_fix_time(fix: &mut LiveFix, now: i64) {
     if fix.t < MIN_FIX_MS || fix.t > now + MAX_FUTURE_MS {
         fix.t = now;
@@ -70,7 +66,6 @@ fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     EARTH_RADIUS_M * c
 }
 
-/// Speed gate vs last **accepted** fix (server receive times).
 pub fn speed_ok(
     prev_lat: f64,
     prev_lon: f64,

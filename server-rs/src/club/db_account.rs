@@ -1,5 +1,3 @@
-//! Global accounts, account sessions, club join, and migration test hooks.
-
 use crate::club::{
     auth::{self, digest_token, new_id, new_session_id, SESSION_TTL_SEC},
     db::{now_ms, ClubDb, DbError, LoginError, PilotRow, RegisterError},
@@ -14,7 +12,6 @@ pub const PASSWORD_RESET_TTL_MS: i64 = 30 * 60 * 1000;
 pub const PASSWORD_RESET_WINDOW_MS: i64 = 60 * 60 * 1000;
 pub const PASSWORD_RESET_MAX_PER_EMAIL: i64 = 5;
 pub const PASSWORD_RESET_MAX_PER_IP: i64 = 20;
-/// Hard cap on rows kept in `password_reset_send_log` after pruning expired ones.
 pub const PASSWORD_RESET_LOG_CAP: i64 = 4096;
 
 #[derive(Debug, Clone)]
@@ -122,7 +119,6 @@ pub const ACCOUNT_SESSION_AUTH_PASSWORD: &str = "password";
 #[derive(Debug, Clone)]
 pub struct AccountMagicRedeem {
     pub account: AccountRow,
-    /// `true` when the token was issued with a client request nonce and redemption presented it.
     pub nonce_matched: bool,
 }
 
@@ -155,16 +151,6 @@ pub struct AccountLeaveOutcome {
     pub membership_id: String,
 }
 
-/// Acquire the per-account transaction-scoped advisory lock shared between account deletion
-/// (`delete_account_in_tx`) and every membership creation/activation/leave path
-/// (`pg_advisory_xact_lock(hashtext('account-delete:{account_id}'))`), and verify the account
-/// row still exists (`FOR SHARE`).
-///
-/// Lock ordering rule (prevents deadlocks across all membership/delete paths):
-/// 1. `pg_advisory_xact_lock(hashtext('account-delete:{account_id}'))`
-/// 2. `accounts` row lock (`FOR SHARE` / `FOR UPDATE`)
-/// 3. `clubs` row lock (`FOR UPDATE`, when needed for last-admin / invite checks)
-/// 4. `magic_login_tokens` / `pilots` / `club_memberships` row locks
 pub(crate) async fn lock_account_for_membership_change(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     account_id: &str,
@@ -226,8 +212,6 @@ impl ClubDb {
         Some(row_to_account(&row))
     }
 
-    /// Link pilots created without accounts (e.g. demo seed after migrations) to `accounts` +
-    /// `club_memberships`, copying password hashes for account login in e2e/CI.
     pub async fn backfill_accounts_from_pilots(&self) -> Result<(), DbError> {
         let now = now_ms();
         let mut tx = self.pool.begin().await?;
@@ -341,7 +325,6 @@ impl ClubDb {
         Ok(())
     }
 
-    /// Create or return existing account by email (random id on create).
     pub async fn ensure_account_for_email(
         &self,
         email: &str,
@@ -558,8 +541,6 @@ impl ClubDb {
             invalid: false,
             expired: now > expires_at,
             used: used_at.is_some(),
-            // A stored request nonce proves the requesting app (`nonceMatched`).
-            // It does not bind the link to that device.
             app_bound: false,
         }
     }
@@ -616,8 +597,6 @@ impl ClubDb {
         if now > expires_at {
             return Err(MagicConsumeError::Expired);
         }
-        // Missing nonce still redeems: whichever device opens the link may sign in.
-        // A presented nonce that does not match is rejected and does not consume the token.
         let nonce_matched = if let Some(ref stored) = token_request_nonce_hash {
             if let Some(cn) = client_request_nonce.filter(|s| !s.is_empty()) {
                 if !Self::stored_nonce_hash_matches(stored, cn) {
@@ -946,13 +925,6 @@ impl ClubDb {
         Ok(())
     }
 
-    /// Reserve one password-reset request. `Ok(None)` means the caller may continue.
-    /// `Ok(Some(retry_after_secs))` means the email or IP window, or the table cap, is full.
-    ///
-    /// The check and insert run under transaction-scoped advisory locks for this email and
-    /// this IP, so parallel bursts cannot pass the same limit twice. Rows older than the
-    /// one-hour window are deleted before the cap is applied, and that prune is kept even
-    /// when the request is refused.
     pub async fn reserve_password_reset_send(
         &self,
         email: &str,
@@ -962,7 +934,6 @@ impl ClubDb {
         let email = normalize_reset_email(email);
         let cutoff = now - PASSWORD_RESET_WINDOW_MS;
         let mut tx = self.pool.begin().await?;
-        // Fixed order: table cap, then this email, then this IP.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
             .bind("password-reset-send-log")
             .execute(&mut *tx)
@@ -1030,9 +1001,6 @@ impl ClubDb {
         Ok(None)
     }
 
-    /// Issue a reset token when the account has a user-set password.
-    /// Missing accounts and accounts without a password take the same steps
-    /// (random token, SHA-256, lookup, one write) and return `None`.
     pub async fn issue_password_reset(
         &self,
         email: &str,
@@ -1142,8 +1110,6 @@ impl ClubDb {
         }
     }
 
-    /// Set the password from a single-use reset token and revoke every session.
-    /// A weak or common password does not mark the token used.
     pub async fn consume_password_reset(
         &self,
         raw_token: &str,
@@ -1269,7 +1235,6 @@ impl ClubDb {
         })
     }
 
-    /// Look up the account's personal (club-less) pilot id without creating one.
     pub async fn personal_pilot_id_for_account(&self, account_id: &str) -> Option<String> {
         sqlx::query_scalar(
             "SELECT p.id
@@ -1286,8 +1251,6 @@ impl ClubDb {
         .flatten()
     }
 
-    /// Lazily, idempotently, and race-safely create or return the account's personal pilot row
-    /// (`club_id IS NULL`). Uses the partial unique index `idx_pilots_personal_account`.
     pub async fn ensure_personal_pilot(
         &self,
         account_id: &str,
@@ -1323,8 +1286,6 @@ impl ClubDb {
             .ok_or_else(|| DbError::protocol("personal pilot missing"))
     }
 
-    /// Resolve an account's per-club pilot row if and only if the account is not suspended
-    /// and holds an ACTIVE membership (`club_memberships.status IN ('active','approved')`) in `club_id`.
     pub async fn active_club_pilot_for_account(
         &self,
         account_id: &str,
@@ -1445,9 +1406,6 @@ impl ClubDb {
         Some((acct, mem))
     }
 
-    /// Sliding renewal for active `account_sessions` (`fv_account_session`): extends
-    /// `expires_at` in place without rotating the session id or altering `created_at`,
-    /// throttled to at most once every `SESSION_RENEW_THROTTLE_SEC`.
     pub async fn maybe_renew_account_session(
         &self,
         session_id: &str,
@@ -1486,8 +1444,6 @@ impl ClubDb {
         Ok(updated.rows_affected() > 0)
     }
 
-    /// When landing on a club staff URL right after account password login, pick an active
-    /// membership so `session_pilot` can resolve without an extra switch-club round trip.
     pub async fn maybe_auto_select_membership_for_landing(
         &self,
         account_session_id: &str,
@@ -1845,8 +1801,7 @@ impl ClubDb {
         Ok((pilot_id, member_id))
     }
 
-    /// Compat: mint or reuse `pilot_sessions` for the active pilot (switch-club / legacy callers).
-    #[allow(dead_code)] // exercised by integration tests; not used on hot viewer path (N-6).
+    #[allow(dead_code)]
     pub async fn pilot_session_for_account(
         &self,
         account_session_id: &str,
@@ -2008,28 +1963,6 @@ impl ClubDb {
         Ok(r.rows_affected() > 0)
     }
 
-    /// Permanently delete an account and all of its personal (club-less) data in one Postgres
-    /// transaction.
-    ///
-    /// Security & retention semantics:
-    /// - Re-authenticates the caller using the exact same rules as `set_account_password`:
-    ///   - Accounts with a password require either a valid password OR a fresh magic-link session
-    ///     (`<= 15 min`, `auth_method = 'magic'`); supplying a non-empty wrong password always
-    ///     fails with `WrongPassword`.
-    ///   - Passwordless accounts require a fresh session (`<= 15 min`).
-    /// - Accounts that still hold ANY `club_memberships` row are rejected cleanly with
-    ///   `HasMemberships(memberships)` (HTTP `409 {"error":"leave_clubs_first", ...}`), leaving
-    ///   all club data and the account intact.
-    /// - Never deletes club-owned records: any historical club `flights.owner_account_id` or
-    ///   `pilots.account_id` (where `club_id IS NOT NULL`) is detached (`SET NULL`) so club flight
-    ///   logs and fleet history stay intact.
-    /// - Deletes in FK-safe child-first order: personal flights' `fixes`, `flight_devices`,
-    ///   `flight_shares`, club-less `flights`, personal `checkins`, `checkin_handoff_tokens`,
-    ///   `checkouts`, `device_pair_tokens`, personal `devices`, `admin_map_prefs`,
-    ///   `access_requests`, `guest_sessions`, `pilot_sessions`,
-    ///   `magic_login_tokens`, `account_sessions`, personal `pilots`, and `accounts`.
-    ///   Platform anti-abuse/audit tables (`login_attempts`, `magic_send_log`, `email_suppressions`,
-    ///   `club_delete_tombstones` via `ON DELETE SET NULL`) are preserved.
     pub async fn delete_account(
         &self,
         account_id: &str,
@@ -2126,9 +2059,6 @@ impl ClubDb {
             return Err(AccountDeleteError::AuthRequired);
         }
 
-        // L-95: only active (active/approved) or pending memberships block account deletion;
-        // removed/suspended/rejected/left rows do not block and are cleaned up below while
-        // preserving club-owned pilot/flight history.
         let membership_rows = sqlx::query(
             "SELECT m.id, m.pilot_id, m.club_id, c.slug, c.name, m.role, m.status
              FROM club_memberships m
@@ -2160,8 +2090,6 @@ impl ClubDb {
             return Err(AccountDeleteError::HasMemberships(memberships));
         }
 
-        // Remove non-blocking historical membership rows (suspended/removed/rejected/left)
-        // for this account before detaching its club pilot rows.
         sqlx::query(
             "DELETE FROM club_memberships
              WHERE pilot_id IN (SELECT id FROM pilots WHERE account_id = $1 AND club_id IS NOT NULL)
@@ -2200,7 +2128,6 @@ impl ClubDb {
         .await
         .map_err(|_| AccountDeleteError::Db)?;
 
-        // Delete personal telemetry, flight-device links, shares, and club-less flights.
         sqlx::query("DELETE FROM fixes WHERE flight_id = ANY($1) OR device_id = ANY($2)")
             .bind(&clubless_flight_ids)
             .bind(&personal_device_ids)
@@ -2228,7 +2155,6 @@ impl ClubDb {
             .await
             .map_err(|_| AccountDeleteError::Db)?;
 
-        // Retain club-owned flights: detach owner_account_id without deleting club records.
         sqlx::query(
             "UPDATE flights SET owner_account_id = NULL WHERE owner_account_id = $1 AND club_id IS NOT NULL",
         )
@@ -2237,7 +2163,6 @@ impl ClubDb {
         .await
         .map_err(|_| AccountDeleteError::Db)?;
 
-        // Personal pilot child rows (checkins, handoff tokens, checkouts, devices, prefs, auth).
         sqlx::query("DELETE FROM checkins WHERE pilot_id = ANY($1) OR device_id = ANY($2)")
             .bind(&personal_pilot_ids)
             .bind(&personal_device_ids)
@@ -2301,7 +2226,6 @@ impl ClubDb {
             .await
             .map_err(|_| AccountDeleteError::Db)?;
 
-        // Revoke any pilot sessions for pilots still linked to this account before detaching them.
         sqlx::query(
             "DELETE FROM pilot_sessions WHERE pilot_id IN (SELECT id FROM pilots WHERE account_id = $1)",
         )
@@ -2327,7 +2251,6 @@ impl ClubDb {
             .await
             .map_err(|_| AccountDeleteError::Db)?;
 
-        // Detach any historical club pilot rows (never delete club-owned pilot history).
         sqlx::query(
             "UPDATE pilots SET account_id = NULL WHERE account_id = $1 AND club_id IS NOT NULL",
         )
@@ -2354,16 +2277,6 @@ impl ClubDb {
         })
     }
 
-    /// Self-serve club departure (`DELETE /api/account/clubs/{slug}`).
-    ///
-    /// Lock order: advisory `account-delete:{account_id}` -> `accounts FOR SHARE` ->
-    /// `clubs FOR UPDATE` -> `club_memberships FOR UPDATE`.
-    /// - Returns `NotFound` identically for unknown slugs and clubs where the account has no
-    ///   active/pending membership (no existence oracle).
-    /// - Rejects the club's last active admin with `LastAdmin` (`409 {"error":"last_admin"}`).
-    /// - Deletes the membership row, ends that club's `pilot_sessions` and clears
-    ///   `account_sessions` pointers tied to that membership/pilot, marks the club pilot row
-    ///   suspended/non-admin (preserving historical club flights), and records an `audit_log` row.
     pub async fn leave_club_by_slug(
         &self,
         account_id: &str,
@@ -2523,7 +2436,6 @@ impl ClubDb {
         Ok(r.rows_affected() > 0)
     }
 
-    /// Idempotent: ensure Pablo-style account + CAS admin membership.
     pub async fn seed_account_cli(
         &self,
         email: &str,

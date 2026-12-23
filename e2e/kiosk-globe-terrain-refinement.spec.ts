@@ -18,7 +18,6 @@ const terrainServicePjson = fs.readFileSync(
   "utf8",
 );
 
-/** Register after stubKioskMapAndBase so this overrides stubArcgisTiles' `{}` metadata stub. */
 async function stubKioskTerrainNetwork(page: import("@playwright/test").Page): Promise<void> {
   await page.route(/services\.arcgisonline\.com/i, async (route) => {
     await route.fulfill({ status: 200, contentType: "image/png", body: STUB_TILE });

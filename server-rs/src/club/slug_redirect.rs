@@ -1,5 +1,3 @@
-//! Redirects from historical club slugs (single hop to current slug; not cacheable).
-
 use crate::auth::percent_decode_query_value;
 use crate::club::db::ClubDb;
 use crate::club::slug::normalize_slug;
@@ -16,7 +14,6 @@ fn append_query(path: &str, query: Option<&str>) -> String {
     }
 }
 
-/// Build a same-origin relative Location (exactly one leading `/`, never `//` or `/\`).
 fn safe_redirect_target(path: &str, query: Option<&str>) -> Option<String> {
     if path.contains('\\') {
         return None;
@@ -112,7 +109,6 @@ pub fn slug_history_redirect(method: &str, location: &str) -> Response {
         .into_response()
 }
 
-/// When the path or `club=` query uses a historical slug, redirect once to the current slug.
 pub async fn maybe_club_slug_redirect(
     db: &ClubDb,
     method: &str,
@@ -152,7 +148,6 @@ pub async fn maybe_club_slug_redirect(
     Some(slug_history_redirect(method, &target))
 }
 
-/// Convenience for handlers that already extracted `slug` from the path.
 pub async fn redirect_if_historical_slug(
     db: &ClubDb,
     method: &str,

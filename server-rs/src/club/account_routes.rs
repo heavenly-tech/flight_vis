@@ -32,8 +32,6 @@ struct AccountSignupBody {
     password: Option<String>,
     #[serde(default, rename = "clubSlug", alias = "club_slug")]
     club_slug: Option<String>,
-    /// Optional app request nonce. When it matches on complete, `nonceMatched` is true.
-    /// It does not stop another device from signing in with the link.
     #[serde(default)]
     nonce: Option<String>,
 }
@@ -117,7 +115,6 @@ async fn account_signup(
                 )
                     .into_response();
             };
-            // Never leak unverified/pending clubs even if suspended.
             if row.status != "live" || row.email_verified_at.is_none() {
                 return (
                     StatusCode::BAD_REQUEST,
@@ -833,9 +830,6 @@ fn accept_wants_json(headers: &HeaderMap) -> bool {
         .is_some_and(crate::auth::accept_wants_json)
 }
 
-/// `GET /api/account/auth/magic` with `Accept: application/json`.
-/// Reports the account email and does not consume the token, mint a session, or set a cookie.
-/// The raw token is not logged.
 async fn account_magic_json_peek(state: &AppState, client_ip: &str, token: &str) -> Response {
     let now_sec = (now_ms() / 1000).max(0) as u64;
     let token = token.trim();
@@ -1537,10 +1531,6 @@ struct AccountMagicCompleteBody {
     model: Option<String>,
 }
 
-/// `POST /api/account/auth/magic/complete` API notes:
-/// - `400 {"error":"nonce_mismatch"}` — valid, unexpired token whose stored request nonce does not match the presented `nonce` (token not consumed). Omitting `nonce` still signs in (`nonceMatched: false`).
-/// - `400 {"error":"invalid"}` — unknown or already used token.
-/// - `410 {"error":"expired"}` — token past its TTL (not consumed).
 async fn account_magic_complete(
     State(state): State<AppState>,
     headers: HeaderMap,

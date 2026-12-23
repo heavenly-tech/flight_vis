@@ -130,7 +130,6 @@ describe("mountClubDisplayScreen session-authenticated loop", () => {
     expect(dom.map.textContent).toContain("CC-AAA · Piloto Uno");
     expect(StubEventSource.instances).toHaveLength(1);
 
-    // Cross-window refetch signal triggers immediate refetch without waiting for 5s poll.
     window.dispatchEvent(
       new StorageEvent("storage", {
         key: KIOSK_SYNC_STORAGE_KEY,
@@ -191,7 +190,6 @@ describe("mountClubDisplayScreen session-authenticated loop", () => {
     expect(redirectSpy).toHaveBeenCalledWith("/login?next=%2Fclub-screen.html");
     expect(StubEventSource.instances[0]?.closed).toBe(true);
 
-    // Further timer ticks or logout pings must NOT re-redirect or keep polling.
     const callsAtRedirect = mapCallsAfter401;
     window.dispatchEvent(
       new StorageEvent("storage", {
@@ -281,7 +279,6 @@ describe("mountClubDisplayScreen session-authenticated loop", () => {
       }
       if (url === "/api/display/map") {
         pollStep += 1;
-        // 1 = initial empty poll, 2 = 2 aircraft, 3 = CC-AAA moved, 4 = CC-AAA gone
         if (pollStep === 1) {
           return new Response(JSON.stringify({ aircraft: [] }), { status: 200 });
         }
@@ -340,18 +337,15 @@ describe("mountClubDisplayScreen session-authenticated loop", () => {
     mountClubDisplayScreen({ ...dom, onRedirectToLogin: redirectSpy });
     await vi.advanceTimersByTimeAsync(0);
 
-    // Club name shown in header
     const clubNameEl = dom.viewport.querySelector<HTMLElement>("#club-name");
     expect(clubNameEl?.hidden).toBe(false);
     expect(clubNameEl?.textContent).toBe("Club Aéreo de Santiago");
 
-    // Empty state shown when no aircraft
     const emptyEl = dom.viewport.querySelector<HTMLElement>("#map-empty");
     expect(emptyEl?.hidden).toBe(false);
     expect(emptyEl?.textContent).toBe(t("kiosk.noAircraft"));
     expect(dom.map.querySelectorAll("li")).toHaveLength(0);
 
-    // Next 5s poll brings 2 aircraft
     await vi.advanceTimersByTimeAsync(5000);
     expect(emptyEl?.hidden).toBe(true);
     const buttons = dom.map.querySelectorAll<HTMLButtonElement>("li > button");
@@ -365,7 +359,6 @@ describe("mountClubDisplayScreen session-authenticated loop", () => {
     expect(viewAllBtn.hidden).toBe(true);
     expect(focusDetail.hidden).toBe(true);
 
-    // Tap first tail button -> focuses CC-AAA, shows detail strip with real payload data only
     buttons[0].click();
     expect(kioskMap.getAttribute("data-view")).toBe("focus");
     expect(kioskMap.getAttribute("data-focused-tail")).toBe("CC-AAA");
@@ -380,14 +373,12 @@ describe("mountClubDisplayScreen session-authenticated loop", () => {
       dom.map.querySelector('button[data-tail="CC-AAA"]')?.getAttribute("aria-pressed"),
     ).toBe("true");
 
-    // Next 5s poll keeps following CC-AAA and updates detail strip
     await vi.advanceTimersByTimeAsync(5000);
     expect(kioskMap.getAttribute("data-view")).toBe("focus");
     expect(kioskMap.getAttribute("data-focused-tail")).toBe("CC-AAA");
     expect(focusDetail.textContent).toContain("1300 m");
     expect(focusDetail.textContent).toContain("162 km/h");
 
-    // Click map marker for CC-BBB (pointer-events: auto) -> switches focus to CC-BBB, omits absent pilot/alt/speed
     const markerB = kioskMap.querySelector<HTMLButtonElement>(
       '[data-marker="aircraft"][data-tail="CC-BBB"]',
     )!;
@@ -401,14 +392,12 @@ describe("mountClubDisplayScreen session-authenticated loop", () => {
     expect(focusDetail.querySelector('[data-detail="alt"]')).toBeNull();
     expect(focusDetail.querySelector('[data-detail="speed"]')).toBeNull();
 
-    // Click "Ver todas" resets to fit-all
     viewAllBtn.click();
     expect(kioskMap.getAttribute("data-view")).toBe("flights");
     expect(kioskMap.getAttribute("data-focused-tail")).toBeNull();
     expect(viewAllBtn.hidden).toBe(true);
     expect(focusDetail.hidden).toBe(true);
 
-    // Focus CC-AAA again, then let poll 4 drop CC-AAA -> focus automatically clears
     dom.map.querySelector<HTMLButtonElement>('button[data-tail="CC-AAA"]')?.click();
     expect(kioskMap.getAttribute("data-focused-tail")).toBe("CC-AAA");
     await vi.advanceTimersByTimeAsync(5000);

@@ -1,15 +1,11 @@
-//! Per-account demo library flight (bundled synthetic GPX copied into each user's DB row).
-
 use super::db::ClubDb;
 use super::db::DbError;
 use super::db_gpx_import::{GpxImportCommit, GpxImportError, GpxImportResult};
 use super::gpx_parse::{gpx_content_hash, parse_gpx_document, GpxParseError};
 
-/// Stable idempotency key in `flight_gpx_imports` (one demo row per account).
 pub const DEMO_IMPORT_CLIENT_UUID: &str = "vuelo-demo-library-v1";
 pub const DEMO_LIBRARY_TITLE: &str = "Vuelo demo";
 
-/// Demo GPX bytes baked in at compile time (`public/samples/vuelo5.gpx` in the repo root).
 pub const DEMO_GPX_BYTES: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../public/samples/vuelo5.gpx"
@@ -32,8 +28,6 @@ pub fn load_demo_gpx_bytes() -> Result<Vec<u8>, std::io::Error> {
     Ok(DEMO_GPX_BYTES.to_vec())
 }
 
-/// Insert the demo import for `account_id` when `accounts.demo_seeded_at` is still null.
-/// Sets the marker after a successful import (including idempotent retry). Never clears marker.
 pub async fn try_seed_account_demo(
     db: &ClubDb,
     account_id: &str,
@@ -101,7 +95,6 @@ pub async fn try_seed_account_demo(
     Ok(DemoSeedOutcome::Seeded)
 }
 
-/// Startup backfill after migrations: accounts without `demo_seeded_at` only (idempotent).
 pub async fn backfill_account_demos(db: &ClubDb, now_ms: i64) -> Result<usize, DbError> {
     let ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM accounts WHERE demo_seeded_at IS NULL ORDER BY created_at",

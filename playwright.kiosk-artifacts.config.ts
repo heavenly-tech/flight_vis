@@ -1,7 +1,4 @@
-/**
- * Isolated Playwright config for real WebGL Cesium kiosk screenshots.
- * Does NOT set VITE_E2E_SKIP_GLOBE (prod-like dist).
- */
+
 import { defineConfig } from "@playwright/test";
 
 const databaseUrl =
@@ -22,7 +19,6 @@ const apiEnv = {
 export default defineConfig({
   testDir: "e2e",
   timeout: 120_000,
-  // Parallel workers across independent screenshot tests/projects (shared API is read-mostly).
   fullyParallel: true,
   workers: 4,
   projects: [

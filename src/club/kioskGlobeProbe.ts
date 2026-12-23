@@ -1,4 +1,3 @@
-/** WebGL probe for kiosk map backend selection (kept tiny so prod bundle need not pull Cesium). */
 export function probeWebGlAvailable(): boolean {
   if (import.meta.env.VITE_E2E_FORCE_MAP_2D === "1") return false;
   if (

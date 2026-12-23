@@ -29,7 +29,6 @@ export function parseEndEventData(data: string): string | null {
   }
 }
 
-/** Returns fixes not yet seen; mutates `seen` with new timestamps. */
 export function dedupeFixes(fixes: LiveFix[], seen: Set<number>): LiveFix[] {
   const out: LiveFix[] = [];
   for (const fix of fixes) {
@@ -58,7 +57,6 @@ export type OpenLiveStreamHandlers = {
   onEnd: () => void;
 };
 
-/** Integration entry point used by `runtime.ts`. */
 export function openLiveStream(sessionId: string, handlers: OpenLiveStreamHandlers): LiveStreamHandle {
   let opened = false;
   return connectLiveStream(
@@ -174,7 +172,6 @@ export async function classifyStreamError(
   }
 }
 
-/** Replay fixes as if from SSE (for tests and reconnect dedup). */
 export function replayFixes(
   fixes: LiveFix[],
   seen: Set<number>,

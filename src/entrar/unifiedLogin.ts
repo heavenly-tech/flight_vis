@@ -41,7 +41,6 @@ export function bootUnifiedLogin(opts: BootUnifiedLoginOptions = {}): void {
   window.__fvUnifiedLoginReady = true;
 
   function syncNext(): void {
-    // Form posts the raw safe `next`; the API maps legacy kiosk URLs to club-screen.
     if (nextInput) nextInput.value = safeNextPath(params.get("next") ?? "/");
   }
 
