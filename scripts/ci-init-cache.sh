@@ -40,7 +40,7 @@ ensure_dir "$CARGO_HOME"
 ensure_dir "$CARGO_HOME/registry"
 ensure_dir "$CARGO_HOME/git"
 ensure_dir "$CARGO_TARGET_DIR"
-ensure_dir /cache/npm
+ensure_dir /cache/bun
 ensure_dir /cache/apt/archives
 ensure_dir /cache/apt/lists
 ensure_dir /cache/artifacts

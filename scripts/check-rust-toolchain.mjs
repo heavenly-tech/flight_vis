@@ -9,7 +9,7 @@ if (!channel) {
   process.exit(1);
 }
 
-const SKIP = new Set([SOURCE, "package-lock.json", "server-rs/Cargo.lock", "scripts/check-rust-toolchain.mjs"]);
+const SKIP = new Set([SOURCE, "bun.lock", "server-rs/Cargo.lock", "scripts/check-rust-toolchain.mjs"]);
 const channelRe = channel.replace(/\./g, "\\.");
 const allowedRustImage = new RegExp(`\\brust:(?:\\$\\{RUST_VERSION\\}|${channelRe}(?:-|$|@))`);
 
@@ -56,7 +56,7 @@ if (!nodePin) {
   errors.push(`${NODE_SOURCE}: missing Node pin (expected a version like 22.23.5)`);
 } else {
   const nodeRe = new RegExp(String.raw`\bnode:${nodePin.replace(/\./g, "\\.")}(?:-|$|@)`);
-  const nodeSkip = new Set([NODE_SOURCE, "package-lock.json", "scripts/check-rust-toolchain.mjs"]);
+  const nodeSkip = new Set([NODE_SOURCE, "bun.lock", "scripts/check-rust-toolchain.mjs"]);
   for (const file of tracked) {
     if (!file || nodeSkip.has(file) || !fs.existsSync(file)) continue;
     const buf = fs.readFileSync(file);

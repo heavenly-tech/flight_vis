@@ -45,7 +45,8 @@ steps:
       - flight_vis-ci-cache:/cache
     environment:
       CARGO_INCREMENTAL: "0"
-      npm_config_cache: /cache/npm
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
       CI_CARGO_TARGET_SUFFIX: release-build
     commands:
       - sh scripts/ci-ensure-kiosk-artifacts.sh
@@ -61,8 +62,9 @@ steps:
       FLIGHT_CLUB_SLUG: demo
       FLIGHT_CLUB_SEED_DEMO: "1"
       FV_KIOSK_ARTIFACT_DIR: artifacts/kiosk
-      FV_CI_SKIP_NPM_BUILD: "1"
-      npm_config_cache: /cache/npm
+      FV_CI_SKIP_FRONTEND_BUILD: "1"
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
       CI_CARGO_TARGET_SUFFIX: release-build
     commands:
       - |
@@ -70,8 +72,9 @@ steps:
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
         sh scripts/ci-init-cache.sh
-      - npm ci
+      - . scripts/ci-ensure-bun.sh
+      - bun install --frozen-lockfile
       - sh scripts/ci-restore-artifacts.sh
       - sh scripts/ci-pg-wait.sh
       - sh scripts/ci-pg-reset-public.sh
-      - npm run capture:kiosk-cesium
+      - bun run capture:kiosk-cesium

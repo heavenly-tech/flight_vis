@@ -1,15 +1,15 @@
 ARG RUST_VERSION=1.100.1
 
 # Frontend: Vite + TypeScript bundle.
-FROM node:22.23.5-alpine AS frontend
+FROM oven/bun:1.5.0-alpine AS frontend
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
+COPY package.json bun.lock bunfig.toml ./
+RUN bun install --frozen-lockfile
 COPY . .
-# Typecheck + bundle only (npm prebuild still runs). Unit tests run in CI
+# Typecheck + bundle only (bun prebuild still runs). Unit tests run in CI
 # (`just test` / frontend step); re-running vitest here races other pipeline
 # steps for CPU and flakes under load.
-RUN npm run build:image
+RUN bun run build:image
 
 # Backend: Rust server. Alpine's rustc defaults to musl for the host
 # architecture, so x86_64 and ARM both produce a static binary.

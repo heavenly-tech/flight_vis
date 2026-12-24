@@ -63,16 +63,16 @@ Vector SVG (`assets/brand/flightvis-logo*.svg`) uses the same polygon split (whi
 |------|--------|
 | Extract land + graticule + colours from `chart.jpg` | `branding/source/extract-chart-vector.py` |
 | Compose SVGs (track/plane unchanged) | `scripts/compose-brand-svgs.py` |
-| PNG icons / favicon | `npm run export:icons` |
+| PNG icons / favicon | `bun run export:icons` |
 
 Land is traced from **`chart.jpg`** at native 1024: **`(G > R+25) & (G > B+15)`** (int16), fill holes &lt; 30 px, `findContours` + `approxPolyDP`. QA mask: `ref-land-mask.png`; `python3 scripts/check-brand-land-iou.py` must report IoU ≥ 0.93 (extract fails below 0.93).
 
-Natural Earth / projection scripts under `scripts/` remain for experiments but are not used by `npm run brand:compose`.
+Natural Earth / projection scripts under `scripts/` remain for experiments but are not used by `bun run brand:compose`.
 
 Regenerate everything:
 
 ```bash
-npm run brand:compose && npm run export:icons
+bun run brand:compose && bun run export:icons
 ```
 
 QA: `python3 scripts/compare-brand-render.py` (side-by-side vs `flightvis-logo-final.png`).

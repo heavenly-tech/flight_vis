@@ -7,9 +7,9 @@ description: Run flight_vis locally. Use when starting the Rust API, the Vite UI
 
 ```bash
 cp .env.example .env
-npm install
-npm run dev:api
-npm run dev
+bun install
+bun run dev:api
+bun run dev
 ```
 
-Release: `npm start`. After login: `http://localhost:5173/home.html`. Video upload needs `ffmpeg`/`ffprobe` on `PATH`; without them, track routes still run and video integration tests skip.
+Release: `bun start`. After login: `http://localhost:5173/home.html`. Video upload needs `ffmpeg`/`ffprobe` on `PATH`; without them, track routes still run and video integration tests skip.
