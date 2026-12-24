@@ -37,7 +37,8 @@ steps:
     environment:
       CI_ENSURE_KIOSK_ARTIFACTS: release-only
       CARGO_INCREMENTAL: "0"
-      npm_config_cache: /cache/npm
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
     commands:
       - sh scripts/ci-ensure-kiosk-artifacts.sh
 
@@ -56,18 +57,20 @@ steps:
       VITE_CESIUM_ION_TOKEN:
         from_secret: vite_cesium_ion_token
       FV_CI_RESTORE_DIST: "0"
-      npm_config_cache: /cache/npm
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
     commands:
       - |
         set -eu
         cargo_env=$(sh scripts/ci-cargo-env.sh)
         eval "$cargo_env"
         sh scripts/ci-init-cache.sh
-      - npm ci
+      - . scripts/ci-ensure-bun.sh
+      - bun install --frozen-lockfile
       - sh scripts/ci-restore-artifacts.sh
-      - npm run build
-      - node scripts/verify-prod-no-kiosk-globe-stub.mjs
-      - export FV_CI_SKIP_NPM_BUILD=1
+      - bun run build
+      - bun scripts/verify-prod-no-kiosk-globe-stub.mjs
+      - export FV_CI_SKIP_FRONTEND_BUILD=1
       - sh scripts/ci-pg-wait.sh
       - sh scripts/ci-pg-reset-public.sh
-      - npm run capture:kiosk-cesium
+      - bun run capture:kiosk-cesium

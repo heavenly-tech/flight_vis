@@ -80,14 +80,14 @@ export default defineConfig({
     {
       command:
         process.env.FLIGHT_VIS_E2E_SERVER_BIN ??
-        "npm run build && cargo run --release --manifest-path server-rs/Cargo.toml",
+        "bun run build && cargo run --release --manifest-path server-rs/Cargo.toml",
       url: `http://127.0.0.1:${e2eApiPort}/api/health`,
       env: apiEnv,
       timeout: 300_000,
       reuseExistingServer: !process.env.CI,
     },
     {
-      command: "npx --yes wait-on dist/index.html && node scripts/e2e-csp-gateway.mjs",
+      command: "bunx --bun wait-on dist/index.html && bun scripts/e2e-csp-gateway.mjs",
       url: `http://127.0.0.1:${e2eCspPort}/`,
       env: {
         ...process.env,
@@ -99,7 +99,7 @@ export default defineConfig({
     },
     {
       command:
-        "npx --yes wait-on dist/index.html && npm run preview -- --host 127.0.0.1 --port 5173",
+        "bunx --bun wait-on dist/index.html && bun run preview -- --host 127.0.0.1 --port 5173",
       url: "http://127.0.0.1:5173",
       env: {
         ...process.env,

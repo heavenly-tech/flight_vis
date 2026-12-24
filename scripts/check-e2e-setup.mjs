@@ -1,11 +1,15 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import fs from "node:fs";
 import path from "node:path";
 
 const errors = [];
 
-const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
-const pwVersion = lock.packages["node_modules/@playwright/test"]?.version;
+const lock = fs.readFileSync("bun.lock", "utf8");
+const pwMatch = lock.match(/"@playwright\/test":\s*\["@playwright\/test@([^"]+)"/);
+const pwVersion = pwMatch?.[1];
+if (!pwVersion) {
+  errors.push("bun.lock: missing @playwright/test package entry");
+}
 const pipelineDir = ".woodpecker";
 const workflows = fs
   .readdirSync(pipelineDir)
@@ -23,7 +27,7 @@ for (const file of workflows) {
         images += 1;
         if (mcr[1] !== pwVersion) {
           errors.push(
-            `${file}:${i + 1}: Playwright image v${mcr[1]} but package-lock.json has @playwright/test ${pwVersion}. Bump the image tag and digest to v${pwVersion}.`,
+            `${file}:${i + 1}: Playwright image v${mcr[1]} but bun.lock has @playwright/test ${pwVersion}. Bump the image tag and digest to v${pwVersion}.`,
           );
         }
       }
@@ -31,7 +35,7 @@ for (const file of workflows) {
         images += 1;
         if (local[1] !== pwVersion) {
           errors.push(
-            `${file}:${i + 1}: flight_vis-ci-playwright:${local[1]} but package-lock.json has @playwright/test ${pwVersion}. Rebuild the local image for v${pwVersion}.`,
+            `${file}:${i + 1}: flight_vis-ci-playwright:${local[1]} but bun.lock has @playwright/test ${pwVersion}. Rebuild the local image for v${pwVersion}.`,
           );
         }
       }
@@ -42,9 +46,9 @@ for (const file of workflows) {
       }
     });
 }
-if (images === 0) {
+if (pwVersion && images === 0) {
   errors.push(
-    `${pipelineDir}: no step runs in flight_vis-ci-playwright:${pwVersion}-noble (or matching mcr.microsoft.com/playwright); e2e/kiosk must use an image that matches package-lock.json.`,
+    `${pipelineDir}: no step runs in flight_vis-ci-playwright:${pwVersion}-noble (or matching mcr.microsoft.com/playwright); e2e/kiosk must use an image that matches bun.lock.`,
   );
 }
 

@@ -1815,7 +1815,7 @@ async fn serve_signup_page(State(state): State<AppState>) -> impl IntoResponse {
             .into_response(),
         Err(_) => (
             StatusCode::NOT_FOUND,
-            "Signup page not built (npm run build)",
+            "Signup page not built (bun run build)",
         )
             .into_response(),
     }

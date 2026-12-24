@@ -23,10 +23,10 @@ sh "$(dirname "$0")/ci-apt-install.sh" rust
 cargo build --release --manifest-path server-rs/Cargo.toml
 
 if [ "$mode" = "full" ]; then
-	export npm_config_cache="${npm_config_cache:-/cache/npm}"
-	. "$(dirname "$0")/ci-ensure-node22.sh"
-	npm ci
-	npm run build
+	export BUN_INSTALL_CACHE_DIR="${BUN_INSTALL_CACHE_DIR:-/cache/bun}"
+	. "$(dirname "$0")/ci-ensure-bun.sh"
+	bun install --frozen-lockfile
+	bun run build
 	export CI_PUBLISH_DIST=1
 else
 	export CI_PUBLISH_DIST=0

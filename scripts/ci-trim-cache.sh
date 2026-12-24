@@ -174,7 +174,7 @@ prune_artifacts() {
 
 log_sizes() {
 	echo "ci-cache-sizes after trim (du -sh; cap uses du -s --block-size=1):"
-	for path in "$target" "$cargo_home/registry" "$cargo_home/git" /cache/npm /cache/artifacts \
+	for path in "$target" "$cargo_home/registry" "$cargo_home/git" /cache/bun /cache/artifacts \
 		/cache/tools-pull_request /cache/tools-push /cache/tools-manual; do
 		if [ -e "$path" ]; then
 			if du -sh "$path" 2>/dev/null | awk '{print "  "$1"  '"$path"'"}'; then

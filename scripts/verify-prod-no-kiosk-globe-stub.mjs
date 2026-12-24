@@ -12,7 +12,7 @@ function fail(msg) {
 }
 
 if (!fs.existsSync(distAssets)) {
-  fail("dist/assets missing; run npm run build first");
+  fail("dist/assets missing; run bun run build first");
 }
 
 for (const name of fs.readdirSync(distAssets)) {

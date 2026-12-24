@@ -40,13 +40,13 @@ for (const file of docs) {
   fs.readFileSync(file, "utf8")
     .split("\n")
     .forEach((line, i) => {
-      const m = line.match(/^\s*npm run ([\w:-]+)\s+#\s*(.+?)\s*$/);
+      const m = line.match(/^\s*(?:npm|bun) run ([\w:-]+)\s+#\s*(.+?)\s*$/);
       if (!m) return;
       const [, name, comment] = m;
       if (!comment.includes("&&")) return;
       if (scripts[name] !== comment) {
         errors.push(
-          `${file}:${i + 1}: comment for \`npm run ${name}\` says "${comment}" but package.json runs "${scripts[name]}". Copy package.json scripts.${name} or drop the comment.`,
+          `${file}:${i + 1}: comment for \`bun run ${name}\` says "${comment}" but package.json runs "${scripts[name]}". Copy package.json scripts.${name} or drop the comment.`,
         );
       }
     });
