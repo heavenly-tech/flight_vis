@@ -59,7 +59,7 @@ browser data is cleared or the user changes device.
 
 ### Deployment and PR #9
 
-- CI runs `cargo test`, `clippy`, `npm run build`, `docker build`.
+- CI runs `cargo test`, `clippy`, `bun run build`, `docker build`.
 - **PR #9 (open):** scratch runtime, static binary, uid `10001`, `/data` for
   **transient live buffers and config only**, not a multi-user track archive.
 - No cron, sidecars, or shell in production; retention for relay buffers is a

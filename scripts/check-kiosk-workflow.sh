@@ -13,8 +13,8 @@ if grep -E 'apt-get|rustup|cargo build' "$file" >/dev/null; then
 	exit 1
 fi
 
-if grep -E 'npm run build' "$file" >/dev/null; then
-	echo "$file: must not npm run build (reuse ci dist/ from cache)" >&2
+if grep -E '(npm|bun) run build' "$file" >/dev/null; then
+	echo "$file: must not bun run build (reuse ci dist/ from cache)" >&2
 	exit 1
 fi
 

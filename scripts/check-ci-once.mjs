@@ -11,7 +11,7 @@ const ONCE = [
 ];
 
 function expand(text, seen = new Set()) {
-  return text.replace(/\bnpm (?:run )?(?:-s )?([\w:-]+)/g, (whole, name) => {
+  return text.replace(/\b(?:npm|bun) (?:run )?(?:-s )?([\w:-]+)/g, (whole, name) => {
     if (name === "ci" || !(name in scripts) || seen.has(name)) return whole;
     const pre = scripts[`pre${name}`] ? `${expand(scripts[`pre${name}`], new Set([...seen, name]))} && ` : "";
     return `${pre}${expand(scripts[name], new Set([...seen, name]))}`;
@@ -59,7 +59,7 @@ if (fs.existsSync(ONCE_FILE)) {
 for (const [label, where] of Object.entries(totals)) {
   if (where.length > 1) {
     errors.push(
-      `${PIPE_DIR}: \`${label}\` runs ${where.length} times (${where.join(", ")}) after expanding npm scripts. Run \`npm run build\` once in the check pipeline.`,
+      `${PIPE_DIR}: \`${label}\` runs ${where.length} times (${where.join(", ")}) after expanding bun scripts. Run \`bun run build\` once in the check pipeline.`,
     );
   }
 }

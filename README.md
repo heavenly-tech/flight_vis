@@ -32,13 +32,13 @@ Club registry (Postgres): self-serve signup at `/club-signup.html`, pilot regist
 
 ```bash
 cp .env.example .env
-npm install
-npm run dev:api
-npm run dev
-npm test
+bun install
+bun run dev:api
+bun run dev
+bun run test
 ```
 
-Needs a Rust toolchain for the API (`dev:api`, `test`, `start`). `npm test` runs the Rust suite; the API idles around 5 MB RSS.
+Needs a Rust toolchain for the API (`dev:api`, `test`, `start`). `bun run test` runs the Rust suite; the API idles around 5 MB RSS.
 
 Open `http://localhost:5173/home.html` after login (each account gets a **Vuelo demo** row in Biblioteca from a bundled GPX seeded into Postgres). Open a flight slug from the library or share link to use the globe; drag the profile handles to crop the track, **Skip ground** to auto-trim, **Tag** to mark events, **Save** to keep the current slug.
 

@@ -7,7 +7,7 @@ Active workflows under `.woodpecker/`:
 | `ci.yml` | `ci/woodpecker/{pr\|push}/ci` | PRs, `main` push, manual |
 | `kiosk-artifacts.yml` | `ci/woodpecker/push/kiosk-artifacts` | `main` push, manual (`depends_on: [ci]`) |
 
-Local preflight: root `justfile` (`fmt`, `lint`, `test`, `check`). CI runs the same cargo/npm commands (`just` is not in the base images).
+Local preflight: root `justfile` (`fmt`, `lint`, `test`, `check`). CI runs the same cargo/bun commands (`just` is not in the base images).
 
 Cache, concurrency, timeouts, and image bake mechanics are owned by `.woodpecker/*.yml` and `scripts/ci-*.sh` / `scripts/check-*.mjs` (including `check-ci-cache-max-bytes`, `check-woodpecker-triggers`, `check-woodpecker-secrets`, `check-kiosk-workflow`). Do not restate those numbers here.
 

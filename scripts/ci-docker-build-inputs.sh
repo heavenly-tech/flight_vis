@@ -1,13 +1,13 @@
 #!/bin/sh
 # Prefix/exact paths that invalidate `docker build` for flight_vis (Dockerfile COPY graph).
-# Frontend: package.json, package-lock.json, then COPY . . (respects .dockerignore).
+# Frontend: package.json, bun.lock, then COPY . . (respects .dockerignore).
 # Backend: server-rs/. Runtime image: dist/ + locales/*.json (via frontend build).
 set -eu
 
 docker_input_path_match() {
 	rel="${1#./}"
 	case "$rel" in
-	Dockerfile | .dockerignore | package.json | package-lock.json | rust-toolchain.toml) return 0 ;;
+	Dockerfile | .dockerignore | package.json | bun.lock | bunfig.toml | rust-toolchain.toml) return 0 ;;
 	server-rs/*) return 0 ;;
 	src/* | public/* | locales/* | scripts/* | branding/*) return 0 ;;
 	vite.config.* | vitest.config.* | tsconfig*.json) return 0 ;;

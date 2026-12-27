@@ -54,7 +54,7 @@ export function languageForFile(filePath) {
 }
 
 export function isTargetFile(file) {
-  if (file === "package-lock.json") return false;
+  if (file === "bun.lock" || file === "package-lock.json") return false;
   if (EXCLUDED_PREFIXES.some((p) => file.startsWith(p) || file.includes(`/${p}`))) {
     return false;
   }

@@ -40,11 +40,13 @@ steps:
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
-      npm_config_cache: /cache/npm
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
     commands:
       - sh scripts/ci-init-cache.sh
-      - npm ci
-      - node scripts/install-woodpecker-cli.mjs
+      - . scripts/ci-ensure-bun.sh
+      - bun install --frozen-lockfile
+      - bun scripts/install-woodpecker-cli.mjs
 
   - name: policy-lints
     image: node:22.23.5-bookworm
@@ -53,26 +55,28 @@ steps:
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
-      npm_config_cache: /cache/npm
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
     commands:
+      - . scripts/ci-ensure-bun.sh
       - export PATH="$PWD/.woodpecker-bin:$PATH"
-      - npm run lint:hygiene
-      - npm run lint:toolchain
-      - npm run lint:console
-      - npm run lint:e2e
-      - npm run lint:ci
-      - npm run lint:ci-docker-inputs
-      - npm run lint:ci-cache-max-bytes
-      - npm run lint:woodpecker
-      - npm run lint:woodpecker-secrets
-      - npm run lint:woodpecker-triggers
+      - bun run lint:hygiene
+      - bun run lint:toolchain
+      - bun run lint:console
+      - bun run lint:e2e
+      - bun run lint:ci
+      - bun run lint:ci-docker-inputs
+      - bun run lint:ci-cache-max-bytes
+      - bun run lint:woodpecker
+      - bun run lint:woodpecker-secrets
+      - bun run lint:woodpecker-triggers
       - sh scripts/check-kiosk-workflow.sh
-      - node scripts/check-url-only-comments.mjs
-      - npm run lint:agent-skills
-      - npm run lint:dockerfile-runtime
-      - npm run lint:node-parity
-      - npm run lint:woodpecker-only-ci
-      - npm run lint:spec-anchors
+      - bun scripts/check-url-only-comments.mjs
+      - bun run lint:agent-skills
+      - bun run lint:dockerfile-runtime
+      - bun run lint:node-parity
+      - bun run lint:woodpecker-only-ci
+      - bun run lint:spec-anchors
 
   - name: fmt
     image: flight_vis-ci-rust:1.100.1-bookworm
@@ -189,9 +193,11 @@ steps:
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
-      npm_config_cache: /cache/npm
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
     commands:
-      - npm run build
+      - . scripts/ci-ensure-bun.sh
+      - bun run build
 
   - name: dist-guards
     image: node:22.23.5-bookworm
@@ -200,10 +206,12 @@ steps:
     volumes:
       - flight_vis-ci-cache:/cache
     environment:
-      npm_config_cache: /cache/npm
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
     commands:
-      - node scripts/verify-prod-no-kiosk-globe-stub.mjs
-      - node scripts/check-dist-inline.mjs
+      - . scripts/ci-ensure-bun.sh
+      - bun scripts/verify-prod-no-kiosk-globe-stub.mjs
+      - bun scripts/check-dist-inline.mjs
       - |
         # Prefer grep over rg: node images may lack ripgrep, and a missing
         # scanner must not skip this guard (fail-open).
@@ -219,10 +227,10 @@ steps:
             exit 1
           fi
         done
-      - npm run lint:i18n
-      - node scripts/voseo-check.mjs
-      - node scripts/check-globe-csp.mjs
-      - node scripts/check-csp-html-dist.mjs
+      - bun run lint:i18n
+      - bun scripts/voseo-check.mjs
+      - bun scripts/check-globe-csp.mjs
+      - bun scripts/check-csp-html-dist.mjs
 
   - name: docker-image
     image: docker:27.4.1-cli
@@ -242,7 +250,7 @@ steps:
   - name: e2e
     image: flight_vis-ci-playwright:1.65.1-noble
     pull: false
-    # Wait for dist-guards: e2e's npm ci would race shared workspace node_modules
+    # Wait for dist-guards: e2e's bun install would race shared workspace node_modules
     # if it starts as soon as release-build+frontend finish (before rust ends).
     # Wait for test so DB-heavy nextest is not stacked with Playwright+Postgres reset
     # on the same agent when the runner is already near capacity.
@@ -252,18 +260,20 @@ steps:
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/flight_vis_test
       CI: "true"
-      npm_config_cache: /cache/npm
+      BUN_INSTALL_CACHE_DIR: /cache/bun
+      CI_BUN_VERSION: "1.5.0"
       FLIGHT_VIS_E2E_SERVER_BIN: server-rs/target/release/flight_vis
       CI_CARGO_TARGET_SUFFIX: release-build
     commands:
       - sh scripts/ci-apt-install.sh playwright
+      - . scripts/ci-ensure-bun.sh
       - sh scripts/ci-pg-wait.sh
       - sh scripts/ci-pg-reset-public.sh
       - sh scripts/ci-link-release-bin.sh
       - chmod +x server-rs/target/release/flight_vis
-      - node scripts/e2e-seed.mjs
-      - npm ci
-      - npm run test:e2e
+      - bun scripts/e2e-seed.mjs
+      - bun install --frozen-lockfile
+      - bun run test:e2e
 
   - name: ci-artifacts
     image: alpine:3.20

@@ -4009,7 +4009,7 @@ async fn serve_club_screen_html(state: &AppState) -> axum::response::Response {
             .into_response(),
         Err(_) => (
             StatusCode::NOT_FOUND,
-            "Club screen page not built (npm run build)",
+            "Club screen page not built (bun run build)",
         )
             .into_response(),
     }

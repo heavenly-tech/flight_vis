@@ -25,7 +25,7 @@ log_one() {
 log_one target "$target"
 log_one registry "${cargo_home}/registry"
 log_one git "${cargo_home}/git"
-log_one npm /cache/npm
+log_one bun /cache/bun
 log_one tools "$tools"
 if [ -d /cache ]; then
 	log_one total /cache

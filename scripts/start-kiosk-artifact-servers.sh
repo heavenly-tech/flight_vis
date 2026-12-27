@@ -10,11 +10,11 @@ export FLIGHT_CLUB_SEED_DEMO="${FLIGHT_CLUB_SEED_DEMO:-1}"
 
 PREVIEW_PORT="${KIOSK_ARTIFACT_PREVIEW_PORT:-5174}"
 
-if [[ "${FV_CI_SKIP_NPM_BUILD:-}" != "1" ]]; then
-  npm run build
-  node scripts/verify-prod-no-kiosk-globe-stub.mjs
+if [[ "${FV_CI_SKIP_FRONTEND_BUILD:-${FV_CI_SKIP_NPM_BUILD:-}}" != "1" ]]; then
+  bun run build
+  bun scripts/verify-prod-no-kiosk-globe-stub.mjs
 elif [[ ! -d dist ]]; then
-  echo "FV_CI_SKIP_NPM_BUILD=1 but dist/ is missing" >&2
+  echo "FV_CI_SKIP_FRONTEND_BUILD=1 but dist/ is missing" >&2
   exit 1
 fi
 
@@ -26,6 +26,6 @@ fi
 API_PID=$!
 trap 'kill "$API_PID" 2>/dev/null || true' EXIT
 
-npx --yes wait-on "http://127.0.0.1:${PORT}/api/health" --timeout 300000
+bunx --bun wait-on "http://127.0.0.1:${PORT}/api/health" --timeout 300000
 
-exec npm run preview -- --host 127.0.0.1 --port "$PREVIEW_PORT"
+exec bun run preview -- --host 127.0.0.1 --port "$PREVIEW_PORT"
